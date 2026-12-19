@@ -99,6 +99,9 @@ export interface RaycastHitLike {
   x: number;
   y: number;
   z: number;
+  nx?: number;
+  ny?: number;
+  nz?: number;
 }
 
 /** Minimaler Ausschnitt der Physik, den Strahl-Tests brauchen. */
@@ -117,6 +120,10 @@ export interface TraceHit {
   x: number;
   y: number;
   z: number;
+  /** Flaechennormale am Trefferpunkt */
+  nx: number;
+  ny: number;
+  nz: number;
   /** Absolute Flugstrecke bis zu diesem Treffer */
   distance: number;
   /** Schaden an dieser Stelle (nach Abfall und Durchschlag) */
@@ -220,6 +227,9 @@ export function traceShot(
       x: hit.x,
       y: hit.y,
       z: hit.z,
+      nx: hit.nx ?? 0,
+      ny: hit.ny ?? 0,
+      nz: hit.nz ?? 0,
       distance: travelled,
       damage: damageAtDistance(damage, travelled, falloff.start, falloff.end, falloff.min),
     });

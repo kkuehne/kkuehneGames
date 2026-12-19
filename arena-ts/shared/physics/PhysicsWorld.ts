@@ -57,6 +57,10 @@ export interface RaycastHit {
   x: number;
   y: number;
   z: number;
+  /** Flaechennormale am Trefferpunkt (fuer Einschuss-Decals) */
+  nx: number;
+  ny: number;
+  nz: number;
   colliderHandle: number;
 }
 
@@ -315,7 +319,7 @@ export class PhysicsWorld {
 
     const ray = new RAPIER.Ray(origin, direction);
 
-    const hit = this.world.castRay(
+    const hit = this.world.castRayAndGetNormal(
       ray,
       maxDistance,
       true,
@@ -342,6 +346,9 @@ export class PhysicsWorld {
       x: origin.x + direction.x * hit.timeOfImpact,
       y: origin.y + direction.y * hit.timeOfImpact,
       z: origin.z + direction.z * hit.timeOfImpact,
+      nx: hit.normal.x,
+      ny: hit.normal.y,
+      nz: hit.normal.z,
       colliderHandle: hit.collider.handle,
     };
   }

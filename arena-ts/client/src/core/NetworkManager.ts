@@ -51,8 +51,14 @@ export interface ProjectileImpactMessage {
   x: number;
   y: number;
   z: number;
+  /** Flaechennormale am Trefferpunkt (fuer Decals) */
+  nx: number;
+  ny: number;
+  nz: number;
   kind: string;
   weaponId: WeaponId;
+  /** Wer geschossen hat (fuer den Strahl vom Lauf zum Einschlag) */
+  byId: string;
 }
 
 /**

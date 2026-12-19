@@ -35,7 +35,8 @@ import {
 
 import { PlayerEntity } from '../entities/PlayerEntity.ts';
 import { ProjectileEntity } from '../entities/ProjectileEntity.ts';
-import { TrailSystem } from '../entities/TrailSystem.ts';
+import { RibbonTrail } from '../effects/RibbonTrail.ts';
+import { VfxManager } from '../effects/VfxManager.ts';
 import { WeaponAudio } from '../audio/WeaponAudio.ts';
 import { Hud, type ActionHint } from '../ui/Hud.ts';
 import { JoinOverlay } from '../ui/JoinOverlay.ts';
@@ -50,13 +51,6 @@ import { NetworkManager } from './NetworkManager.ts';
 
 interface Impact {
   mesh: THREE.Mesh;
-  life: number;
-  maxLife: number;
-}
-
-interface Spark {
-  mesh: THREE.Mesh;
-  velocity: THREE.Vector3;
   life: number;
   maxLife: number;
 }
@@ -95,9 +89,9 @@ export class GameApp {
   private readonly entities = new Map<string, PlayerEntity>();
   private readonly projectiles = new Map<string, ProjectileEntity>();
   private readonly impacts: Impact[] = [];
-  private readonly sparks: Spark[] = [];
-  /** Leuchtspuren und Kondensstreifen (bleiben nach dem Projektil stehen) */
-  private readonly trails = new TrailSystem(this.scene);
+  /** 3D-Baender (Tracer, Kondensstreifen) - leben nach dem Projektil weiter */
+  private readonly ribbons = new Set<RibbonTrail>();
+  private readonly vfx: VfxManager;
   /** Rueckstoss, Wackeln, Zoom */
   private readonly feel = new WeaponFeel();
   /** Drehwinkel und -tempo des Minigun-Laufbuendels */
@@ -116,7 +110,8 @@ export class GameApp {
 
   private velocityY = 0;
   private grounded = true;
-  private lastShotAt = 0;
+  /** Letzter Schuss je Waffe - sonst blockiert die Sniper den Raketenstart */
+  private readonly lastShotAt = new Map<WeaponId, number>();
   private lastMuzzleFlashAt = 0;
   private sendAccumulator = 0;
   private wasLocked = false;
@@ -132,6 +127,7 @@ export class GameApp {
       400
     );
     this.camera.position.set(0, 5, 8);
+    this.vfx = new VfxManager(this.scene, this.camera);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -283,19 +279,29 @@ export class GameApp {
       );
 
       this.feel.onExplosion(distance);
-      this.spawnImpact(new THREE.Vector3(message.x, message.y, message.z), 0xffa94d, 1.5, 0.6);
-      this.spawnImpact(
-        new THREE.Vector3(message.x, message.y + 0.4, message.z),
-        0xfbbf24,
-        0.9,
-        0.8
-      );
+      this.vfx.explosion(new THREE.Vector3(message.x, message.y, message.z), message.radius);
     });
 
     this.network.onProjectileImpact((message) => {
-      // Funken nur an Bauteilen, Kisten und Boden - nicht auf Spielern
-      if (message.kind === 'player') return;
-      this.spawnSparks(new THREE.Vector3(message.x, message.y, message.z), message.weaponId);
+      const point = new THREE.Vector3(message.x, message.y, message.z);
+
+      // Decals, Truemmer und Staub an Bauteilen, Kisten und Boden
+      this.vfx.impact(
+        point,
+        new THREE.Vector3(message.nx ?? 0, message.ny ?? 0, message.nz ?? 0).normalize(),
+        message.kind
+      );
+
+      // Sniper: Strahl vom Lauf bis zum Einschlag
+      if (message.weaponId === 'sniper') {
+        const shooter = this.network?.state?.players.get(message.byId);
+        if (shooter) {
+          this.vfx.beam(
+            new THREE.Vector3(shooter.x, shooter.y + PLAYER.eyeHeight, shooter.z),
+            point
+          );
+        }
+      }
     });
 
     this.network.onDifficultyChanged((message) => {
@@ -376,8 +382,8 @@ export class GameApp {
     this.updateBuilding(state);
     this.updateLocalMovement(delta);
     this.updateProjectiles(delta);
-    this.trails.update(delta);
-    this.updateSparks(delta);
+    this.updateRibbons(delta);
+    this.vfx.update(delta);
     this.updateCamera(delta);
     this.updateImpacts(delta);
     this.arena.update(performance.now() / 1000);
@@ -534,7 +540,13 @@ export class GameApp {
       let entity = this.projectiles.get(key);
       if (!entity) {
         const kind = isProjectileKind(projectile.kind) ? projectile.kind : 'bullet';
-        entity = new ProjectileEntity(this.scene, kind, projectile.color, this.trails);
+        entity = new ProjectileEntity(
+          this.scene,
+          kind,
+          projectile.color,
+          this.camera,
+          this.ribbons
+        );
         this.projectiles.set(key, entity);
       }
 
@@ -621,8 +633,9 @@ export class GameApp {
     const stats = getWeaponStats(weaponId);
 
     const now = performance.now();
-    if (now - this.lastShotAt < stats.fireRateMs) return;
-    this.lastShotAt = now;
+    const lastShot = this.lastShotAt.get(weaponId) ?? 0;
+    if (now - lastShot < stats.fireRateMs) return;
+    this.lastShotAt.set(weaponId, now);
 
     const cameraDirection = new THREE.Vector3();
     this.camera.getWorldDirection(cameraDirection);
@@ -1100,57 +1113,12 @@ export class GameApp {
     this.impacts.push({ mesh, life: 0, maxLife });
   }
 
-  /** Kleine Aufprall-Funken an Wand, Kiste oder Boden. */
-  private spawnSparks(position: THREE.Vector3, weaponId: WeaponId): void {
-    const plasma = weaponId === 'blaster' || weaponId === 'minigun';
-    const color = plasma ? 0x9fe8ff : 0xffd08a;
-    const count = weaponId === 'shotgun' ? 3 : 6;
-
-    for (let index = 0; index < count; index += 1) {
-      const geometry = new THREE.SphereGeometry(0.05, 4, 4);
-      const material = new THREE.MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity: 1,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.copy(position);
-      this.scene.add(mesh);
-
-      this.sparks.push({
-        mesh,
-        velocity: new THREE.Vector3(
-          (Math.random() - 0.5) * 7,
-          Math.random() * 5 + 1,
-          (Math.random() - 0.5) * 7
-        ),
-        life: 0,
-        maxLife: 0.2 + Math.random() * 0.14,
-      });
-    }
-  }
-
-  private updateSparks(delta: number): void {
-    for (let index = this.sparks.length - 1; index >= 0; index -= 1) {
-      const spark = this.sparks[index]!;
-      spark.life += delta;
-
-      if (spark.life >= spark.maxLife) {
-        this.scene.remove(spark.mesh);
-        spark.mesh.geometry.dispose();
-        (spark.mesh.material as THREE.Material).dispose();
-        this.sparks.splice(index, 1);
-        continue;
-      }
-
-      const progress = spark.life / spark.maxLife;
-      spark.velocity.y -= 18 * delta;
-      spark.mesh.position.addScaledVector(spark.velocity, delta);
-      (spark.mesh.material as THREE.MeshBasicMaterial).opacity = 1 - progress;
-      spark.mesh.scale.setScalar(1 - progress * 0.6);
+  /** Fertige Baender entsorgen (sie leben laenger als ihr Projektil). */
+  private updateRibbons(delta: number): void {
+    for (const ribbon of [...this.ribbons]) {
+      if (ribbon.update(delta)) continue;
+      this.ribbons.delete(ribbon);
+      ribbon.dispose();
     }
   }
 

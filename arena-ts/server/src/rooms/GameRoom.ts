@@ -99,6 +99,8 @@ export class GameRoom extends Room<GameState> {
   private readonly pieceColliders = new Map<string, ReturnType<PhysicsWorld['addBuildingPiece']>>();
   /** Wie viele Bauteile jeder Besitzer gerade in der Welt hat (Bot-Bau-Deckel) */
   private readonly pieceCountByOwner = new Map<string, number>();
+  /** Letzter Impact-Broadcast je Schuetze (Schrot erzeugt sonst 12 Decals) */
+  private readonly lastImpactAt = new Map<string, number>();
   private nextProjectileId = 1;
   private joinedCount = 0;
 
@@ -499,14 +501,21 @@ export class GameRoom extends Room<GameState> {
         finished.push(key);
 
         const lastHit = trace.hits[trace.hits.length - 1];
-        if (lastHit) {
+        const impactAt = this.lastImpactAt.get(projectile.ownerId) ?? 0;
+        if (lastHit && now - impactAt > 30) {
+          this.lastImpactAt.set(projectile.ownerId, now);
+
           // Aufprall melden: der Client zeichnet Funken an der Wand
           this.broadcast('projectile-impact', {
             x: lastHit.x,
             y: lastHit.y,
             z: lastHit.z,
+            nx: lastHit.nx,
+            ny: lastHit.ny,
+            nz: lastHit.nz,
             kind: lastHit.kind,
             weaponId: projectile.weaponId,
+            byId: projectile.ownerId,
           });
         }
 

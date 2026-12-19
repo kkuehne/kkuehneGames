@@ -65,6 +65,9 @@ arena-ts/
 │       ├── entities/HealthBar3D.ts   wiederverwendbarer 3D-Lebensbalken
 │       ├── weapons/WeaponAttachment.ts 3D-Waffe je nach Waffe
 │       ├── weapons/WeaponFeel.ts        Rueckstoss, Kamerawackeln, Zoom
+│       ├── effects/RibbonTrail.ts      3D-Baender fuer Tracer und Strahlen
+│       ├── effects/VfxManager.ts       Decals, Truemmer, Explosionen
+│       ├── audio/WeaponAudio.ts        Minigun-Motor und Zischen
 │       ├── entities/ProjectileEntity.ts Projektil-Optik je Typ (Tracer, Rakete, Schrot)
 │       ├── building/BuildController.ts Modus, Bauteil, Drehung, Zielfeld
 │       ├── building/BuildPreview.ts    halbtransparente Vorschau
@@ -242,18 +245,28 @@ sind entfallen, damit es genau eine Wahrheit über die Tasten gibt.
 
 ### Leuchtspuren und Aufprall
 
-`TrailSystem` (`client/src/entities/TrailSystem.ts`) ist die gemeinsame Basis:
+`RibbonTrail` (`client/src/effects/RibbonTrail.ts`) baut aus den letzten
+Positionen ein echtes 3D-Dreiecksband (zur Kamera ausgerichtet, AdditiveBlending,
+`depthWrite: false`), das sich zur Spitze hin verjüngt:
 
-- **Sniper:** wachsende weiße Kondensstreifen-Linie vom Abschuss bis zum letzten
-  Punkt; nach dem Einschlag verblasst sie über 0,6 s.
-- **Minigun/Blaster:** kurze, mitwandernde Leuchtspur (rollierendes Fenster aus
-  bis zu 10 Punkten), dazu ein heller Kern und ein Glow.
-- **Schrot:** jede Kugel zieht eine feine, helle Luftspur.
-- **Rakete:** kurze graue Spur plus kontinuierlich wachsende Rauchwolken.
+- **Sniper:** beim Einschlag ein Strahl vom Lauf zum Treffer — weißer Kern,
+  hellblaue Aura, 0,8 s Nachleuchten. Während des Flugs zieht das Geschoss
+  dieselbe Spur hinter sich her.
+- **Minigun/Blaster:** lange, orange-gelbe Lichtbänder (rollierendes Fenster aus
+  12 Punkten) hinter jedem Geschoss.
+- **Schrot:** feine, helle Luftspur pro Kugel.
+- **Rakete:** großes Mesh mit flackernder Flamme plus dichte Rauchfahne aus
+  wachsenden, verwehenden Kugeln.
 
-Der Server meldet jeden Einschlag als `projectile-impact`; der Client zeichnet
-daraus kleine Funken (gelb für Kugeln, hellblau für Plasma) an Wand, Kiste oder
-Boden.
+`VfxManager` (`client/src/effects/VfxManager.ts`) übernimmt die Einschläge:
+
+- **Einschuss-Decals:** dunkle Kreise mit glühendem Rand, an der Flächennormale
+  ausgerichtet, 10 s sichtbar, Pool von 60 (keine Doppel-Decals an derselben
+  Stelle).
+- **Trümmer und Staub:** rotierende Quader in Materialfarbe (Wand grau, Kiste
+  holzfarben) plus halbtransparente Staubwolke.
+- **Raketenexplosion:** weißer Lichtblitz (`PointLight`), wachsende orange-rote
+  Feuerkugel, flacher Schockwellen-Ring am Boden und dunkle Rauchsäulen.
 
 ### Minigun: Hitze und Überhitzung
 

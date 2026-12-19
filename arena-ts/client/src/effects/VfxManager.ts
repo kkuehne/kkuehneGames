@@ -1,0 +1,446 @@
+import * as THREE from 'three';
+
+import { RibbonTrail } from './RibbonTrail.ts';
+
+/**
+ * VfxManager - wuchtige 3D-Effekte fuer Einschlaege und Explosionen.
+ *
+ * - Einschuss-Decals auf Waenden und Kisten (Pool von max. 60, 10 s sichtbar)
+ * - 3D-Truemmer (rotierende Quader in der Farbe des Materials) plus Staubwolke
+ * - Raketenexplosion: Lichtblitz, Feuerball, Schockwellen-Ring, dunkle Rauchsaeulen
+ *
+ * Alles laeuft in einer Update-Schleife; keine Texturen, keine externen Assets.
+ */
+
+interface Decal {
+  group: THREE.Group;
+  age: number;
+  position: THREE.Vector3;
+}
+
+interface Debris {
+  mesh: THREE.Mesh;
+  velocity: THREE.Vector3;
+  spin: THREE.Vector3;
+  life: number;
+  maxLife: number;
+}
+
+interface Puff {
+  mesh: THREE.Mesh;
+  material: THREE.MeshBasicMaterial;
+  velocity: THREE.Vector3;
+  life: number;
+  maxLife: number;
+  grow: number;
+  baseOpacity: number;
+}
+
+interface Blast {
+  light: THREE.PointLight;
+  fireball: THREE.Mesh;
+  fireballMaterial: THREE.MeshBasicMaterial;
+  ring: THREE.Mesh;
+  ringMaterial: THREE.MeshBasicMaterial;
+  age: number;
+  life: number;
+  radius: number;
+}
+
+const DECAL_LIFETIME = 10;
+const MAX_DECALS = 60;
+
+export class VfxManager {
+  private readonly decals: Decal[] = [];
+  private readonly debris: Debris[] = [];
+  private readonly puffs: Puff[] = [];
+  private readonly blasts: Blast[] = [];
+  private readonly beams = new Set<RibbonTrail>();
+
+  constructor(
+    private readonly scene: THREE.Scene,
+    private readonly camera: THREE.Camera
+  ) {}
+
+  /**
+   * Strahl vom Lauf zum Einschlag (Sniper): weisser Kern, hellblaue Aura,
+   * verblasst ueber 0,8 s. Zwei Punkte reichen - die Flugbahn ist gerade.
+   */
+  public beam(from: THREE.Vector3, to: THREE.Vector3): void {
+    // Startpunkt vor die Kamera ziehen - direkt an der Linse entsteht kein Band
+    const direction = to.clone().sub(from);
+    if (direction.lengthSq() < 1e-6) return;
+    direction.normalize();
+
+    const start = from.clone().addScaledVector(direction, 1.2);
+    if (start.distanceToSquared(to) < 0.5) return;
+
+    const layers: Array<{ color: number; width: number; opacity: number }> = [
+      { color: 0x9fe8ff, width: 0.3, opacity: 0.28 },
+      { color: 0xffffff, width: 0.08, opacity: 0.95 },
+    ];
+
+    for (const layer of layers) {
+      const trail = new RibbonTrail(this.scene, this.camera, {
+        color: layer.color,
+        width: layer.width,
+        life: 0.8,
+        opacity: layer.opacity,
+        taper: 0.85,
+        maxPoints: 4,
+      });
+
+      trail.push(start);
+      trail.push(to);
+      trail.release();
+      this.beams.add(trail);
+    }
+  }
+
+  /** Einschlag an Wand, Kiste oder Boden. `normal` zeigt aus der Flaeche. */
+  public impact(point: THREE.Vector3, normal: THREE.Vector3, kind: string): void {
+    if (kind === 'player') return;
+
+    this.spawnDecal(point, normal);
+
+    if (kind === 'piece' || kind === 'crate') {
+      this.spawnDebris(point, normal, kind);
+      this.spawnDust(point, normal);
+    }
+  }
+
+  /** Raketenexplosion mit Blitz, Feuerball, Ring und Rauch. */
+  public explosion(point: THREE.Vector3, radius: number): void {
+    const light = new THREE.PointLight(0xffffff, 12, Math.max(8, radius * 3), 2);
+    light.position.copy(point);
+    this.scene.add(light);
+
+    const fireballMaterial = new THREE.MeshBasicMaterial({
+      color: 0xff6a00,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const fireball = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 24), fireballMaterial);
+    fireball.position.copy(point);
+    fireball.scale.setScalar(0.35);
+    this.scene.add(fireball);
+
+    const ringMaterial = new THREE.MeshBasicMaterial({
+      color: 0xffcc88,
+      transparent: true,
+      opacity: 0.8,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.7, 0.95, 32), ringMaterial);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(point.x, 0.06, point.z);
+    this.scene.add(ring);
+
+    this.blasts.push({
+      light,
+      fireball,
+      fireballMaterial,
+      ring,
+      ringMaterial,
+      age: 0,
+      life: 0.75,
+      radius,
+    });
+
+    // Dunkle Rauchsaeulen steigen auf
+    for (let index = 0; index < 5; index += 1) {
+      const material = new THREE.MeshBasicMaterial({
+        color: 0x2a2f38,
+        transparent: true,
+        opacity: 0.45,
+        depthWrite: false,
+      });
+      const geometry = new THREE.SphereGeometry(0.5, 12, 12);
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(
+        point.x + (Math.random() - 0.5) * radius * 0.9,
+        point.y + Math.random() * 0.6,
+        point.z + (Math.random() - 0.5) * radius * 0.9
+      );
+      this.scene.add(mesh);
+
+      this.puffs.push({
+        mesh,
+        material,
+        velocity: new THREE.Vector3(
+          (Math.random() - 0.5) * 0.8,
+          1.4 + Math.random(),
+          (Math.random() - 0.5) * 0.8
+        ),
+        life: 0,
+        maxLife: 1.3 + Math.random() * 0.5,
+        grow: 1.8 + Math.random() * 0.6,
+        baseOpacity: 0.45,
+      });
+    }
+
+    // Helle Druckwolke direkt am Zentrum
+    for (let index = 0; index < 3; index += 1) {
+      const material = new THREE.MeshBasicMaterial({
+        color: 0xffd9a0,
+        transparent: true,
+        opacity: 0.7,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const geometry = new THREE.SphereGeometry(0.3, 8, 8);
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.copy(point);
+      this.scene.add(mesh);
+
+      this.puffs.push({
+        mesh,
+        material,
+        velocity: new THREE.Vector3(
+          (Math.random() - 0.5) * 3,
+          0.6 + Math.random(),
+          (Math.random() - 0.5) * 3
+        ),
+        life: 0,
+        maxLife: 0.5,
+        grow: 4,
+        baseOpacity: 0.7,
+      });
+    }
+  }
+
+  public update(delta: number): void {
+    this.updateDecals(delta);
+    this.updateDebris(delta);
+    this.updatePuffs(delta);
+    this.updateBlasts(delta);
+
+    for (const beam of [...this.beams]) {
+      if (beam.update(delta)) continue;
+      this.beams.delete(beam);
+      beam.dispose();
+    }
+  }
+
+  public dispose(): void {
+    for (const decal of this.decals) this.disposeGroup(decal.group);
+    for (const piece of this.debris) this.disposeMesh(piece.mesh);
+    for (const puff of this.puffs) this.disposeMesh(puff.mesh);
+    for (const blast of this.blasts) {
+      blast.light.removeFromParent();
+      this.disposeMesh(blast.fireball);
+      this.disposeMesh(blast.ring);
+    }
+
+    this.decals.length = 0;
+    this.debris.length = 0;
+    this.puffs.length = 0;
+    this.blasts.length = 0;
+    for (const beam of this.beams) beam.dispose();
+    this.beams.clear();
+  }
+
+  // --- Einschlag ----------------------------------------------------------
+  private spawnDecal(point: THREE.Vector3, normal: THREE.Vector3): void {
+    // Keine Doppel-Decals: 12 Schrotkugeln treffen oft dieselbe Stelle
+    for (const existing of this.decals) {
+      if (existing.position.distanceToSquared(point) < 0.06) return;
+    }
+
+    const group = new THREE.Group();
+
+    const hole = new THREE.Mesh(
+      new THREE.CircleGeometry(0.11, 12),
+      new THREE.MeshBasicMaterial({
+        color: 0x0b0d12,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      })
+    );
+
+    const rim = new THREE.Mesh(
+      new THREE.RingGeometry(0.085, 0.125, 12),
+      new THREE.MeshBasicMaterial({
+        color: 0xffb066,
+        transparent: true,
+        opacity: 0.65,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+
+    group.add(hole, rim);
+    group.position.copy(point).addScaledVector(normal, 0.02);
+
+    const facing = normal.lengthSq() > 1e-6 ? normal.clone().normalize() : new THREE.Vector3(0, 1, 0);
+    group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), facing);
+
+    this.scene.add(group);
+    this.decals.push({ group, age: 0, position: point.clone() });
+
+    if (this.decals.length > MAX_DECALS) {
+      const oldest = this.decals.shift();
+      if (oldest) this.disposeGroup(oldest.group);
+    }
+  }
+
+  private spawnDebris(point: THREE.Vector3, normal: THREE.Vector3, kind: string): void {
+    const color = kind === 'crate' ? 0x8a6a44 : 0x93a4bd;
+
+    for (let index = 0; index < 6; index += 1) {
+      const size = 0.05 + Math.random() * 0.07;
+      const material = new THREE.MeshStandardMaterial({
+        color,
+        roughness: 0.7,
+        metalness: 0.2,
+      });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), material);
+      mesh.position.copy(point).addScaledVector(normal, 0.05);
+
+      this.scene.add(mesh);
+      this.debris.push({
+        mesh,
+        velocity: new THREE.Vector3(
+          normal.x * 2 + (Math.random() - 0.5) * 4,
+          normal.y * 2 + 1.5 + Math.random() * 2.5,
+          normal.z * 2 + (Math.random() - 0.5) * 4
+        ),
+        spin: new THREE.Vector3(
+          (Math.random() - 0.5) * 12,
+          (Math.random() - 0.5) * 12,
+          (Math.random() - 0.5) * 12
+        ),
+        life: 0,
+        maxLife: 0.5 + Math.random() * 0.35,
+      });
+    }
+  }
+
+  private spawnDust(point: THREE.Vector3, normal: THREE.Vector3): void {
+    for (let index = 0; index < 3; index += 1) {
+      const material = new THREE.MeshBasicMaterial({
+        color: 0xbfc5cf,
+        transparent: true,
+        opacity: 0.3,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), material);
+      mesh.position.copy(point).addScaledVector(normal, 0.08);
+
+      this.scene.add(mesh);
+      this.puffs.push({
+        mesh,
+        material,
+        velocity: new THREE.Vector3(
+          normal.x * 1.6 + (Math.random() - 0.5) * 1.2,
+          normal.y * 1.6 + 0.5 + Math.random(),
+          normal.z * 1.6 + (Math.random() - 0.5) * 1.2
+        ),
+        life: 0,
+        maxLife: 0.5 + Math.random() * 0.25,
+        grow: 2.4,
+        baseOpacity: 0.3,
+      });
+    }
+  }
+
+  // --- Update-Schleifen ---------------------------------------------------
+  private updateDecals(delta: number): void {
+    for (let index = this.decals.length - 1; index >= 0; index -= 1) {
+      const decal = this.decals[index]!;
+      decal.age += delta;
+
+      if (decal.age >= DECAL_LIFETIME) {
+        this.disposeGroup(decal.group);
+        this.decals.splice(index, 1);
+      }
+    }
+  }
+
+  private updateDebris(delta: number): void {
+    for (let index = this.debris.length - 1; index >= 0; index -= 1) {
+      const piece = this.debris[index]!;
+      piece.life += delta;
+
+      if (piece.life >= piece.maxLife) {
+        this.disposeMesh(piece.mesh);
+        this.debris.splice(index, 1);
+        continue;
+      }
+
+      piece.velocity.y -= 16 * delta;
+      piece.mesh.position.addScaledVector(piece.velocity, delta);
+      piece.mesh.rotation.x += piece.spin.x * delta;
+      piece.mesh.rotation.y += piece.spin.y * delta;
+      piece.mesh.rotation.z += piece.spin.z * delta;
+
+      const fade = 1 - piece.life / piece.maxLife;
+      piece.mesh.scale.setScalar(0.4 + fade * 0.6);
+    }
+  }
+
+  private updatePuffs(delta: number): void {
+    for (let index = this.puffs.length - 1; index >= 0; index -= 1) {
+      const puff = this.puffs[index]!;
+      puff.life += delta;
+
+      if (puff.life >= puff.maxLife) {
+        this.disposeMesh(puff.mesh);
+        this.puffs.splice(index, 1);
+        continue;
+      }
+
+      const progress = puff.life / puff.maxLife;
+      puff.mesh.position.addScaledVector(puff.velocity, delta);
+      puff.velocity.multiplyScalar(1 - delta * 1.2);
+      puff.mesh.scale.setScalar(1 + progress * puff.grow);
+      puff.material.opacity = puff.baseOpacity * (1 - progress);
+    }
+  }
+
+  private updateBlasts(delta: number): void {
+    for (let index = this.blasts.length - 1; index >= 0; index -= 1) {
+      const blast = this.blasts[index]!;
+      blast.age += delta;
+
+      const progress = Math.min(1, blast.age / blast.life);
+      const growth = Math.min(1, progress * 2.2);
+
+      blast.fireball.scale.setScalar(0.35 + growth * blast.radius * 0.75);
+      blast.fireballMaterial.opacity = 0.95 * (1 - progress);
+
+      blast.ring.scale.setScalar(1 + progress * blast.radius * 1.7);
+      blast.ringMaterial.opacity = 0.8 * (1 - progress);
+
+      blast.light.intensity = 16 * Math.max(0, 1 - progress * 4);
+
+      if (progress >= 1) {
+        blast.light.removeFromParent();
+        this.disposeMesh(blast.fireball);
+        this.disposeMesh(blast.ring);
+        this.blasts.splice(index, 1);
+      }
+    }
+  }
+
+  private disposeMesh(mesh: THREE.Mesh): void {
+    mesh.removeFromParent();
+    mesh.geometry.dispose();
+    (mesh.material as THREE.Material).dispose();
+  }
+
+  private disposeGroup(group: THREE.Group): void {
+    group.removeFromParent();
+    group.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      child.geometry.dispose();
+      (child.material as THREE.Material).dispose();
+    });
+  }
+}
