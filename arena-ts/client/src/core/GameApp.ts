@@ -77,8 +77,6 @@ export class GameApp {
   private readonly buildController = new BuildController();
   /** Rechtsklick gehalten: Vorschau laeuft, Loslassen baut */
   private quickPreview = false;
-  /** Rechtsklick haelt das Zielfernrohr (Sniper) */
-  private aimHeld = false;
   /** Rechtsklick waermt das Laufbuendel vor (Minigun) */
   private spinHeld = false;
 
@@ -721,23 +719,8 @@ export class GameApp {
       return;
     }
 
-    const stats = this.currentWeaponStats();
-
-    // Sniper: Rechtsklick haelt das Zielfernrohr
-    if (stats.zoomFov > 0) {
-      this.aimHeld = true;
-      this.hud.setStatus(`${stats.name}: Zielfernrohr`);
-      return;
-    }
-
-    // Minigun: Rechtsklick waermt das Laufbuendel vor, ohne zu schiessen
-    if (stats.spinUpMs > 0) {
-      this.spinHeld = true;
-      this.network?.sendSpin(true);
-      this.hud.setStatus(`${stats.name}: Lauf dreht vor`);
-      return;
-    }
-
+    // Rechtsklick baut immer - unabhaengig von der Waffe. Zielfernrohr und
+    // Vorwaermen liegen auf Shift, damit Bauen nie blockiert wird.
     this.quickPreview = true;
     this.hud.setStatus(
       `Schnellbau: ${this.buildController.pieceName} - Mausrad wechselt, R dreht, loslassen baut`
@@ -746,17 +729,6 @@ export class GameApp {
 
   /** Rechtsklick losgelassen: jetzt wird gebaut. */
   private quickBuildEnd = (): void => {
-    if (this.aimHeld) {
-      this.aimHeld = false;
-      return;
-    }
-
-    if (this.spinHeld) {
-      this.spinHeld = false;
-      this.network?.sendSpin(false);
-      return;
-    }
-
     if (!this.quickPreview) return;
     this.quickPreview = false;
 
@@ -767,13 +739,6 @@ export class GameApp {
 
   /** Rechtsklick abgebrochen (Fokus/Pointer Lock weg): nichts bauen. */
   private quickBuildCancel = (): void => {
-    if (this.spinHeld) {
-      this.spinHeld = false;
-      this.network?.sendSpin(false);
-    }
-
-    this.aimHeld = false;
-
     if (this.quickPreview) {
       this.quickPreview = false;
       this.hud.setStatus('Schnellbau abgebrochen');
@@ -923,18 +888,22 @@ export class GameApp {
 
     const stats = this.currentWeaponStats();
     const trigger = Boolean(this.input?.triggerHeld) && !this.buildController.active;
-    const spinning = trigger || this.spinHeld;
+
+    // Shift waermt die Minigun vor (Rechtsklick baut jetzt immer)
+    const preSpin =
+      stats.spinUpMs > 0 && Boolean(this.input?.aiming) && !this.buildController.active;
+
+    if (preSpin !== this.spinHeld) {
+      this.spinHeld = preSpin;
+      network?.sendSpin(preSpin);
+    }
+
+    const spinning = trigger || preSpin;
 
     if (stats.spinUpMs > 0) {
       const targetSpeed = spinning ? 30 : 0;
       this.spinSpeed += (targetSpeed - this.spinSpeed) * Math.min(1, delta * 9);
     } else {
-      // Waffe gewechselt, waehrend vorgewaermt wurde
-      if (this.spinHeld) {
-        this.spinHeld = false;
-        network?.sendSpin(false);
-      }
-
       this.spinSpeed *= Math.exp(-10 * delta);
       if (this.spinSpeed < 0.2) this.spinSpeed = 0;
     }
@@ -951,8 +920,8 @@ export class GameApp {
     const network = this.network;
     const me = network?.state?.players.get(network.sessionId ?? '');
     const stats = this.currentWeaponStats();
-    // Rechtsklick haelt das Scope, Shift bleibt als Alternative
-    const aiming = (this.aimHeld || Boolean(this.input?.aiming)) && !this.buildController.active;
+    // Shift haelt das Scope (Rechtsklick ist jetzt immer Bauen)
+    const aiming = Boolean(this.input?.aiming) && !this.buildController.active;
 
     // Auch in der Aussenansicht, damit die Aktionsleiste nicht luegt
     const scoped = Boolean(me?.alive) && stats.zoomFov > 0 && aiming;
@@ -994,14 +963,15 @@ export class GameApp {
       { keys: ['R'], label: 'Nachladen' },
       { keys: ['V'], label: 'Perspektive' },
       { keys: ['B'], label: 'Baumodus' },
+      { keys: ['Rechtsklick'], label: 'Schnellbau' },
     ];
 
     if (stats.zoomFov > 0) {
-      hints.push({ keys: ['Rechtsklick'], label: 'Zielfernrohr', active: this.scoped });
+      hints.push({ keys: ['Shift'], label: 'Zielfernrohr', active: this.scoped });
     }
 
     if (stats.spinUpMs > 0) {
-      hints.push({ keys: ['Rechtsklick'], label: 'Vorwärmen', active: this.spinHeld });
+      hints.push({ keys: ['Shift'], label: 'Vorwärmen', active: this.spinHeld });
     }
 
     this.hud.setActions(hints);

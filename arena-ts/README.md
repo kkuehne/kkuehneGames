@@ -96,11 +96,11 @@ arena-ts/
 | **Leertaste** | springen, auch auf Kisten |
 | **Maus** | umsehen, Klick ins Bild fängt die Maus (Pointer Lock) |
 | **Linksklick** | schießen (im Baumodus: bauen) |
-| **Rechtsklick halten** | Sniper: Zielfernrohr · Minigun: Vorwärmen · sonst Schnellbau (Vorschau, Rad wechselt, R dreht, loslassen baut) |
+| **Rechtsklick halten** | Schnellbau – immer, mit jeder Waffe (Vorschau, Rad wechselt, R dreht, loslassen baut) |
 | **1 – 6** | Pistole, Schrotflinte, Blaster, Sniper, Minigun, Rakete (im Baumodus: Wand, Boden, Rampe) |
 | **Mausrad** | Waffe durchschalten (im Baumodus oder bei Schnellbau: Bauteil) |
 | **R** | nachladen (im Baumodus oder bei Schnellbau: um 90° drehen) |
-| **Shift** | Zielfernrohr als Alternative zu Rechtsklick (nur Sniper) |
+| **Shift** | Zielfernrohr (Sniper) bzw. Vorwärmen (Minigun) |
 | **B** / **Q** | Baumodus an/aus |
 | **Y / X / C** | Wand, Boden, Rampe direkt wählen |
 | **V** | Perspektive umschalten (First / Third Person) |
@@ -218,7 +218,7 @@ mit dem Zustand umschaltet statt feste Tastenlisten zu zeigen:
 
 | Modus | Einträge |
 | --- | --- |
-| **Waffen** | WASD · Leertaste · 1–6 · R · V · B, dazu bei Sniper „Rechtsklick Zielfernrohr" und bei Minigun „Rechtsklick Vorwärmen" |
+| **Waffen** | WASD · Leertaste · 1–6 · R · V · B · Rechtsklick Schnellbau, dazu bei Sniper „Shift Zielfernrohr" und bei Minigun „Shift Vorwärmen" |
 | **Bauen** | 1/Y Wand · 2/X Boden · 3/C Rampe (aktives Teil leuchtet) · Rechtsklick/R Drehen · Linksklick Bauen · B zurück |
 
 `Hud` baut das DOM nur neu, wenn sich die Belegung wirklich ändert (Signatur-
@@ -257,9 +257,9 @@ schaffen oder auf Kisten und Bauwerke zu kommen.
 
 ### Schnellbau per Rechtsklick
 
-Rechtsklick **halten** ist kontextabhängig: mit Sniper hält er das Zielfernrohr,
-mit Minigun wärmt er das Laufbündel vor, mit allen anderen Waffen zeigt er die
-grün/rote Bauvorschau, ohne den Waffenmodus zu verlassen. Während der Vorschau:
+Rechtsklick **halten** zeigt immer die grün/rote Bauvorschau, ohne den Waffenmodus
+zu verlassen — auch mit Sniper oder Minigun. Zielfernrohr und Vorwärmen liegen auf
+**Shift**. Während der Vorschau:
 
 - **Mausrad** wechselt Wand → Boden → Rampe (im Waffenmodus sonst die Waffe)
 - **R** dreht um 90° (im Waffenmodus sonst nachladen)
