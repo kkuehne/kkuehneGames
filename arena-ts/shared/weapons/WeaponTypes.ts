@@ -111,7 +111,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
     spread: 0.085,
     hipfireSpread: 0,
     projectilesPerShot: 12,
-    pierce: 1,
+    pierce: 0,
     magazineSize: 6,
     reloadTimeMs: 1800,
     description: 'Nahkampf: 12 Schrote, unter 5 m toedlich, ab 16 m wirkungslos',

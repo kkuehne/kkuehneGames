@@ -167,10 +167,11 @@ Rapier-Collider. Wer auf einem zerstörten Boden oder einer Rampe stand, fällt 
 nächsten Physikschritt herunter. Die statischen Arena-Kisten und der Arena-Boden
 sind keine Bauteile und bleiben unzerstörbar.
 
-**Durchschlag:** Schrotkugeln tragen `pierce = 1`. Der Strahl läuft hinter dem
-getroffenen Bauteil weiter und verliert dabei 40 % Energie (`PIERCE_RETENTION`).
-Damit trifft man einen Bot in seiner Kiste noch für 60 % Schaden, statt nur die
-Wand zu malen. Kisten, Boden und Spieler stoppen den Strahl weiterhin sofort.
+**Durchschlag:** Der Strahl *könnte* hinter einem Bauteil weiterlaufen
+(`traceShot`, `PIERCE_RETENTION = 0,6`), aber **keine Waffe nutzt das mehr** –
+`pierce` steht bei allen sechs auf 0. Eine gebaute Wand stoppt also jede Kugel,
+Schrot eingeschlossen, und schützt dahinter. Der Mechanismus bleibt für spätere
+Waffen (z. B. panzerbrechend) im Code und ist getestet.
 
 Punkte gibt es pro **Eliminierung genau einen** (nie für Eigenbeschuss). Der
 Client schickt beim Schuss `zoom: true/false` mit; nur die Sniper wertet das aus
@@ -452,8 +453,12 @@ zusammen wirkt es wie ein menschlicher Gegner, nicht wie ein Aimbot.
 
 | Distanz | Waffe |
 | --- | --- |
-| unter 8 m | Schrotflinte (5 Projektile, viel Nahkampfschaden) |
+| unter 8 m | Schrotflinte (12 Schrote, One-Shot unter 5 m – mit 350 ms Wechsel-Delay) |
 | 8 m und mehr | Blaster (schnelle Feuerrate) |
+
+Nach dem Wechsel auf die Schrotflinte wartet ein Bot **350 ms**, bevor der erste
+Schuss fällt (`SHOTGUN_READY_DELAY_MS`). Sonst würde ein Gegner, der in
+Nahkampfreichweite kommt, ohne Vorwarnung aus dem Stand sterben.
 
 ## KI-Gegner
 
@@ -568,7 +573,7 @@ Rampen-Mathematik ohne Server und Browser:
 ```bash
 pnpm test:ramp      # 20 Pruefungen: Steigung, Drehung, Stufen, Kleben
 pnpm test:physics   # 38 Pruefungen: Rapier, Raycasts, Splash-Deckung, Durchschlag, Explosionsradius
-pnpm test:brain     # 28 Pruefungen: Sensorik, Zustaende, Waffenwahl, Pfade, Bau-Budget
+pnpm test:brain     # 32 Pruefungen: Sensorik, Zustaende, Waffenwahl, Pfade, Bau-Budget, Schrot-Delay
 pnpm test:pathing   # 28 Pruefungen: NavGrid, A*, Umwege, zerstoerte Wand
 pnpm test:blueprint # 26 Pruefungen: Reihenfolge, 250-ms-Takt, Hochgrund
 pnpm test:follower  # 6 Pruefungen: Follower laeuft in echter Physik um die Kiste

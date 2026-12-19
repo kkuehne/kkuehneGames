@@ -10,7 +10,7 @@ import { BaseWeapon, buildShot, type FireContext } from './BaseWeapon.ts';
  * und toetet unter 5 m sofort. Dafuer faellt der Schaden steil ab (ab 5 m linear,
  * ab 16 m nur noch 15 % = 1,8 pro Schuss) und die Feuerrate ist mit 900 ms
  * traege. Der Traeger laeuft 6 % schneller, damit er den Nahkampf erzwingen kann.
- * Jeder Schuh traegt `pierce = 1` und kommt durch eine Wand.
+ * Kein Durchschlag: eine gebaute Wand stoppt die Garbe und schuetzt dahinter.
  */
 export class ShotgunWeapon extends BaseWeapon {
   constructor() {

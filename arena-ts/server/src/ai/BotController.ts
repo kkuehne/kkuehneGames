@@ -43,6 +43,8 @@ export interface BotOptions {
 }
 
 const TELEPORT_THRESHOLD = 3;
+/** Fairness: nach dem Wechsel auf die Schrotflinte wartet der Bot kurz. */
+const SHOTGUN_READY_DELAY_MS = 350;
 /** Ab hier gilt ein Wegpunkt als erreicht (m) */
 const WAYPOINT_REACHED = 0.8;
 /** So viele Ticks mit schlechtem horizontalRatio gelten als "haengt fest" */
@@ -71,6 +73,8 @@ export class BotController {
   private aim: Vec3Like = { x: 0, y: 0, z: -1 };
   private lastTargetId: string | null = null;
   private targetSince = 0;
+  /** Ab wann die aktuelle Waffe schussbereit ist (Schrotflinte: Wechsel-Delay) */
+  private readyAt = 0;
 
   /** Aktueller Pfad (Identitaet merken, damit der Index nicht verrutscht) */
   private pathSource: Vec3Like[] | null = null;
@@ -97,6 +101,7 @@ export class BotController {
 
     this.inventory = new WeaponInventory();
     this.inventory.switchTo(options.weaponId, Date.now());
+    this.readyAt = Date.now() + (options.weaponId === 'shotgun' ? SHOTGUN_READY_DELAY_MS : 0);
     this.syncWeaponSchema();
   }
 
@@ -106,6 +111,11 @@ export class BotController {
 
   public get state(): string {
     return this.brain.state;
+  }
+
+  /** Zeitstempel, ab dem die Waffe schussbereit ist (fuer Tests/Diagnose). */
+  public get weaponReadyAt(): number {
+    return this.readyAt;
   }
 
   public setDifficulty(difficulty: BotDifficultyId): void {
@@ -121,6 +131,7 @@ export class BotController {
     const now = Date.now();
     this.inventory.reset();
     this.inventory.switchTo(this.preferredWeapon, now);
+    this.readyAt = now + (this.preferredWeapon === 'shotgun' ? SHOTGUN_READY_DELAY_MS : 0);
     this.velocityY = 0;
     this.grounded = false;
     this.lastTargetId = null;
@@ -357,11 +368,15 @@ export class BotController {
   private applyWeapon(intent: BotIntent, now: number): void {
     if (this.inventory.currentId === intent.weaponId) return;
     this.inventory.switchTo(intent.weaponId, now);
+
+    // Ein Schrot-One-Shot soll sich nicht wie ein Aimbot anfuehlen
+    if (intent.weaponId === 'shotgun') this.readyAt = now + SHOTGUN_READY_DELAY_MS;
   }
 
   private tryShoot(now: number, intent: BotIntent, target: Player | null, world: BotWorld): void {
     if (!intent.shoot || !intent.aimAt) return;
     if (now - this.targetSince < this.difficulty.reactionMs) return;
+    if (now < this.readyAt) return;
 
     const distance = target
       ? Math.hypot(target.x - this.player.x, target.z - this.player.z)

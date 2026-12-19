@@ -15,6 +15,7 @@ import { Player } from '../server/src/schema/GameState.ts';
 import { BotPerception } from '../server/src/ai/BotPerception.ts';
 import { BotBrain } from '../server/src/ai/BotBrain.ts';
 import { NavGrid } from '../server/src/ai/NavGrid.ts';
+import { BotController } from '../server/src/ai/BotController.ts';
 
 const failures = [];
 
@@ -202,6 +203,51 @@ const context = (now) => ({
   check('nach Respawn wird wieder gebaut', requests === 11, String(requests));
 
   physics7.dispose();
+}
+
+// --- Schrotflinte: 350 ms nach dem Wechsel ------------------------------
+{
+  const physicsSg = new PhysicsWorld();
+  physicsSg.addArenaFloor();
+
+  const controller = new BotController({
+    id: 'bot-sg',
+    name: '[BOT] Rusher',
+    spawnX: 0,
+    spawnZ: 0,
+    weaponId: 'pistol',
+    difficulty: 'hard',
+  });
+
+  const target = makePlayer('human-sg', 0, -4);
+  let shots = 0;
+
+  const world = {
+    players: () => [controller.player, target],
+    physics: physicsSg,
+    nav: null,
+    spawnProjectile: () => {
+      shots += 1;
+    },
+    requestBuild: () => true,
+  };
+
+  const dt = 1 / 60;
+  const start = 1000;
+  controller.update(start, dt, world);
+
+  check('Bot wechselt nah auf die Schrotflinte', controller.inventory.currentId === 'shotgun',
+    controller.inventory.currentId);
+  check('Wechsel verzoegert den Schuss um 350 ms', controller.weaponReadyAt === start + 350,
+    String(controller.weaponReadyAt - start));
+
+  for (let t = start + 16; t < start + 340; t += 16) controller.update(t, dt, world);
+  check('vor Ablauf der 350 ms faellt kein Schuss', shots === 0, String(shots));
+
+  for (let t = start + 360; t < start + 900; t += 16) controller.update(t, dt, world);
+  check('danach schiesst die Schrotflinte', shots > 0, String(shots));
+
+  physicsSg.dispose();
 }
 
 // --- Waffenwahl nach Distanz -------------------------------------------

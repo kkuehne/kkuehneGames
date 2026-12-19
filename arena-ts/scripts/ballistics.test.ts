@@ -283,9 +283,9 @@ function stat(value, fallback = NaN) {
     String(shotgun.moveSpeedMultiplier));
   check('Schrot-Garbe wiegt 144 Schaden', shotgun.damage * shotgun.projectilesPerShot === 144,
     String(shotgun.damage * shotgun.projectilesPerShot));
-  check('Schrot durchschlaegt eine Wand', shotgun.pierce === 1, String(shotgun.pierce));
-  check('nur Schrot hat Durchschlag',
-    WEAPON_ORDER.filter((id) => id !== 'shotgun').every((id) => WEAPONS[id].pierce === 0));
+  check('Schrot durchschlaegt keine Wand', shotgun.pierce === 0, String(shotgun.pierce));
+  check('keine Waffe durchschlaegt Waende',
+    WEAPON_ORDER.every((id) => WEAPONS[id].pierce === 0));
   check('Schrot verliert massiv auf Distanz', shotgun.damageFalloffMin <= 0.15,
     String(shotgun.damageFalloffMin));
 
