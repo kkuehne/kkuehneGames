@@ -28,6 +28,8 @@ export interface BotWorldUpdate {
   state: GameState;
   physics: PhysicsWorld | null;
   spawnProjectile: (ownerId: string, owner: Player, shot: ShotSpec) => void;
+  /** Bot baut eine Wand (ueber das BuildingSystem des Raums) */
+  requestBuild: (botId: string, gridX: number, gridY: number, gridZ: number, rotationY: number) => boolean;
 }
 
 /**
@@ -103,8 +105,19 @@ export class BotManager {
         players: () => [...world.state.players.values()],
         physics: world.physics,
         spawnProjectile: world.spawnProjectile,
+        requestBuild: world.requestBuild,
       });
     }
+  }
+
+  /** Ein Bot wurde getroffen - das kann DEFEND_BUILD ausloesen. */
+  public notifyDamage(botId: string, now: number): void {
+    this.bots.get(botId)?.notifyDamage(now);
+  }
+
+  /** Aktueller Zustand eines Bots (fuer Tests und Diagnose). */
+  public getState(botId: string): string | undefined {
+    return this.bots.get(botId)?.state;
   }
 
   /** Munition und Waffe eines Bots (der Raum braucht sie beim Respawn). */

@@ -22,7 +22,7 @@ import {
 } from '@arena/shared/ai/BotDifficulty';
 
 import { BuildingPieceSchema, GameState, Player, Projectile } from '../schema/GameState.ts';
-import { BuildingSystem, type BuildRequest } from '../building/BuildingSystem.ts';
+import { BuildingSystem, type BuildRejection, type BuildRequest } from '../building/BuildingSystem.ts';
 import { BotManager } from '../ai/BotManager.ts';
 import { PhysicsWorld, type CharacterHandle } from '@arena/shared/physics/PhysicsWorld';
 import { WeaponInventory, type ShotSpec } from '../weapons/WeaponInventory.ts';
@@ -296,13 +296,21 @@ export class GameRoom extends Room<GameState> {
     if (!player || !player.alive) return;
     if (!message) return;
 
-    const result = this.building.place(client.sessionId, message);
+    const rejection = this.placePiece(client.sessionId, message);
+    if (rejection === null) return;
 
-    if (!result.ok || !result.piece) {
-      const socket = this.clients.getById(client.sessionId);
-      socket?.send('build-rejected', { reason: result.reason ?? 'ungueltig' });
-      return;
-    }
+    const socket = this.clients.getById(client.sessionId);
+    socket?.send('build-rejected', { reason: rejection });
+  }
+
+  /**
+   * Platziert ein Bauteil in Schema UND Physik.
+   * Gibt null bei Erfolg zurueck, sonst den Ablehnungsgrund.
+   * Genutzt von Spielern (Nachricht 'build') und von Bots (DEFEND_BUILD).
+   */
+  private placePiece(ownerId: string, request: BuildRequest): BuildRejection | null {
+    const result = this.building.place(ownerId, request);
+    if (!result.ok || !result.piece) return result.reason ?? 'ungueltig';
 
     const data = result.piece.toSchemaData();
 
@@ -322,11 +330,12 @@ export class GameRoom extends Room<GameState> {
     const collider = this.physics?.addBuildingPiece(data.id, result.piece);
     if (collider) this.pieceColliders.set(data.id, collider);
 
-
     this.broadcast('build-placed', data);
+    return null;
   }
 
-  private handleReload(client: Client): void {    const player = this.state.players.get(client.sessionId);
+  private handleReload(client: Client): void {
+    const player = this.state.players.get(client.sessionId);
     const inventory = this.inventories.get(client.sessionId);
     if (!player || !inventory || !player.alive) return;
 
@@ -432,6 +441,8 @@ export class GameRoom extends Room<GameState> {
       state: this.state,
       physics,
       spawnProjectile: (ownerId, owner, shot) => this.spawnProjectile(ownerId, owner, shot),
+      requestBuild: (botId, gridX, gridY, gridZ, rotationY) =>
+        this.placePiece(botId, { type: 'wall', gridX, gridY, gridZ, rotationY }) === null,
     });
 
     physics?.step(deltaSeconds);
@@ -468,6 +479,8 @@ export class GameRoom extends Room<GameState> {
 
   private applyDamage(victim: Player, shooterId: string, damage: number): void {
     victim.hp = Math.max(0, victim.hp - damage);
+
+    if (victim.isBot) this.bots.notifyDamage(victim.id, Date.now());
 
     const shooter = this.state.players.get(shooterId);
     if (shooter) shooter.score += 1;

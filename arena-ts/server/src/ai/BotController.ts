@@ -11,12 +11,15 @@ import { WEAPONS, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
 import { Player } from '../schema/GameState.ts';
 import type { ShotSpec } from '../weapons/BaseWeapon.ts';
 import { WeaponInventory } from '../weapons/WeaponInventory.ts';
+import { BotBrain, type BotIntent } from './BotBrain.ts';
+import { BotPerception } from './BotPerception.ts';
 
 /** Was ein Bot von der Welt wissen muss. */
 export interface BotWorld {
   players: () => Player[];
   physics: PhysicsWorld | null;
   spawnProjectile: (ownerId: string, owner: Player, shot: ShotSpec) => void;
+  requestBuild: (botId: string, gridX: number, gridY: number, gridZ: number, rotationY: number) => boolean;
 }
 
 export interface BotOptions {
@@ -28,18 +31,13 @@ export interface BotOptions {
   difficulty?: BotDifficultyId;
 }
 
-/** Ab dieser Abweichung wird die Kapsel nachgezogen (z. B. nach Respawn) */
 const TELEPORT_THRESHOLD = 3;
-/** Unter diesem Anteil der Wunschbewegung gilt der Weg als blockiert */
-const BLOCKED_RATIO = 0.45;
 
 /**
- * BotController - ein KI-Gegner mit echter Physik.
+ * BotController - fuehrt aus, was das BotBrain entscheidet.
  *
- * Die Kapsel läuft über Rapiers KinematicCharacterController: Rampen werden
- * erklommen, Wände blockieren, Kanten lassen die Figur fallen. Hindernisse
- * erkennt der Bot daran, dass seine Wunschbewegung kaum stattfindet - dann
- * dreht er bei. Die Sichtlinie prüft ein Raycast.
+ * Haelt Kapsel, Munition und die geglaettete Zielrichtung. Bewegung laeuft ueber
+ * Rapier, Zielen mit Traegheit (kein Aimbot), Schiessen mit Streuung.
  */
 export class BotController {
   public readonly player: Player;
@@ -47,15 +45,16 @@ export class BotController {
 
   private readonly preferredWeapon: WeaponId;
   private difficulty: BotDifficultyPreset;
+  private readonly brain = new BotBrain();
+  private perception: BotPerception | null = null;
 
   private character: CharacterHandle | null = null;
   private velocityY = 0;
   private grounded = false;
 
-  private direction: Vec3Like = { x: 0, y: 0, z: 0 };
-  private nextTurnAt = 0;
-  private hasTarget = false;
-  private currentTargetId: string | null = null;
+  /** Geglaettete Zielrichtung - wird pro Tick nachgezogen, nicht gesetzt */
+  private aim: Vec3Like = { x: 0, y: 0, z: -1 };
+  private lastTargetId: string | null = null;
   private targetSince = 0;
 
   constructor(options: BotOptions) {
@@ -85,22 +84,27 @@ export class BotController {
     return WEAPONS[this.preferredWeapon].name;
   }
 
+  public get state(): string {
+    return this.brain.state;
+  }
+
   public setDifficulty(difficulty: BotDifficultyId): void {
     this.difficulty = BOT_DIFFICULTIES[difficulty];
   }
 
-  /** Nach dem Respawn durch den Raum: Waffe zuruecksetzen (Position folgt im Update). */
+  /** Vom Raum aufgerufen, wenn der Bot getroffen wurde (loest DEFEND_BUILD aus). */
+  public notifyDamage(now: number): void {
+    this.brain.notifyDamage(now);
+  }
+
   public resetAfterRespawn(): void {
     const now = Date.now();
     this.inventory.reset();
     this.inventory.switchTo(this.preferredWeapon, now);
-    this.direction = { x: 0, y: 0, z: 0 };
-    this.nextTurnAt = 0;
-    this.hasTarget = false;
-    this.currentTargetId = null;
-    this.targetSince = 0;
     this.velocityY = 0;
     this.grounded = false;
+    this.lastTargetId = null;
+    this.targetSince = 0;
     this.syncWeaponSchema();
   }
 
@@ -110,6 +114,46 @@ export class BotController {
     const physics = world.physics;
     if (!physics) return;
 
+    if (!this.perception) this.perception = new BotPerception(physics);
+
+    this.ensureCharacter(physics);
+
+    const target = this.findTarget(world);
+    if (target && target.id !== this.lastTargetId) {
+      this.lastTargetId = target.id;
+      this.targetSince = now;
+    } else if (!target) {
+      this.lastTargetId = null;
+      this.targetSince = 0;
+    }
+
+    const eye = {
+      x: this.player.x,
+      y: this.player.y + PLAYER.eyeHeight,
+      z: this.player.z,
+    };
+
+    const intent = this.brain.think({
+      now,
+      deltaSeconds,
+      bot: this.player,
+      target,
+      perception: this.perception,
+      eye,
+      requestBuild: (gridX, gridY, gridZ, rotationY) =>
+        world.requestBuild(this.player.id, gridX, gridY, gridZ, rotationY),
+    });
+
+    this.applyMovement(physics, intent, deltaSeconds);
+    this.applyAim(intent, deltaSeconds);
+    this.applyWeapon(intent, now);
+    this.tryShoot(now, intent, target, world);
+
+    this.syncWeaponSchema();
+  }
+
+  // --- Ausfuehrung -------------------------------------------------------
+  private ensureCharacter(physics: PhysicsWorld): void {
     if (!this.character) {
       this.character = physics.createCharacter({
         x: this.player.x,
@@ -117,52 +161,112 @@ export class BotController {
         feetY: this.player.y,
         ownerId: this.player.id,
       });
-    } else {
-      // nach Respawn (oder Versatz) die Kapsel nachziehen
-      const current = physics.getCharacterPosition(this.character);
-      const drift = Math.hypot(current.x - this.player.x, current.z - this.player.z);
-      if (drift > TELEPORT_THRESHOLD || Math.abs(current.feetY - this.player.y) > TELEPORT_THRESHOLD) {
-        physics.setCharacterPosition(this.character, this.player.x, this.player.y, this.player.z);
-      }
+      return;
     }
 
-    const target = this.findTarget(world);
-    this.hasTarget = target !== null;
-
-    if (target && target.id !== this.currentTargetId) {
-      this.currentTargetId = target.id;
-      this.targetSince = now;
-    } else if (!target) {
-      this.currentTargetId = null;
-      this.targetSince = 0;
+    const current = physics.getCharacterPosition(this.character);
+    const drift = Math.hypot(current.x - this.player.x, current.z - this.player.z);
+    if (drift > TELEPORT_THRESHOLD || Math.abs(current.feetY - this.player.y) > TELEPORT_THRESHOLD) {
+      physics.setCharacterPosition(this.character, this.player.x, this.player.y, this.player.z);
     }
+  }
 
-    // --- Bewegung -------------------------------------------------------
-    const move = target ? this.desiredDirection(target, now) : this.wanderDirection(now);
+  private applyMovement(physics: PhysicsWorld, intent: BotIntent, deltaSeconds: number): void {
+    const character = this.character;
+    if (!character) return;
+
     const speed = PLAYER.moveSpeed * this.difficulty.moveFactor;
 
-    this.velocityY = this.grounded ? 0 : this.velocityY + PLAYER.gravity * deltaSeconds;
+    if (intent.jump && this.grounded) {
+      this.velocityY = PLAYER.jumpSpeed;
+      this.grounded = false;
+    }
 
-    const result = physics.moveCharacter(this.character, {
-      x: move.x * speed * deltaSeconds,
+    if (this.grounded) {
+      this.velocityY = 0;
+    } else {
+      this.velocityY += PLAYER.gravity * deltaSeconds;
+    }
+
+    const result = physics.moveCharacter(character, {
+      x: intent.moveX * speed * deltaSeconds,
       y: this.velocityY * deltaSeconds,
-      z: move.z * speed * deltaSeconds,
+      z: intent.moveZ * speed * deltaSeconds,
     });
 
     this.grounded = result.grounded;
     this.player.x = result.x;
     this.player.y = result.y;
     this.player.z = result.z;
+  }
 
-    // blockiert? dann beim naechsten Tick neu orientieren
-    if (result.horizontalRatio < BLOCKED_RATIO) this.nextTurnAt = 0;
+  /** Zielen mit Traegheit: die Richtung wird pro Tick nur begrenzt nachgezogen. */
+  private applyAim(intent: BotIntent, deltaSeconds: number): void {
+    if (!intent.aimAt) return;
 
-    if (target) this.faceTarget(target);
-    else this.player.ry = Math.atan2(-move.x, -move.z);
+    const desired = normalize3({
+      x: intent.aimAt.x - this.player.x,
+      y: intent.aimAt.y - (this.player.y + PLAYER.eyeHeight),
+      z: intent.aimAt.z - this.player.z,
+    });
 
-    if (target) this.tryShoot(now, target, physics, world);
+    if (desired.x === 0 && desired.y === 0 && desired.z === 0) return;
 
-    this.syncWeaponSchema();
+    const dot = Math.min(1, Math.max(-1,
+      this.aim.x * desired.x + this.aim.y * desired.y + this.aim.z * desired.z));
+    const angle = Math.acos(dot);
+    const maxStep = this.difficulty.turnRate * deltaSeconds;
+
+    if (angle <= maxStep || angle < 1e-4) {
+      this.aim = desired;
+    } else {
+      const t = maxStep / angle;
+      this.aim = normalize3({
+        x: this.aim.x + (desired.x - this.aim.x) * t,
+        y: this.aim.y + (desired.y - this.aim.y) * t,
+        z: this.aim.z + (desired.z - this.aim.z) * t,
+      });
+    }
+
+    this.player.ry = Math.atan2(-this.aim.x, -this.aim.z);
+  }
+
+  private applyWeapon(intent: BotIntent, now: number): void {
+    if (this.inventory.currentId === intent.weaponId) return;
+    this.inventory.switchTo(intent.weaponId, now);
+  }
+
+  private tryShoot(now: number, intent: BotIntent, target: Player | null, world: BotWorld): void {
+    if (!intent.shoot || !intent.aimAt) return;
+    if (now - this.targetSince < this.difficulty.reactionMs) return;
+
+    const distance = target
+      ? Math.hypot(target.x - this.player.x, target.z - this.player.z)
+      : 0;
+
+    // Bauteile duerfen auch ausserhalb der Zielreichweite beschossen werden
+    const breaching = this.brain.state === 'BREACH';
+    if (!breaching && distance > this.difficulty.shootRange) return;
+
+    // Streuung: kleine Abweichung auf die geglaettete Zielrichtung
+    const error = this.difficulty.aimError;
+    const direction = normalize3({
+      x: this.aim.x + (Math.random() - 0.5) * 2 * error,
+      y: this.aim.y + (Math.random() - 0.5) * 2 * error,
+      z: this.aim.z + (Math.random() - 0.5) * 2 * error,
+    });
+
+    this.inventory.tryFire(now, {
+      origin: {
+        x: this.player.x,
+        y: this.player.y + PLAYER.eyeHeight,
+        z: this.player.z,
+      },
+      direction,
+      ownerId: this.player.id,
+      color: this.player.color,
+      spawn: (shot) => world.spawnProjectile(this.player.id, this.player, shot),
+    });
   }
 
   // --- Zielwahl ----------------------------------------------------------
@@ -192,95 +296,12 @@ export class BotController {
     return nearestHuman ?? nearestOther;
   }
 
-  private faceTarget(target: Player): void {
-    const dx = target.x - this.player.x;
-    const dz = target.z - this.player.z;
-    this.player.ry = Math.atan2(-dx, -dz);
-  }
-
-  // --- Bewegungsrichtung -------------------------------------------------
-  private desiredDirection(target: Player, now: number): Vec3Like {
-    const dx = target.x - this.player.x;
-    const dz = target.z - this.player.z;
-    const distance = Math.hypot(dx, dz) || 1;
-
-    const approach = distance > this.difficulty.keepDistance ? 1 : -1;
-    const strafe = Math.sin(now / 900 + this.player.x) >= 0 ? 1 : -1;
-
-    return normalizeXZ(
-      (dx / distance) * approach + (-dz / distance) * strafe * 0.55,
-      (dz / distance) * approach + (dx / distance) * strafe * 0.55
-    );
-  }
-
-  private wanderDirection(now: number): Vec3Like {
-    if (now >= this.nextTurnAt) {
-      const angle = Math.random() * Math.PI * 2;
-      this.direction = { x: Math.sin(angle), y: 0, z: Math.cos(angle) };
-      const [minTurn, maxTurn] = this.difficulty.turnIntervalMs;
-      this.nextTurnAt = now + minTurn + Math.random() * (maxTurn - minTurn);
-    }
-
-    return this.direction;
-  }
-
-  // --- Schiessen ---------------------------------------------------------
-  private tryShoot(
-    now: number,
-    target: Player,
-    physics: PhysicsWorld,
-    world: BotWorld
-  ): void {
-    if (now - this.targetSince < this.difficulty.reactionMs) return;
-
-    const distance = Math.hypot(target.x - this.player.x, target.z - this.player.z);
-    if (distance > this.difficulty.shootRange) return;
-
-    const origin = {
-      x: this.player.x,
-      y: this.player.y + PLAYER.eyeHeight,
-      z: this.player.z,
-    };
-
-    const aim = normalize3({
-      x: target.x - origin.x,
-      y: target.y + PLAYER.eyeHeight - origin.y,
-      z: target.z - origin.z,
-    });
-
-    if (aim.x === 0 && aim.y === 0 && aim.z === 0) return;
-
-    // Sichtlinie per Physik-Raycast: nur schiessen, wenn der erste Treffer das Ziel ist
-    const hit = physics.raycast(origin, aim, distance + 1, this.player.id);
-    if (!hit || hit.kind !== 'player' || hit.ownerId !== target.id) return;
-
-    const error = this.difficulty.aimError;
-    const direction = normalize3({
-      x: aim.x + (Math.random() - 0.5) * 2 * error,
-      y: aim.y + (Math.random() - 0.5) * 2 * error,
-      z: aim.z + (Math.random() - 0.5) * 2 * error,
-    });
-
-    this.inventory.tryFire(now, {
-      origin,
-      direction,
-      ownerId: this.player.id,
-      color: this.player.color,
-      spawn: (shot) => world.spawnProjectile(this.player.id, this.player, shot),
-    });
-  }
-
   private syncWeaponSchema(): void {
     this.player.currentWeaponId = this.inventory.currentId;
     this.player.ammo = this.inventory.ammo;
     this.player.isReloading = this.inventory.isReloading;
     this.player.reloadEndsAt = this.inventory.reloadFinishedAt;
   }
-}
-
-function normalizeXZ(x: number, z: number): Vec3Like {
-  const length = Math.hypot(x, z) || 1;
-  return { x: x / length, y: 0, z: z / length };
 }
 
 function normalize3(vector: Vec3Like): Vec3Like {

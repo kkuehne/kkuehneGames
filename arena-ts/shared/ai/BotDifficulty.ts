@@ -14,6 +14,8 @@ export interface BotDifficultyPreset {
   readonly reactionMs: number;
   /** Zusaetzlicher Zielfehler in Radiant (0 = perfekt) */
   readonly aimError: number;
+  /** Wie schnell die Ziellinie nachgezogen wird (Radiant pro Sekunde) */
+  readonly turnRate: number;
   /** Ab dieser Entfernung wird nicht mehr geschossen */
   readonly shootRange: number;
   /** Ab dieser Entfernung wird ein Ziel ueberhaupt bemerkt */
@@ -34,6 +36,7 @@ export const BOT_DIFFICULTIES: Readonly<Record<BotDifficultyId, BotDifficultyPre
     name: 'Leicht',
     reactionMs: 900,
     aimError: 0.13,
+    turnRate: 2.2,
     shootRange: 14,
     sightRange: 20,
     moveFactor: 0.55,
@@ -46,6 +49,7 @@ export const BOT_DIFFICULTIES: Readonly<Record<BotDifficultyId, BotDifficultyPre
     name: 'Normal',
     reactionMs: 450,
     aimError: 0.055,
+    turnRate: 3.8,
     shootRange: 20,
     sightRange: 26,
     moveFactor: 0.72,
@@ -58,6 +62,7 @@ export const BOT_DIFFICULTIES: Readonly<Record<BotDifficultyId, BotDifficultyPre
     name: 'Schwer',
     reactionMs: 200,
     aimError: 0.02,
+    turnRate: 6.5,
     shootRange: 26,
     sightRange: 32,
     moveFactor: 0.92,

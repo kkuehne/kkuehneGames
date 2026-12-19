@@ -1,0 +1,238 @@
+﻿#!/usr/bin/env node
+/**
+ * Prueft Sensorik und Zustandsautomat der Bot-KI deterministisch:
+ * freie Sicht -> ENGAGE, Bauteil im Weg -> BREACH, Kiste im Weg -> FLANK,
+ * Schaden -> DEFEND_BUILD (mit Bauanfrage), Waffenwahl nach Distanz.
+ *
+ * Aufruf: pnpm test:brain
+ */
+
+import { GRID_SIZE } from '../shared/building/BuildingConfig.ts';
+import { PLAYER } from '../shared/config/GameConfig.ts';
+import { BOT_DIFFICULTIES } from '../shared/ai/BotDifficulty.ts';
+import { PhysicsWorld } from '../shared/physics/PhysicsWorld.ts';
+import { Player } from '../server/src/schema/GameState.ts';
+import { BotPerception } from '../server/src/ai/BotPerception.ts';
+import { BotBrain } from '../server/src/ai/BotBrain.ts';
+
+const failures = [];
+
+function check(label, condition, extra) {
+  console.log(`[${condition ? 'OK  ' : 'FAIL'}] ${label}${extra === undefined ? '' : ` -> ${extra}`}`);
+  if (!condition) failures.push(label);
+}
+
+function makePlayer(id, x, z, isBot = false) {
+  const player = new Player();
+  player.id = id;
+  player.name = id;
+  player.x = x;
+  player.y = 0;
+  player.z = z;
+  player.hp = PLAYER.maxHp;
+  player.alive = true;
+  player.isBot = isBot;
+  return player;
+}
+
+await PhysicsWorld.initialize();
+
+const physics = new PhysicsWorld();
+physics.addArenaFloor();
+
+const bot = makePlayer('bot-1', 0, 0, true);
+const human = makePlayer('human-1', 0, -10);
+const perception = new BotPerception(physics);
+const brain = new BotBrain();
+
+let buildRequests = 0;
+let buildSucceeds = true;
+
+const context = (now) => ({
+  now,
+  deltaSeconds: 1 / 60,
+  bot,
+  target: human,
+  perception,
+  eye: { x: bot.x, y: bot.y + PLAYER.eyeHeight, z: bot.z },
+  requestBuild: () => {
+    buildRequests += 1;
+    return buildSucceeds;
+  },
+});
+
+// --- Freie Sicht -> ENGAGE ---------------------------------------------
+{
+  const report = perception.scan(context(0).eye, human, bot.id);
+  check('freie Sicht wird erkannt', report.visible === true && report.block === 'none', JSON.stringify(report.block));
+
+  const intent = brain.think(context(100));
+  check('Zustand ENGAGE bei freier Sicht', brain.state === 'ENGAGE', brain.state);
+  check('ENGAGE zielt auf den Spieler', intent.aimAt !== null && intent.shoot === true);
+}
+
+// --- Bauteil im Weg -> BREACH ------------------------------------------
+{
+  physics.addBuildingPiece('wall-1', { type: 'wall', gridX: 0, gridY: 0, gridZ: -1, rotationY: 90 });
+
+  const report = perception.scan(context(200).eye, human, bot.id);
+  check('Bauteil blockiert die Sicht', report.visible === false && report.block === 'build', JSON.stringify(report.block));
+  check('blockierendes Bauteil wird benannt', report.pieceId === 'wall-1', String(report.pieceId));
+  check('Trefferpunkt liegt am Bauteil', report.hitPoint !== null && Math.abs(report.hitPoint.z + 4) < 1.2,
+    JSON.stringify(report.hitPoint));
+
+  const intent = brain.think(context(300));
+  check('Zustand BREACH bei Bauteil im Weg', brain.state === 'BREACH', brain.state);
+  check('BREACH schiesst auf das Bauteil',
+    intent.shoot === true && intent.aimAt !== null && Math.abs(intent.aimAt.z + 4) < 1.2,
+    JSON.stringify(intent.aimAt));
+
+}
+
+// --- Kiste im Weg -> FLANK ---------------------------------------------
+{
+  const physics2 = new PhysicsWorld();
+  physics2.addArenaFloor();
+  physics2.addCrate({ x: 0, y: 1, z: -5, w: 4, h: 2, d: 2, color: 0xffffff });
+
+  const perception2 = new BotPerception(physics2);
+  const brain2 = new BotBrain();
+  const ctx2 = {
+    now: 400,
+    deltaSeconds: 1 / 60,
+    bot,
+    target: human,
+    perception: perception2,
+    eye: { x: bot.x, y: bot.y + PLAYER.eyeHeight, z: bot.z },
+    requestBuild: () => true,
+  };
+
+  const report = perception2.scan(ctx2.eye, human, bot.id);
+  check('statische Box blockiert die Sicht', report.visible === false && report.block === 'static',
+    JSON.stringify(report.block));
+
+  brain2.think(ctx2);
+  check('Zustand FLANK bei Kiste im Weg', brain2.state === 'FLANK', brain2.state);
+
+  physics2.dispose();
+}
+
+// --- Schaden -> DEFEND_BUILD -------------------------------------------
+{
+  const physics3 = new PhysicsWorld();
+  physics3.addArenaFloor();
+  const perception3 = new BotPerception(physics3);
+  const brain3 = new BotBrain();
+
+  const damagedBot = makePlayer('bot-2', 0, 0, true);
+  damagedBot.hp = 40;
+
+  buildRequests = 0;
+  buildSucceeds = true;
+
+  const ctx3 = {
+    now: 1000,
+    deltaSeconds: 1 / 60,
+    bot: damagedBot,
+    target: human,
+    perception: perception3,
+    eye: { x: damagedBot.x, y: damagedBot.y + PLAYER.eyeHeight, z: damagedBot.z },
+    requestBuild: () => {
+      buildRequests += 1;
+      return buildSucceeds;
+    },
+  };
+
+  brain3.think(ctx3);
+  check('unter 50 HP wird eine Wand gebaut (DEFEND_BUILD)', brain3.state === 'DEFEND_BUILD', brain3.state);
+  check('Bauanfrage wurde gestellt', buildRequests === 1, String(buildRequests));
+
+  // Cooldown: direkt danach nicht nochmal
+  brain3.think({ ...ctx3, now: 1500 });
+  check('Bau-Cooldown verhindert Dauerbau', buildRequests <= 2, String(buildRequests));
+
+  physics3.dispose();
+}
+
+// --- Waffenwahl nach Distanz -------------------------------------------
+{
+  const physics4 = new PhysicsWorld();
+  physics4.addArenaFloor();
+  const perception4 = new BotPerception(physics4);
+  const brain4 = new BotBrain();
+
+  const nearTarget = makePlayer('human-near', 0, -5);
+  const farTarget = makePlayer('human-far', 0, -13);
+
+  const nearIntent = brain4.think({
+    now: 2000,
+    deltaSeconds: 1 / 60,
+    bot,
+    target: nearTarget,
+    perception: perception4,
+    eye: { x: bot.x, y: bot.y + PLAYER.eyeHeight, z: bot.z },
+    requestBuild: () => true,
+  });
+  check('kurze Distanz waehlt die Schrotflinte', nearIntent.weaponId === 'shotgun', nearIntent.weaponId);
+
+  const brain5 = new BotBrain();
+  const farIntent = brain5.think({
+    now: 2000,
+    deltaSeconds: 1 / 60,
+    bot,
+    target: farTarget,
+    perception: perception4,
+    eye: { x: bot.x, y: bot.y + PLAYER.eyeHeight, z: bot.z },
+    requestBuild: () => true,
+  });
+  check('mittlere Distanz waehlt den Blaster', farIntent.weaponId === 'blaster', farIntent.weaponId);
+
+  physics4.dispose();
+}
+
+// --- Ziel-Traegheit ----------------------------------------------------
+{
+  check('Treagheit ist in der Schwierigkeit hinterlegt',
+    BOT_DIFFICULTIES.easy.turnRate < BOT_DIFFICULTIES.normal.turnRate &&
+      BOT_DIFFICULTIES.normal.turnRate < BOT_DIFFICULTIES.hard.turnRate,
+    `${BOT_DIFFICULTIES.easy.turnRate} < ${BOT_DIFFICULTIES.normal.turnRate} < ${BOT_DIFFICULTIES.hard.turnRate}`);
+
+  check('Schwer dreht schneller als Leicht',
+    BOT_DIFFICULTIES.hard.turnRate / BOT_DIFFICULTIES.easy.turnRate > 2,
+    String((BOT_DIFFICULTIES.hard.turnRate / BOT_DIFFICULTIES.easy.turnRate).toFixed(1)));
+}
+
+// --- Engagier-Distanz --------------------------------------------------
+{
+  const physics6 = new PhysicsWorld();
+  physics6.addArenaFloor();
+  const brain6 = new BotBrain();
+  const farTarget = makePlayer('human-mid', 0, -25);
+
+  brain6.think({
+    now: 3000,
+    deltaSeconds: 1 / 60,
+    bot,
+    target: farTarget,
+    perception: new BotPerception(physics6),
+    eye: { x: bot.x, y: bot.y + PLAYER.eyeHeight, z: bot.z },
+    requestBuild: () => true,
+  });
+
+  check('weit entfernt wird angenaehert (kein Rueckzug)',
+    brain6.state === 'ENGAGE',
+    brain6.state);
+
+  physics6.dispose();
+}
+
+physics.dispose();
+
+console.log('');
+if (failures.length > 0) {
+  console.log(`FEHLGESCHLAGEN (${failures.length}):`);
+  for (const failure of failures) console.log(`  - ${failure}`);
+  process.exit(1);
+} else {
+  console.log(`Alle KI-Pruefungen bestanden (Grid ${GRID_SIZE}).`);
+}

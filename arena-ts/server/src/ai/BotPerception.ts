@@ -1,0 +1,90 @@
+import { PLAYER, type Vec3Like } from '@arena/shared/config/GameConfig';
+import type { PhysicsWorld } from '@arena/shared/physics/PhysicsWorld';
+
+import type { Player } from '../schema/GameState.ts';
+
+export type SightBlock = 'none' | 'static' | 'build';
+
+export interface SightReport {
+  /** Freie Sicht auf den Zielspieler? */
+  visible: boolean;
+  /** Was steht im Weg: nichts, eine statische Box oder ein Bauteil */
+  block: SightBlock;
+  /** Bei block === 'build': welches Bauteil (BuildingPiece-ID) */
+  pieceId: string | null;
+  /** Trefferpunkt des Strahls (zum gezielten Beschiessen) */
+  hitPoint: Vec3Like | null;
+  distance: number;
+  targetId: string | null;
+}
+
+/**
+ * BotPerception - Sensorik ueber Rapier-Raycasts.
+ *
+ * Unterscheidet bewusst drei Faelle: freie Sicht, Blockade durch eine statische
+ * Arena-Box (Kiste, Boden) und Blockade durch ein gebautes Bauteil. Nur im letzten
+ * Fall lohnt sich BREACH, nur im mittleren Fall FLANK.
+ */
+export class BotPerception {
+  constructor(private readonly physics: PhysicsWorld) {}
+
+  /** Sichtlinie vom Bot (Augenhoehe) zum Zielspieler. */
+  public scan(eye: Vec3Like, target: Player, botId: string): SightReport {
+    const aim = { x: target.x, y: target.y + PLAYER.eyeHeight, z: target.z };
+    const delta = { x: aim.x - eye.x, y: aim.y - eye.y, z: aim.z - eye.z };
+    const distance = Math.hypot(delta.x, delta.y, delta.z);
+    const direction = normalize3(delta);
+
+    if (direction.x === 0 && direction.y === 0 && direction.z === 0) {
+      return { visible: true, block: 'none', pieceId: null, hitPoint: null, distance, targetId: target.id };
+    }
+
+    const hit = this.physics.raycast(eye, direction, distance + 0.6, botId);
+
+    if (!hit) {
+      return { visible: true, block: 'none', pieceId: null, hitPoint: null, distance, targetId: target.id };
+    }
+
+    if (hit.kind === 'player' && hit.ownerId === target.id) {
+      return { visible: true, block: 'none', pieceId: null, hitPoint: null, distance, targetId: target.id };
+    }
+
+    const hitPoint = { x: hit.x, y: hit.y, z: hit.z };
+
+    if (hit.kind === 'piece') {
+      return {
+        visible: false,
+        block: 'build',
+        pieceId: hit.ownerId,
+        hitPoint,
+        distance,
+        targetId: target.id,
+      };
+    }
+
+    return {
+      visible: false,
+      block: 'static',
+      pieceId: null,
+      hitPoint,
+      distance,
+      targetId: target.id,
+    };
+  }
+
+  /** Ist von hier aus freie Sicht auf diesen Punkt? (fuer Flankenpunkte) */
+  public hasClearLine(eye: Vec3Like, point: Vec3Like, botId: string): boolean {
+    const delta = { x: point.x - eye.x, y: point.y - eye.y, z: point.z - eye.z };
+    const distance = Math.hypot(delta.x, delta.y, delta.z);
+    if (distance < 0.2) return true;
+
+    const hit = this.physics.raycast(eye, normalize3(delta), distance - 0.2, botId);
+    return hit === null;
+  }
+}
+
+function normalize3(vector: Vec3Like): Vec3Like {
+  const length = Math.hypot(vector.x, vector.y, vector.z);
+  if (length < 1e-6) return { x: 0, y: 0, z: 0 };
+  return { x: vector.x / length, y: vector.y / length, z: vector.z / length };
+}

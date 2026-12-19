@@ -50,7 +50,7 @@ arena-ts/
 │       ├── schema/GameState.ts Re-Export der Schema-Klassen
 │       ├── weapons/            BaseWeapon + Pistol/Shotgun/Blaster + Inventory
 │       ├── building/           BuildingPiece + BuildingSystem
-│       └── ai/                 BotManager + BotController
+│       └── ai/                 BotManager, BotController, BotBrain, BotPerception
 ├── client/
 │   └── src/
 │       ├── main.ts             Einstiegspunkt
@@ -267,6 +267,42 @@ dieser Fehler ist beim Umbau aufgetreten.
 strukturelle Änderungen und holt den Schritt in `raycast()` nach.
 - **Kollisionsabfragen nur nach `initialize()`** – sonst wirft der Konstruktor.
 
+### Zustandsautomat und Sensorik
+
+Die KI ist in drei Schichten geteilt:
+
+```
+BotPerception   Raycast-Sensorik: freie Sicht / statische Box / Bauteil
+BotBrain        Zustandsautomat, entscheidet nur (liefert BotIntent)
+BotController   führt aus: Rapier-Bewegung, Zielen mit Trägheit, Schießen
+```
+
+| Zustand | Auslöser | Verhalten |
+| --- | --- | --- |
+| **PATROL** | kein Ziel in Sichtweite | zufällig wandern |
+| **ENGAGE** | freie Sicht | 10–15 m halten, seitlich strafen, gelegentlich springen, schießen |
+| **FLANK** | statische Box im Weg | seitlichen Punkt mit freier Sicht umlaufen |
+| **BREACH** | **Bauteil** im Weg | gezielt auf das Bauteil schießen, bis das Feld frei ist (max. 6 s) |
+| **DEFEND_BUILD** | Schaden oder unter 50 HP (6 s Cooldown) | Wand zum Angreifer bauen, dahinter zurückweichen |
+
+`BotPerception.scan()` unterscheidet die Blockade-Art bewusst: nur bei einem
+**Bauteil** lohnt BREACH (Zerstören), nur bei einer **statischen Box** lohnt FLANK
+(Umlaufen). Die Sichtlinie ist ein Rapier-Raycast, kein Sichtkegel.
+
+### Menschliches Zielen
+
+Bots zielen nicht sofort, sondern ziehen ihre Ziellinie mit begrenzter
+Geschwindigkeit nach (`turnRate`: 2,2 / 3,8 / 6,5 rad pro Sekunde je Stufe) und
+streuen zusätzlich um `aimError`. Dazu Reaktionszeit vor dem ersten Schuss –
+zusammen wirkt es wie ein menschlicher Gegner, nicht wie ein Aimbot.
+
+### Waffenwahl
+
+| Distanz | Waffe |
+| --- | --- |
+| unter 8 m | Schrotflinte (5 Projektile, viel Nahkampfschaden) |
+| 8 m und mehr | Blaster (schnelle Feuerrate) |
+
 ## KI-Gegner
 
 Drei Bots sind von Anfang an in der Arena: **Roter Wolf** (Pistole), **Rote Klaue**
@@ -380,6 +416,7 @@ Rampen-Mathematik ohne Server und Browser:
 ```bash
 pnpm test:ramp     # 20 Pruefungen: Steigung, Drehung, Stufen, Kleben
 pnpm test:physics  # 15 Pruefungen: Rapier, Rampe, Wand, Fallen, Sprung, Raycasts
+pnpm test:brain    # 18 Pruefungen: Sensorik, Zustaende, Waffenwahl, Traegheit
 ```
 
 ## Hinweise

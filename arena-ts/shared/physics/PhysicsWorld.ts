@@ -203,6 +203,9 @@ export class PhysicsWorld {
       ownerId: options.ownerId ?? null,
     });
 
+    // Neue Collider sind fuer Raycasts erst nach einem Schritt sichtbar
+    this.queriesDirty = true;
+
     return collider;
   }
 
