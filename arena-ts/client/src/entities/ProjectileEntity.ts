@@ -2,14 +2,19 @@ import * as THREE from 'three';
 
 import type { ProjectileKind } from '@arena/shared/weapons/WeaponTypes';
 
+import type { Trail, TrailSystem } from './TrailSystem.ts';
+
 /**
- * ProjectileEntity - Optik eines einzelnen Projektils im Client.
+ * ProjectileEntity - Optik eines einzelnen Projektils.
  *
- * Jeder Typ sieht anders aus: Sniper zieht einen weissen Tracer-Schweif, Raketen
- * sind dick und qualmen, Schrot sind kleine dunkle Kugeln, Blaster und Minigun
- * schiessen farbige Leuchtspur. Die Bewegung wird zwischen den Serverpaketen mit
- * der uebertragenen Geschwindigkeit fortgeschrieben und bei grosser Abweichung
- * auf die Serverposition gezogen.
+ * Jeder Typ hat seine eigene Form und Spur:
+ * - Sniper: weisser Kondensstreifen als wachsende Linie (0,6 s Nachleuchten)
+ * - Minigun/Blaster: kompakte, mitwandernde Leuchtspur
+ * - Schrot: kleine dunkle Kugeln mit feiner Luftspur
+ * - Rakete: 3D-Koerper mit Flamme und wachsenden Rauchwolken
+ *
+ * Die Bewegung wird zwischen den Serverpaketen mit der uebertragenen
+ * Geschwindigkeit fortgeschrieben und bei grosser Abweichung nachgezogen.
  */
 
 interface SmokePuff {
@@ -21,17 +26,15 @@ interface SmokePuff {
   baseScale: number;
 }
 
-interface TrailPoint {
-  position: THREE.Vector3;
-  age: number;
-}
-
 const FORWARD = new THREE.Vector3(0, 0, 1);
-const MAX_TRAIL_POINTS = 12;
-const TRAIL_LIFETIME = 0.16;
-const MAX_SMOKE = 26;
+const MAX_SMOKE = 40;
 
-function cylinderAlongZ(radiusTop: number, radiusBottom: number, length: number, segments = 10): THREE.CylinderGeometry {
+function cylinderAlongZ(
+  radiusTop: number,
+  radiusBottom: number,
+  length: number,
+  segments = 10
+): THREE.CylinderGeometry {
   const geometry = new THREE.CylinderGeometry(radiusTop, radiusBottom, length, segments);
   geometry.rotateX(Math.PI / 2);
   return geometry;
@@ -42,21 +45,21 @@ export class ProjectileEntity {
 
   private readonly scene: THREE.Scene;
   private readonly kind: ProjectileKind;
+  private readonly trails: TrailSystem;
   private readonly ownMaterials: THREE.Material[] = [];
   private readonly ownGeometries: THREE.BufferGeometry[] = [];
   private readonly velocity = new THREE.Vector3();
   private readonly targetPosition = new THREE.Vector3();
-  private readonly trail: TrailPoint[] = [];
   private readonly smoke: SmokePuff[] = [];
-  private trailLine: THREE.Line | null = null;
-  private trailMaterial: THREE.LineBasicMaterial | null = null;
+
+  private trail: Trail | null = null;
   private smokeTimer = 0;
   private initialized = false;
-  private age = 0;
 
-  constructor(scene: THREE.Scene, kind: ProjectileKind, color: number) {
+  constructor(scene: THREE.Scene, kind: ProjectileKind, color: number, trails: TrailSystem) {
     this.scene = scene;
     this.kind = kind;
+    this.trails = trails;
     this.build(color);
   }
 
@@ -64,10 +67,6 @@ export class ProjectileEntity {
     return this.group.position;
   }
 
-  /**
-   * Ein Tick im Client. `x/y/z` ist die letzte Serverposition, `v` die
-   * Geschwindigkeit in Einheiten/s.
-   */
   public update(
     delta: number,
     x: number,
@@ -77,7 +76,6 @@ export class ProjectileEntity {
     vy: number,
     vz: number
   ): void {
-    this.age += delta;
     this.velocity.set(vx, vy, vz);
     this.targetPosition.set(x, y, z);
 
@@ -85,7 +83,6 @@ export class ProjectileEntity {
       this.group.position.copy(this.targetPosition);
       this.initialized = true;
     } else {
-      // zwischen den Paketen weiterfliegen, bei grosser Abweichung nachziehen
       this.group.position.addScaledVector(this.velocity, delta);
       if (this.group.position.distanceTo(this.targetPosition) > 3) {
         this.group.position.copy(this.targetPosition);
@@ -98,7 +95,10 @@ export class ProjectileEntity {
       this.group.quaternion.setFromUnitVectors(FORWARD, direction);
     }
 
-    if (this.kind === 'tracer') this.updateTrail(delta);
+    // Spur mitschreiben (Kopf der Linie laeuft mit dem Projektil)
+    const pos = this.group.position;
+    this.trail?.push(pos.x, pos.y, pos.z);
+
     if (this.kind === 'rocket') this.updateSmoke(delta);
     this.updateSmokeParticles(delta);
   }
@@ -107,12 +107,8 @@ export class ProjectileEntity {
     this.scene.remove(this.group);
     this.disposeObject(this.group);
 
-    if (this.trailLine) {
-      this.scene.remove(this.trailLine);
-      this.trailLine.geometry.dispose();
-      this.trailMaterial?.dispose();
-      this.trailLine = null;
-    }
+    // Spur bleibt stehen und verblasst (Sniper-Kondensstreifen, Leuchtspuren)
+    this.trail?.release();
 
     for (const puff of this.smoke) {
       this.scene.remove(puff.mesh);
@@ -129,7 +125,7 @@ export class ProjectileEntity {
   private build(color: number): void {
     switch (this.kind) {
       case 'tracer':
-        this.buildTracer();
+        this.buildSniper();
         break;
       case 'pellet':
         this.buildPellet();
@@ -147,7 +143,7 @@ export class ProjectileEntity {
     }
   }
 
-  /** Pistole: kleine gluehende Kugel. */
+  /** Pistole: kleine gluehende Kugel ohne Spur. */
   private buildBullet(color: number): void {
     const geometry = new THREE.SphereGeometry(0.085, 8, 8);
     const material = new THREE.MeshBasicMaterial({ color });
@@ -156,9 +152,9 @@ export class ProjectileEntity {
     this.group.add(mesh);
   }
 
-  /** Schrot: viele kleine, dunkle Kuegelchen ohne Leuchten. */
+  /** Schrot: kleine dunkle Kugel mit feiner Luftspur. */
   private buildPellet(): void {
-    const geometry = new THREE.SphereGeometry(0.055, 6, 6);
+    const geometry = new THREE.SphereGeometry(0.05, 6, 6);
     const material = new THREE.MeshStandardMaterial({
       color: 0x2b2b31,
       roughness: 0.8,
@@ -167,9 +163,17 @@ export class ProjectileEntity {
     const mesh = new THREE.Mesh(geometry, material);
     this.track(geometry, material);
     this.group.add(mesh);
+
+    this.trail = this.trails.create({
+      color: 0xbfc7d4,
+      opacity: 0.35,
+      life: 0.1,
+      maxPoints: 5,
+      rolling: true,
+    });
   }
 
-  /** Blaster/Minigung: farbige Leuchtspur mit hellem Kern. */
+  /** Blaster/Minigung: heller Kern, Glow und mitwandernde Leuchtspur. */
   private buildPlasma(color: number): void {
     const coreGeometry = new THREE.SphereGeometry(0.07, 8, 8);
     const coreMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
@@ -189,50 +193,43 @@ export class ProjectileEntity {
     this.track(glowGeometry, glowMaterial);
     this.group.add(glow);
 
-    const tailGeometry = cylinderAlongZ(0.04, 0.09, 0.8, 8);
+    const tailGeometry = cylinderAlongZ(0.035, 0.09, 1.3, 8);
     const tailMaterial = new THREE.MeshBasicMaterial({
       color,
-      transparent: true,
-      opacity: 0.4,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const tail = new THREE.Mesh(tailGeometry, tailMaterial);
-    tail.position.z = -0.55;
-    this.track(tailGeometry, tailMaterial);
-    this.group.add(tail);
-  }
-
-  /** Sniper: lange, weisse Leuchtspur. */
-  private buildTracer(): void {
-    const geometry = cylinderAlongZ(0.02, 0.04, 2.1, 6);
-    const material = new THREE.MeshBasicMaterial({
-      color: 0xf8fbff,
-      transparent: true,
-      opacity: 0.9,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(geometry, material);
-    this.track(geometry, material);
-    this.group.add(mesh);
-
-    this.trailMaterial = new THREE.LineBasicMaterial({
-      color: 0xffffff,
       transparent: true,
       opacity: 0.5,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
+    const tail = new THREE.Mesh(tailGeometry, tailMaterial);
+    tail.position.z = -0.75;
+    this.track(tailGeometry, tailMaterial);
+    this.group.add(tail);
 
-    const trailGeometry = new THREE.BufferGeometry();
-    const trailPositions = new Float32Array(MAX_TRAIL_POINTS * 3);
-    trailGeometry.setAttribute('position', new THREE.BufferAttribute(trailPositions, 3));
-    trailGeometry.setDrawRange(0, 0);
+    this.trail = this.trails.create({
+      color,
+      opacity: 0.75,
+      life: 0.16,
+      maxPoints: 10,
+      rolling: true,
+    });
+  }
 
-    this.trailLine = new THREE.Line(trailGeometry, this.trailMaterial);
-    this.trailLine.frustumCulled = false;
-    this.scene.add(this.trailLine);
+  /** Sniper: heller Kopf, Kondensstreifen als wachsende Linie. */
+  private buildSniper(): void {
+    const headGeometry = new THREE.SphereGeometry(0.06, 8, 8);
+    const headMaterial = new THREE.MeshBasicMaterial({ color: 0xf8fbff });
+    const head = new THREE.Mesh(headGeometry, headMaterial);
+    this.track(headGeometry, headMaterial);
+    this.group.add(head);
+
+    this.trail = this.trails.create({
+      color: 0xffffff,
+      opacity: 0.85,
+      life: 0.6,
+      maxPoints: 192,
+      rolling: false,
+    });
   }
 
   /** Rakete: dicker Koerper, gluehendes Heck, Rauchfahne. */
@@ -259,51 +256,33 @@ export class ProjectileEntity {
     this.track(noseGeometry, noseMaterial);
     this.group.add(nose);
 
-    const flameGeometry = new THREE.ConeGeometry(0.14, 0.75, 8);
+    const flameGeometry = new THREE.ConeGeometry(0.15, 0.9, 8);
     flameGeometry.rotateX(Math.PI / 2);
     const flameMaterial = new THREE.MeshBasicMaterial({
       color: 0xffb347,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.9,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const flame = new THREE.Mesh(flameGeometry, flameMaterial);
-    flame.position.z = -0.8;
+    flame.position.z = -0.88;
     this.track(flameGeometry, flameMaterial);
     this.group.add(flame);
+
+    this.trail = this.trails.create({
+      color: 0xd9dee7,
+      opacity: 0.4,
+      life: 0.35,
+      maxPoints: 12,
+      rolling: true,
+    });
   }
 
   // --- Effekte ------------------------------------------------------------
-  private updateTrail(delta: number): void {
-    for (const point of this.trail) point.age += delta;
-    while (this.trail.length > 0 && this.trail[0]!.age > TRAIL_LIFETIME) this.trail.shift();
-
-    this.trail.push({ position: this.group.position.clone(), age: 0 });
-
-    const line = this.trailLine;
-    const attribute = line?.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
-    if (!attribute) return;
-
-    const count = Math.min(this.trail.length, MAX_TRAIL_POINTS);
-    for (let index = 0; index < count; index += 1) {
-      const point = this.trail[this.trail.length - count + index]!;
-      attribute.setXYZ(index, point.position.x, point.position.y, point.position.z);
-    }
-
-    attribute.needsUpdate = true;
-    line!.geometry.setDrawRange(0, count);
-
-    if (this.trailMaterial) {
-      const oldest = this.trail[this.trail.length - count];
-      const fade = oldest ? 1 - Math.min(1, oldest.age / TRAIL_LIFETIME) : 1;
-      this.trailMaterial.opacity = 0.55 * fade;
-    }
-  }
-
   private updateSmoke(delta: number): void {
     this.smokeTimer += delta;
-    if (this.smokeTimer < 0.045) return;
+    if (this.smokeTimer < 0.04) return;
     this.smokeTimer = 0;
 
     if (this.smoke.length >= MAX_SMOKE) return;
@@ -311,14 +290,14 @@ export class ProjectileEntity {
     const material = new THREE.MeshBasicMaterial({
       color: 0x9aa4b2,
       transparent: true,
-      opacity: 0.5,
+      opacity: 0.55,
       depthWrite: false,
     });
     const geometry = new THREE.SphereGeometry(0.2, 6, 6);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.copy(this.group.position);
 
-    const drift = this.velocity.clone().multiplyScalar(-0.12);
+    const drift = this.velocity.clone().multiplyScalar(-0.1);
     mesh.position.add(drift);
     mesh.position.y += 0.1;
 
@@ -327,13 +306,13 @@ export class ProjectileEntity {
       mesh,
       material,
       life: 0,
-      maxLife: 0.55,
+      maxLife: 0.7,
       velocity: new THREE.Vector3(
         (Math.random() - 0.5) * 0.6,
         0.35 + Math.random() * 0.5,
         (Math.random() - 0.5) * 0.6
       ),
-      baseScale: 0.25 + Math.random() * 0.35,
+      baseScale: 0.22 + Math.random() * 0.3,
     });
   }
 
@@ -351,11 +330,12 @@ export class ProjectileEntity {
       }
 
       puff.mesh.position.addScaledVector(puff.velocity, delta);
-      puff.velocity.multiplyScalar(1 - delta * 1.5);
+      puff.velocity.multiplyScalar(1 - delta * 1.4);
 
       const progress = puff.life / puff.maxLife;
-      puff.material.opacity = 0.5 * (1 - progress);
-      puff.mesh.scale.setScalar(puff.baseScale + progress * 1.1);
+      puff.material.opacity = 0.55 * (1 - progress);
+      // Rauch wird sichtbar groesser, waehrend er verblasst
+      puff.mesh.scale.setScalar(puff.baseScale + progress * 2.4);
     }
   }
 

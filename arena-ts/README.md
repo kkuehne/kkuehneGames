@@ -125,11 +125,11 @@ Drei Waffen, definiert in `shared/weapons/WeaponTypes.ts` (`WeaponStats`):
 | Waffe | Taste | Schaden | Feuerrate | Tempo | Magazin | Ballistik |
 | --- | --- | --- | --- | --- | --- | --- |
 | **Pistole** | 1 | 18 | 220 ms | 55 | 12 | leichter Fall, Abfall ab 16 m · 82 DPS |
-| **Schrotflinte** | 2 | 12 × 12 | 900 ms | 32 | 6 | Garbe 144, unter 5 m tödlich, ab 16 m nur 15 % · 160 DPS nah |
+| **Schrotflinte** | 2 | 12 × 12 | 900 ms | 30 | 6 | Garbe 144, starker Fall, ab 16 m nur 15 % · 160 DPS nah |
 | **Blaster** | 3 | 12 | 100 ms | 46 | 24 | gerade, kein Abfall, Dauerfeuer · 120 DPS |
-| **Scharfschütze** | 4 | 105 | 1450 ms | 170 | 5 | One-Shot, nur im Scope präzise (Hüftschuss 0,045 rad) |
+| **Scharfschütze** | 4 | 105 | 1450 ms | 120 | 5 | One-Shot, deutlicher Bullet Drop, nur im Scope präzise |
 | **Minigun** | 5 | 7 | 65 ms | 70 | 150 | 450 ms Anlauf, Dauerfeuer · 108 DPS |
-| **Raketenwerfer** | 6 | 75 + Splash | 1500 ms | 18 → 52 | 3 | zündet durch, explodiert mit 4,5 m Radius |
+| **Raketenwerfer** | 6 | 75 + Splash | 1500 ms | 20 → 60 | 3 | Parabel + Zündung, Explosion mit 4,5 m Radius |
 
 Die Schrotflinte ist die Nahkampf-Waffe: eine Garbe aus 12 Schroten macht auf
 kurze Distanz 144 Schaden (One-Shot) – ab 5 m verliert jedes Schrot linear bis
@@ -239,6 +239,31 @@ sind entfallen, damit es genau eine Wahrheit über die Tasten gibt.
 - **Projektil-Optik:** `ProjectileEntity` zeichnet je Typ anders – weiße
   Tracer mit Schweif (Sniper), dunkle Schrotkugeln, farbige Plasmaspur
   (Blaster/Minigun), Rakete mit glühendem Heck und Rauchfahne.
+
+### Leuchtspuren und Aufprall
+
+`TrailSystem` (`client/src/entities/TrailSystem.ts`) ist die gemeinsame Basis:
+
+- **Sniper:** wachsende weiße Kondensstreifen-Linie vom Abschuss bis zum letzten
+  Punkt; nach dem Einschlag verblasst sie über 0,6 s.
+- **Minigun/Blaster:** kurze, mitwandernde Leuchtspur (rollierendes Fenster aus
+  bis zu 10 Punkten), dazu ein heller Kern und ein Glow.
+- **Schrot:** jede Kugel zieht eine feine, helle Luftspur.
+- **Rakete:** kurze graue Spur plus kontinuierlich wachsende Rauchwolken.
+
+Der Server meldet jeden Einschlag als `projectile-impact`; der Client zeichnet
+daraus kleine Funken (gelb für Kugeln, hellblau für Plasma) an Wand, Kiste oder
+Boden.
+
+### Minigun: Hitze und Überhitzung
+
+- `heat` (0..1) steigt um 0,04 pro Schuss, kühlt mit 0,15/s ab und steht im
+  Player-Schema; bei 100 % folgt eine **2,5-s-Sperre** (`isOverheated`).
+- Im HUD erscheint ein kompakter Hitze-Balken unter dem Fadenkreuz (blau → gelb
+  → rot, pulsierend bei Überhitzung).
+- Die sechs Läufe glühen mit steigender Hitze rot-orange (`WeaponAttachment.setHeat`).
+- `WeaponAudio` erzeugt den Motor als Sawtooth-Oszillator, dessen Frequenz mit
+  der Drehzahl steigt (55 → 220 Hz), und ein kurzes Zischen beim Überhitzen.
 
 ## Bau-System
 
@@ -580,7 +605,7 @@ pnpm test:brain     # 33 Pruefungen: Sensorik, Zustaende, Waffenwahl, Pfade, Bau
 pnpm test:pathing   # 28 Pruefungen: NavGrid, A*, Umwege, zerstoerte Wand
 pnpm test:blueprint # 26 Pruefungen: Reihenfolge, 250-ms-Takt, Hochgrund
 pnpm test:follower  # 6 Pruefungen: Follower laeuft in echter Physik um die Kiste
-pnpm test:ballistics # 71 Pruefungen: Abfall, Schwerkraft, Zuendung, DPS, Scope, Anlauf
+pnpm test:ballistics # 81 Pruefungen: Abfall, Schwerkraft, Zuendung, DPS, Scope, Anlauf, Hitze
 ```
 
 Navigation im echten Server (Server muss laufen):

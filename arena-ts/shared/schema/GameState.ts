@@ -75,6 +75,10 @@ export class Player extends Schema {
   @type('boolean') isReloading: boolean = false;
   /** Zeitstempel (ms), zu dem das Nachladen fertig ist; 0 = kein Nachladen */
   @type('number') reloadEndsAt: number = 0;
+  /** Minigun-Hitze 0..1 (nur bei der Minigun relevant) */
+  @type('number') heat: number = 0;
+  /** Minigun ueberhitzt: sperrt den Abzug fuer 2,5 s */
+  @type('boolean') isOverheated: boolean = false;
 }
 
 /** Ein platziertes Bauteil im Raster. */

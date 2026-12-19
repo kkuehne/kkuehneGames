@@ -134,6 +134,20 @@ async function main() {
     `${ammoBeforeWarm} -> ${me.ammo}`);
   room.send('spin', { held: false });
 
+  // --- Ueberhitzung -----------------------------------------------------
+  for (let index = 0; index < 45 && !me.isOverheated; index += 1) {
+    room.send('shoot', shot(me));
+    await sleep(70);
+  }
+
+  check('Minigun ueberhitzt im Dauerfeuer', me.isOverheated === true,
+    `heat=${Number(me.heat).toFixed(2)}`);
+  check('Hitze steht im Player-Schema', me.heat > 0.9, String(me.heat));
+
+  await sleep(2700);
+  check('nach 2,5 s wieder einsatzbereit', me.isOverheated === false);
+  check('Hitze ist nach der Sperre weg', me.heat === 0, String(me.heat));
+
   // --- Rakete -----------------------------------------------------------
   let explosion = null;
   room.onMessage('explosion', (message) => {

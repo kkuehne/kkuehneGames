@@ -50,6 +50,15 @@ export class WeaponInventory {
     return this.current.reloadFinishedAt;
   }
 
+  /** Hitze der aktiven Waffe (0..1) */
+  public get heat(): number {
+    return this.current.heat;
+  }
+
+  public get isOverheated(): boolean {
+    return this.current.isOverheated;
+  }
+
   /** Waffe wechseln. Gibt zurueck, ob sich wirklich etwas geaendert hat. */
   public switchTo(id: unknown, now: number): boolean {
     if (!isWeaponId(id)) return false;

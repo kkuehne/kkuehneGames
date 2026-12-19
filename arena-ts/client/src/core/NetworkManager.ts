@@ -46,6 +46,15 @@ export interface ExplosionMessage {
   byId: string;
 }
 
+/** Aufprall eines Projektils an Wand, Kiste oder Boden. */
+export interface ProjectileImpactMessage {
+  x: number;
+  y: number;
+  z: number;
+  kind: string;
+  weaponId: WeaponId;
+}
+
 /**
  * NetworkManager - die einzige Stelle, die mit Colyseus spricht.
  *
@@ -163,6 +172,10 @@ export class NetworkManager {
 
   public onExplosion(callback: (message: ExplosionMessage) => void): void {
     this.room?.onMessage<ExplosionMessage>('explosion', callback);
+  }
+
+  public onProjectileImpact(callback: (message: ProjectileImpactMessage) => void): void {
+    this.room?.onMessage<ProjectileImpactMessage>('projectile-impact', callback);
   }
 
   public onEliminated(callback: (message: EliminatedMessage) => void): void {

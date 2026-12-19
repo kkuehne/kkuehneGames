@@ -100,6 +100,16 @@ export abstract class BaseWeapon {
     return this.reloadEndsAt;
   }
 
+  /** Hitze 0..1 (nur Waffen mit Ueberhitzung nutzen das) */
+  public get heat(): number {
+    return 0;
+  }
+
+  /** true = Waffe ist ueberhitzt und gesperrt */
+  public get isOverheated(): boolean {
+    return false;
+  }
+
   /** Munition auf das Magazin der Waffe auffuellen und Zustand loeschen. */
   public reset(): void {
     this.ammoCount = this.stats.magazineSize;

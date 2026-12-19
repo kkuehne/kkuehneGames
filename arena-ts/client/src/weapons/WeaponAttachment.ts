@@ -20,6 +20,8 @@ export class WeaponAttachment {
   private model: THREE.Group | null = null;
   /** Drehbares Laufbuendel (nur Minigun) */
   private spinPart: THREE.Object3D | null = null;
+  /** Laeufe der Minigun: gluehen mit der Hitze */
+  private heatMaterial: THREE.MeshStandardMaterial | null = null;
 
   constructor(color = 0x38bdf8) {
     this.group = new THREE.Group();
@@ -61,7 +63,9 @@ export class WeaponAttachment {
   public setWeapon(weaponId: WeaponId): void {
     if (this.currentWeapon === weaponId) return;
     this.currentWeapon = weaponId;
+    this.heatMaterial?.dispose();
     this.spinPart = null;
+    this.heatMaterial = null;
 
     if (this.model) {
       this.group.remove(this.model);
@@ -76,6 +80,14 @@ export class WeaponAttachment {
   /** Drehwinkel des Laufbuendels (Radiant). Nur die Minigun hat eines. */
   public setSpin(angle: number): void {
     if (this.spinPart) this.spinPart.rotation.z = angle;
+  }
+
+  /** Hitze 0..1: die Laeufe gluehen rot-orange. */
+  public setHeat(ratio: number): void {
+    if (!this.heatMaterial) return;
+    const value = Math.max(0, Math.min(1, ratio));
+    this.heatMaterial.emissiveIntensity = value * 2.6;
+    this.heatMaterial.emissive.setRGB(1, 0.15 + 0.5 * (1 - value), 0.05);
   }
 
   /** Figurfarbe auf die Waffe uebertragen. */
@@ -261,6 +273,15 @@ export class WeaponAttachment {
     group.scale.setScalar(0.68);
     group.position.z = -0.22;
 
+    const heatMaterial = new THREE.MeshStandardMaterial({
+      color: 0x39404d,
+      roughness: 0.35,
+      metalness: 0.85,
+      emissive: 0xff3300,
+      emissiveIntensity: 0,
+    });
+    this.heatMaterial = heatMaterial;
+
     const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.24, 0.42), this.bodyMaterial);
     receiver.position.set(0, 0, 0.16);
     receiver.castShadow = true;
@@ -278,7 +299,7 @@ export class WeaponAttachment {
       const angle = (index / 6) * Math.PI * 2;
       const barrel = new THREE.Mesh(
         new THREE.CylinderGeometry(0.028, 0.028, 1.0, 8),
-        this.bodyMaterial
+        heatMaterial
       );
       barrel.rotation.x = Math.PI / 2;
       barrel.position.set(Math.cos(angle) * 0.085, Math.sin(angle) * 0.085, 0);

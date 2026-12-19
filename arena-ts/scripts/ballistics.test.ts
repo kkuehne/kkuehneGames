@@ -224,6 +224,48 @@ function stat(value, fallback = NaN) {
   check('und schiesst nach erneutem Anlauf', weapon.tryFire(1360, context) === true);
 }
 
+// --- Minigun: Ueberhitzung ----------------------------------------------
+{
+  const weapon = new MinigunWeapon();
+  let shots = 0;
+  let overheatedAt = 0;
+
+  const context: FireContext = {
+    origin: { x: 0, y: 1, z: 0 },
+    direction: { x: 0, y: 0, z: -1 },
+    ownerId: 'tester',
+    color: 0xffffff,
+    weaponId: 'minigun',
+    spawn: () => {},
+  };
+
+  // Dauerfeuer mit Abkuehlung zwischen den Ticks (wie im Raum)
+  for (let now = 0; now <= 6000; now += 16) {
+    weapon.update(now);
+    if (weapon.tryFire(now, context)) shots += 1;
+
+    if (weapon.isOverheated) {
+      overheatedAt = now;
+      break;
+    }
+  }
+
+  check('Minigun ueberhitzt bei Dauerfeuer', weapon.isOverheated === true,
+    `${shots} Schuss bis ${overheatedAt} ms`);
+  check('Ueberhitzung braucht viele Schuesse', shots >= 20 && shots <= 45, String(shots));
+  check('Hitze steht am Anschlag', weapon.heat >= 1 - 1e-9, weapon.heat.toFixed(2));
+  check('ueberhitzt gibt keinen Schuss mehr', weapon.tryFire(overheatedAt + 60, context) === false);
+
+  // 2 s spaeter ist die Sperre noch aktiv
+  for (let now = overheatedAt; now <= overheatedAt + 2000; now += 16) weapon.update(now);
+  check('Sperre haelt 2,5 s', weapon.isOverheated === true);
+
+  // nach 2,6 s wieder frei und abgekuehlt
+  for (let now = overheatedAt + 2000; now <= overheatedAt + 2700; now += 16) weapon.update(now);
+  check('nach der Sperre wieder einsatzbereit', weapon.isOverheated === false);
+  check('Hitze ist nach der Sperre weg', weapon.heat === 0, weapon.heat.toFixed(2));
+}
+
 // --- Minigun: Vorwaermen per Rechtsklick --------------------------------
 {
   const weapon = new MinigunWeapon();

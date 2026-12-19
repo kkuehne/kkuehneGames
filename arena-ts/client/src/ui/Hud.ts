@@ -43,6 +43,8 @@ export class Hud {
   private readonly killsList: HTMLElement;
   private readonly scopeOverlay: HTMLElement;
   private readonly actionBar: HTMLElement;
+  private readonly heatBar: HTMLElement;
+  private readonly heatFill: HTMLElement;
   private readonly kills: Array<{ killer: string; victim: string; bot: boolean }> = [];
   private killsSignature = '';
   private lastDifficulty = '';
@@ -78,6 +80,8 @@ export class Hud {
     this.killsList = Hud.require('kills');
     this.scopeOverlay = Hud.require('scope');
     this.actionBar = Hud.require('actionBar');
+    this.heatBar = Hud.require('heatBar');
+    this.heatFill = Hud.require('heatFill');
   }
 
   /** Eintrag im Abschuss-Feed (neueste oben, maximal fuenf). */
@@ -129,6 +133,16 @@ export class Hud {
     if (active === this.scopeActive) return;
     this.scopeActive = active;
     this.scopeOverlay.classList.toggle('hidden', !active);
+  }
+
+  /** Minigun-Hitze unter dem Fadenkreuz (0..1, Ueberhitzung hebt hervor). */
+  public setHeat(heat: number, overheated: boolean): void {
+    const value = Math.max(0, Math.min(1, heat));
+    const visible = overheated || value > 0.01;
+
+    this.heatBar.classList.toggle('hidden', !visible);
+    this.heatBar.classList.toggle('overheated', overheated);
+    this.heatFill.style.width = `${Math.round((overheated ? 1 : value) * 100)}%`;
   }
 
   /**

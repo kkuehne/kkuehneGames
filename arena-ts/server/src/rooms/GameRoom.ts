@@ -384,6 +384,8 @@ export class GameRoom extends Room<GameState> {
     player.ammo = inventory.ammo;
     player.isReloading = inventory.isReloading;
     player.reloadEndsAt = inventory.reloadFinishedAt;
+    player.heat = inventory.heat;
+    player.isOverheated = inventory.isOverheated;
   }
 
   /** Waffeninventar eines Menschen oder Bots. */
@@ -497,6 +499,17 @@ export class GameRoom extends Room<GameState> {
         finished.push(key);
 
         const lastHit = trace.hits[trace.hits.length - 1];
+        if (lastHit) {
+          // Aufprall melden: der Client zeichnet Funken an der Wand
+          this.broadcast('projectile-impact', {
+            x: lastHit.x,
+            y: lastHit.y,
+            z: lastHit.z,
+            kind: lastHit.kind,
+            weaponId: projectile.weaponId,
+          });
+        }
+
         if (projectile.explosionRadius > 0 && lastHit) {
           this.explode(projectile, lastHit.x, lastHit.y, lastHit.z);
         }
