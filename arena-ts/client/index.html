@@ -37,6 +37,11 @@
         <p class="weapon-hint">1/2/3 oder Y/X/C wählen · R drehen · Klick bauen · B beenden</p>
       </section>
 
+      <section id="killfeed" class="panel">
+        <h2>Abschüsse</h2>
+        <ul id="kills"></ul>
+      </section>
+
       <section id="info" class="panel">
         <p><strong>WASD</strong> laufen · <strong>Leertaste</strong> springen</p>
         <p><strong>Maus</strong> umsehen · <strong>Linksklick</strong> schießen</p>
@@ -49,6 +54,17 @@
         <span id="connection" class="dot offline"></span>
         <span id="status">Verbinde …</span>
       </section>
+    </div>
+
+    <div id="joinOverlay">
+      <div class="join-box">
+        <h1>🎯 Arena TS</h1>
+        <p class="join-label">Wie heißt du?</p>
+        <input id="joinName" type="text" maxlength="16" autocomplete="off" placeholder="Spielername" />
+        <button id="joinButton">Arena betreten</button>
+        <p id="joinError" class="join-error"></p>
+        <p class="hint">Max. 16 Zeichen · wird gespeichert</p>
+      </div>
     </div>
 
     <div id="overlay">

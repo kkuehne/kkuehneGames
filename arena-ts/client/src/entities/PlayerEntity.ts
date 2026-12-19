@@ -5,6 +5,7 @@ import type { Player } from '@arena/shared/schema/GameState';
 import { DEFAULT_WEAPON_ID, isWeaponId, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
 
 import { WeaponAttachment } from '../weapons/WeaponAttachment.ts';
+import { Nameplate3D } from '../components/Nameplate3D.ts';
 import { HealthBar3D } from './HealthBar3D.ts';
 
 const COLOR_PENDING = 0xffffff;
@@ -20,6 +21,7 @@ export class PlayerEntity {
   public readonly group: THREE.Group;
   public readonly healthBar: HealthBar3D;
   public readonly weapon: WeaponAttachment;
+  public readonly nameplate: Nameplate3D;
 
   public readonly id: string;
   public readonly isLocal: boolean;
@@ -27,10 +29,9 @@ export class PlayerEntity {
   public hp: number;
   public alive: boolean;
   public name: string;
+  public isBot = false;
   public weaponId: WeaponId = DEFAULT_WEAPON_ID;
 
-  private readonly nameCanvas: HTMLCanvasElement;
-  private readonly nameTexture: THREE.CanvasTexture;
   private readonly bodyMaterial: THREE.MeshStandardMaterial;
 
   private readonly targetPosition = new THREE.Vector3();
@@ -89,18 +90,9 @@ export class PlayerEntity {
     feet.castShadow = true;
     this.group.add(feet);
 
-    // Namensschild
-    this.nameCanvas = document.createElement('canvas');
-    this.nameCanvas.width = 256;
-    this.nameCanvas.height = 64;
-    this.nameTexture = new THREE.CanvasTexture(this.nameCanvas);
-    this.nameTexture.colorSpace = THREE.SRGBColorSpace;
-    const nameSprite = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: this.nameTexture, transparent: true, depthWrite: false })
-    );
-    nameSprite.scale.set(2.2, 0.55, 1);
-    nameSprite.position.y = 2.15;
-    this.group.add(nameSprite);
+    // Namensschild oberhalb des Lebensbalkens
+    this.nameplate = new Nameplate3D({ offsetY: 3.25 });
+    this.group.add(this.nameplate.sprite);
 
     // Lebensbalken (beim eigenen Spieler nicht noetig - der steht im HUD)
     this.healthBar = new HealthBar3D(PLAYER.maxHp, {
@@ -120,19 +112,15 @@ export class PlayerEntity {
     this.syncFromState(player, true);
   }
 
-  public setName(name: string): void {
+  public setName(name: string, isBot = this.isBot): void {
     this.name = name;
+    this.isBot = isBot;
+    this.nameplate.setName(name, isBot);
+  }
 
-    const context = this.nameCanvas.getContext('2d');
-    if (!context) return;
-
-    context.clearRect(0, 0, this.nameCanvas.width, this.nameCanvas.height);
-    context.font = 'bold 30px "Segoe UI", system-ui, sans-serif';
-    context.textAlign = 'center';
-    context.textBaseline = 'middle';
-    context.fillStyle = '#e8eefc';
-    context.fillText(name, this.nameCanvas.width / 2, this.nameCanvas.height / 2);
-    this.nameTexture.needsUpdate = true;
+  /** Namensschild ein-/ausblenden (eigenes in der Egoansicht aus). */
+  public setNameplateVisible(visible: boolean): void {
+    this.nameplate.setVisible(visible);
   }
 
   public setColor(color: number): void {
@@ -179,6 +167,7 @@ export class PlayerEntity {
     this.setHealth(player.hp);
     this.setAlive(player.alive);
     this.setWeapon(player.currentWeaponId);
+    this.setName(player.name, player.isBot);
   }
 
   /** Direkte Positionierung der eigenen Figur (Client-Vorhersage). */
@@ -203,8 +192,8 @@ export class PlayerEntity {
 
   public dispose(): void {
     this.weapon.dispose();
+    this.nameplate.dispose();
     this.healthBar.dispose();
-    this.nameTexture.dispose();
     this.bodyMaterial.dispose();
     this.group.removeFromParent();
   }

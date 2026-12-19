@@ -95,6 +95,116 @@ canvas {
   color: #8ea6c9;
 }
 
+/* --- Abschuss-Feed ----------------------------------------------------- */
+#killfeed {
+  right: 16px;
+  top: 216px;
+  min-width: 190px;
+  max-width: 240px;
+}
+
+#kills {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.78rem;
+}
+
+#kills li {
+  color: #a9bbd6;
+  line-height: 1.3;
+}
+
+#kills li.bot .killer,
+#kills li.bot .victim {
+  color: #fb923c;
+}
+
+#kills .arrow {
+  color: #64748b;
+  margin: 0 4px;
+}
+
+/* --- Start-Overlay ----------------------------------------------------- */
+#joinOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(900px 600px at 50% 30%, rgba(30, 60, 110, 0.6), rgba(4, 8, 16, 0.95));
+}
+
+#joinOverlay.hidden {
+  display: none;
+}
+
+.join-box {
+  background: rgba(10, 17, 30, 0.92);
+  border: 1px solid rgba(90, 130, 190, 0.35);
+  border-radius: 18px;
+  padding: 30px 36px;
+  text-align: center;
+  max-width: 380px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+
+.join-box h1 {
+  margin: 0 0 14px;
+  font-size: 1.9rem;
+}
+
+.join-label {
+  margin: 0 0 8px;
+  color: #b6c8e2;
+  font-size: 0.9rem;
+}
+
+#joinName {
+  width: 100%;
+  font: inherit;
+  font-size: 1.05rem;
+  padding: 11px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(90, 130, 190, 0.45);
+  background: #0d1626;
+  color: #e8eefc;
+  margin-bottom: 12px;
+  text-align: center;
+}
+
+#joinName:focus {
+  outline: 2px solid #38bdf8;
+  outline-offset: 1px;
+}
+
+#joinButton {
+  width: 100%;
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 1px solid #38bdf8;
+  background: linear-gradient(180deg, #1e7ea8, #155e75);
+  color: #eaf6ff;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#joinButton:hover {
+  background: linear-gradient(180deg, #2496c6, #186b85);
+}
+
+.join-error {
+  margin: 8px 0 0;
+  min-height: 1.1em;
+  color: #fca5a5;
+  font-size: 0.82rem;
+}
+
 #info {
   left: 50%;
   bottom: 16px;
@@ -119,8 +229,7 @@ canvas {
   gap: 8px;
 }
 
-/* --- Waffe ------------------------------------------------------------- */
-#weaponPanel {
+/* --- Waffe ------------------------------------------------------------- */#weaponPanel {
   right: 16px;
   bottom: 16px;
   min-width: 190px;

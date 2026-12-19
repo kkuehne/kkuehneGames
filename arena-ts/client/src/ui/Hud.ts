@@ -31,6 +31,9 @@ export class Hud {
   private readonly buildPiece: HTMLElement;
   private readonly buildRotation: HTMLElement;
   private readonly difficultyLine: HTMLElement;
+  private readonly killsList: HTMLElement;
+  private readonly kills: Array<{ killer: string; victim: string; bot: boolean }> = [];
+  private killsSignature = '';
   private lastDifficulty = '';
 
   private lastScoreSignature = '';
@@ -59,6 +62,35 @@ export class Hud {
     this.buildPiece = Hud.require('buildPiece');
     this.buildRotation = Hud.require('buildRotation');
     this.difficultyLine = Hud.require('difficultyLine');
+    this.killsList = Hud.require('kills');
+  }
+
+  /** Eintrag im Abschuss-Feed (neueste oben, maximal fuenf). */
+  public pushKill(killer: string, victim: string, involvesBot = false): void {
+    this.kills.unshift({ killer, victim, bot: involvesBot });
+    if (this.kills.length > 5) this.kills.pop();
+
+    this.killsList.replaceChildren(
+      ...this.kills.map((entry) => {
+        const item = document.createElement('li');
+        if (entry.bot) item.classList.add('bot');
+
+        const killer = document.createElement('span');
+        killer.className = 'killer';
+        killer.textContent = entry.killer;
+
+        const arrow = document.createElement('span');
+        arrow.className = 'arrow';
+        arrow.textContent = '✖';
+
+        const victim = document.createElement('span');
+        victim.className = 'victim';
+        victim.textContent = entry.victim;
+
+        item.append(killer, arrow, victim);
+        return item;
+      })
+    );
   }
 
   /** Schwierigkeit der KI anzeigen. */
@@ -158,8 +190,8 @@ export class Hud {
 
         const name = document.createElement('span');
         name.className = 'name';
-        const label = player.isBot ? `🤖 ${player.name}` : player.name;
-        name.textContent = player.alive ? label : `${label} ✝`;
+        if (player.isBot) name.classList.add('bot');
+        name.textContent = player.alive ? player.name : `${player.name} ✝`;
 
         const points = document.createElement('span');
         points.className = 'points';

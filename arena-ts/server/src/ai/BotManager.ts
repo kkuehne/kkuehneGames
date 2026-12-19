@@ -19,9 +19,9 @@ export interface BotSpawnConfig {
 }
 
 const DEFAULT_BOTS: readonly BotSpawnConfig[] = [
-  { name: 'Roter Wolf', weaponId: 'pistol' },
-  { name: 'Rote Klaue', weaponId: 'shotgun' },
-  { name: 'Roter Schatten', weaponId: 'blaster' },
+  { name: '[BOT] Architekt', weaponId: 'pistol' },
+  { name: '[BOT] Rusher', weaponId: 'shotgun' },
+  { name: '[BOT] Rekrut', weaponId: 'blaster' },
 ];
 
 export interface BotWorldUpdate {

@@ -350,7 +350,9 @@ async function main() {
   check('drei Bots spawnen', allBots.length === 3, String(allBots.length));
   check('Bots sind rot', allBots.every((bot) => bot.color === 0xef4444),
     allBots.map((bot) => bot.color.toString(16)).join(','));
-  check('Bots haben eigene Namen', allBots.every((bot) => bot.name.length > 3),
+  check('Bots tragen das [BOT]-Praefix', allBots.every((bot) => bot.name.startsWith('[BOT] ')),
+    allBots.map((bot) => bot.name).join(', '));
+  check('Bots haben eigene Namen', allBots.every((bot) => bot.name.length > 6),
     allBots.map((bot) => bot.name).join(', '));
   check('Bots starten mit 100 HP', allBots.every((bot) => bot.hp === 100 && bot.alive),
     allBots.map((bot) => bot.hp).join(','));

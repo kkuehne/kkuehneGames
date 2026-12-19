@@ -24,6 +24,7 @@ import {
 import { BuildingPieceSchema, GameState, Player, Projectile } from '../schema/GameState.ts';
 import { BuildingSystem, type BuildRejection, type BuildRequest } from '../building/BuildingSystem.ts';
 import { BotManager } from '../ai/BotManager.ts';
+import { sanitizePlayerName } from '../schemas/Player.ts';
 import { PhysicsWorld, type CharacterHandle } from '@arena/shared/physics/PhysicsWorld';
 import { WeaponInventory, type ShotSpec } from '../weapons/WeaponInventory.ts';
 
@@ -135,7 +136,7 @@ export class GameRoom extends Room<GameState> {
 
     const player = new Player();
     player.id = client.sessionId;
-    player.name = this.sanitizeName(options.name, this.joinedCount);
+    player.name = sanitizePlayerName(options.name, this.joinedCount);
     player.color = PLAYER_COLORS[(this.joinedCount - 1) % PLAYER_COLORS.length] ?? PLAYER_COLORS[0]!;
     player.x = spawn.x;
     player.y = 0;
@@ -541,10 +542,6 @@ export class GameRoom extends Room<GameState> {
   }
 
   private sanitizeName(name: unknown, fallbackNumber: number): string {
-    const fallback = `Spieler ${fallbackNumber}`;
-    if (typeof name !== 'string') return fallback;
-
-    const cleaned = name.trim().replace(/\s+/g, ' ').slice(0, PLAYER.maxNameLength);
-    return cleaned.length > 0 ? cleaned : fallback;
+    return sanitizePlayerName(name, fallbackNumber);
   }
 }

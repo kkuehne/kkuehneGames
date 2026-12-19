@@ -33,6 +33,7 @@ import {
 
 import { PlayerEntity } from '../entities/PlayerEntity.ts';
 import { Hud } from '../ui/Hud.ts';
+import { JoinOverlay } from '../ui/JoinOverlay.ts';
 import { ArenaBuilder } from '../world/ArenaBuilder.ts';
 import { BuildController } from '../building/BuildController.ts';
 import { BuildPreview } from '../building/BuildPreview.ts';
@@ -180,8 +181,18 @@ export class GameApp {
 
     this.network = new NetworkManager(GameApp.resolveServerUrl());
 
+    // Erst den Namen abfragen, dann verbinden (?name=... ueberspringt das Overlay)
+    const joinOverlay = new JoinOverlay();
+    const urlName = new URLSearchParams(window.location.search).get('name');
+    const playerName =
+      urlName && urlName.trim().length > 0
+        ? urlName.trim().slice(0, 16)
+        : await joinOverlay.waitForName();
+
+    joinOverlay.hide();
+
     try {
-      await this.network.connect(undefined, GameApp.resolveDifficulty(), GameApp.resolveBotCount());
+      await this.network.connect(playerName, GameApp.resolveDifficulty(), GameApp.resolveBotCount());
     } catch (error) {
       console.error('Verbindung fehlgeschlagen:', error);
       this.hud.setConnected(false);
@@ -194,7 +205,7 @@ export class GameApp {
     }
 
     this.hud.setConnected(true);
-    this.hud.setStatus('bereit Â· First Person (V wechselt)');
+    this.hud.setStatus('bereit - First Person (V wechselt)');
 
     this.network.onHit((message) => {
       if (message.id !== this.network?.sessionId) return;
@@ -204,6 +215,9 @@ export class GameApp {
     });
 
     this.network.onEliminated((message) => {
+      const byBot = message.byName.startsWith('[BOT]');
+      this.hud.pushKill(message.byName, message.name, byBot || message.name.startsWith('[BOT]'));
+
       if (message.id === this.network?.sessionId) {
         this.hud.setStatus(`eliminiert von ${message.byName}`);
         this.hud.showDeath(message.respawnIn);
@@ -281,6 +295,8 @@ export class GameApp {
 
       if (entity.isLocal) {
         this.syncLocalPlayer(entity, player);
+        // eigenes Namensschild in der Egoansicht ausblenden
+        entity.setNameplateVisible(!this.firstPerson);
       } else {
         entity.syncFromState(player);
         entity.interpolate(delta);
