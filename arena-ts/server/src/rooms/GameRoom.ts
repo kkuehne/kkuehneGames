@@ -14,8 +14,10 @@ import {
   type CrateDefinition,
 } from '@arena/shared/config/GameConfig';
 import { clamp, isInsideCrate, randomSpawn } from '@arena/shared/utils/ArenaMath';
+import { isWeaponId, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
 
 import { GameState, Player, Projectile } from '../schema/GameState.ts';
+import { WeaponInventory, type ShotSpec } from '../weapons/WeaponInventory.ts';
 
 /** Was der Client an Position und Blickrichtung schickt. */
 export interface PlayerStateMessage {
@@ -35,6 +37,11 @@ export interface ShootMessage {
   dz: number;
 }
 
+/** Waffenwechsel per Taste 1/2/3 oder Mausrad. */
+export interface SwitchWeaponMessage {
+  weaponId: WeaponId;
+}
+
 export interface JoinOptions {
   name?: string;
 }
@@ -51,7 +58,7 @@ const isFiniteNumber = (value: unknown): value is number =>
  */
 export class GameRoom extends Room<GameState> {
   private readonly crates: readonly CrateDefinition[] = CRATES;
-  private readonly lastShotAt = new Map<string, number>();
+  private readonly inventories = new Map<string, WeaponInventory>();
   private nextProjectileId = 1;
   private joinedCount = 0;
 
@@ -67,6 +74,14 @@ export class GameRoom extends Room<GameState> {
 
     this.onMessage('shoot', (client: Client, message: ShootMessage) => {
       this.handleShoot(client, message);
+    });
+
+    this.onMessage('switch-weapon', (client: Client, message: SwitchWeaponMessage) => {
+      this.handleSwitchWeapon(client, message);
+    });
+
+    this.onMessage('reload', (client: Client) => {
+      this.handleReload(client);
     });
   }
 
@@ -89,7 +104,10 @@ export class GameRoom extends Room<GameState> {
     player.respawnAt = 0;
 
     this.state.players.set(client.sessionId, player);
-    this.lastShotAt.delete(client.sessionId);
+
+    const inventory = new WeaponInventory();
+    this.inventories.set(client.sessionId, inventory);
+    this.syncWeaponState(player, inventory);
 
     console.log(`[GameRoom] ${player.name} betritt die Arena (${this.state.players.size}/${ROOM.maxClients})`);
   }
@@ -97,7 +115,7 @@ export class GameRoom extends Room<GameState> {
   public override onLeave(client: Client): void {
     const player = this.state.players.get(client.sessionId);
     this.state.players.delete(client.sessionId);
-    this.lastShotAt.delete(client.sessionId);
+    this.inventories.delete(client.sessionId);
 
     // Projektile des Spielers entfernen
     const orphaned: string[] = [];
@@ -110,7 +128,7 @@ export class GameRoom extends Room<GameState> {
   }
 
   public override onDispose(): void {
-    this.lastShotAt.clear();
+    this.inventories.clear();
     console.log('[GameRoom] Raum geschlossen');
   }
 
@@ -128,13 +146,9 @@ export class GameRoom extends Room<GameState> {
 
   private handleShoot(client: Client, message: ShootMessage): void {
     const player = this.state.players.get(client.sessionId);
-    if (!player || !player.alive) return;
+    const inventory = this.inventories.get(client.sessionId);
+    if (!player || !inventory || !player.alive) return;
     if (!message) return;
-
-    const now = Date.now();
-    const last = this.lastShotAt.get(client.sessionId) ?? 0;
-    if (now - last < PROJECTILE.cooldownMs) return;
-    this.lastShotAt.set(client.sessionId, now);
 
     if (
       !isFiniteNumber(message.x) ||
@@ -150,16 +164,77 @@ export class GameRoom extends Room<GameState> {
     const length = Math.hypot(message.dx, message.dy, message.dz);
     if (!Number.isFinite(length) || length < 0.0001) return;
 
+    const now = Date.now();
+    const origin = { x: message.x, y: message.y, z: message.z };
+    const direction = {
+      x: message.dx / length,
+      y: message.dy / length,
+      z: message.dz / length,
+    };
+
+    const fired = inventory.tryFire(now, {
+      origin,
+      direction,
+      ownerId: client.sessionId,
+      color: player.color,
+      spawn: (shot: ShotSpec) => this.spawnProjectile(client.sessionId, player, shot),
+    });
+
+    this.syncWeaponState(player, inventory);
+
+    if (fired) {
+      this.broadcast('weapon-fired', {
+        id: client.sessionId,
+        weaponId: inventory.currentId,
+        ammo: inventory.ammo,
+        isReloading: inventory.isReloading,
+      });
+    }
+  }
+
+  private handleSwitchWeapon(client: Client, message: SwitchWeaponMessage): void {
+    const player = this.state.players.get(client.sessionId);
+    const inventory = this.inventories.get(client.sessionId);
+    if (!player || !inventory || !player.alive) return;
+    if (!message || !isWeaponId(message.weaponId)) return;
+
+    const changed = inventory.switchTo(message.weaponId, Date.now());
+    if (!changed) return;
+
+    this.syncWeaponState(player, inventory);
+  }
+
+  private handleReload(client: Client): void {
+    const player = this.state.players.get(client.sessionId);
+    const inventory = this.inventories.get(client.sessionId);
+    if (!player || !inventory || !player.alive) return;
+
+    inventory.reload(Date.now());
+    this.syncWeaponState(player, inventory);
+  }
+
+  /** Munition und Waffenzustand in das Schema schreiben (Clients lesen es dort). */
+  private syncWeaponState(player: Player, inventory: WeaponInventory): void {
+    player.currentWeaponId = inventory.currentId;
+    player.ammo = inventory.ammo;
+    player.isReloading = inventory.isReloading;
+    player.reloadEndsAt = inventory.reloadFinishedAt;
+  }
+
+  private spawnProjectile(ownerId: string, owner: Player, shot: ShotSpec): void {
     const projectile = new Projectile();
-    projectile.ownerId = client.sessionId;
-    projectile.color = player.color;
-    projectile.x = message.x;
-    projectile.y = message.y;
-    projectile.z = message.z;
-    projectile.dx = message.dx / length;
-    projectile.dy = message.dy / length;
-    projectile.dz = message.dz / length;
-    projectile.bornAt = now;
+    projectile.ownerId = ownerId;
+    projectile.weaponId = this.inventories.get(ownerId)?.currentId ?? '';
+    projectile.color = owner.color;
+    projectile.damage = shot.damage;
+    projectile.speed = shot.speed;
+    projectile.x = owner.x;
+    projectile.y = owner.y + PLAYER.eyeHeight;
+    projectile.z = owner.z;
+    projectile.dx = shot.direction.x;
+    projectile.dy = shot.direction.y;
+    projectile.dz = shot.direction.z;
+    projectile.bornAt = Date.now();
 
     this.state.projectiles.set(String(this.nextProjectileId), projectile);
     this.nextProjectileId += 1;
@@ -168,7 +243,6 @@ export class GameRoom extends Room<GameState> {
   // --- Simulation ---------------------------------------------------------
   private simulate(deltaSeconds: number): void {
     const now = Date.now();
-    const step = deltaSeconds * PROJECTILE.speed;
     const finished: string[] = [];
 
     this.state.projectiles.forEach((projectile, key) => {
@@ -176,6 +250,9 @@ export class GameRoom extends Room<GameState> {
         finished.push(key);
         return;
       }
+
+      const speed = projectile.speed > 0 ? projectile.speed : PROJECTILE.speed;
+      const step = deltaSeconds * speed;
 
       projectile.x += projectile.dx * step;
       projectile.y += projectile.dy * step;
@@ -189,13 +266,19 @@ export class GameRoom extends Room<GameState> {
       const victim = this.findHitPlayer(projectile);
       if (victim) {
         finished.push(key);
-        this.applyDamage(victim, projectile.ownerId);
+        this.applyDamage(victim, projectile.ownerId, projectile.damage);
       }
     });
 
     for (const key of finished) this.state.projectiles.delete(key);
 
     this.state.players.forEach((player) => {
+      const inventory = this.inventories.get(player.id);
+      if (inventory) {
+        inventory.update(now);
+        this.syncWeaponState(player, inventory);
+      }
+
       if (player.alive) return;
       if (player.respawnAt === 0 || now < player.respawnAt) return;
       this.respawn(player);
@@ -234,8 +317,8 @@ export class GameRoom extends Room<GameState> {
     return victim;
   }
 
-  private applyDamage(victim: Player, shooterId: string): void {
-    victim.hp = Math.max(0, victim.hp - PROJECTILE.damage);
+  private applyDamage(victim: Player, shooterId: string, damage: number): void {
+    victim.hp = Math.max(0, victim.hp - damage);
 
     const shooter = this.state.players.get(shooterId);
     if (shooter) shooter.score += 1;
@@ -270,6 +353,12 @@ export class GameRoom extends Room<GameState> {
     player.hp = PLAYER.maxHp;
     player.alive = true;
     player.respawnAt = 0;
+
+    const inventory = this.inventories.get(player.id);
+    if (inventory) {
+      inventory.reset();
+      this.syncWeaponState(player, inventory);
+    }
 
     this.broadcast('player-respawned', {
       id: player.id,

@@ -2,6 +2,7 @@ import { Client, type Room } from 'colyseus.js';
 
 import { NETWORK } from '@arena/shared/config/GameConfig';
 import type { GameState } from '@arena/shared/schema/GameState';
+import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
 
 export interface HitMessage {
   id: string;
@@ -24,6 +25,13 @@ export interface RespawnedMessage {
   x: number;
   z: number;
   hp: number;
+}
+
+export interface WeaponFiredMessage {
+  id: string;
+  weaponId: WeaponId;
+  ammo: number;
+  isReloading: boolean;
 }
 
 /**
@@ -82,6 +90,20 @@ export class NetworkManager {
 
   public onHit(callback: (message: HitMessage) => void): void {
     this.room?.onMessage<HitMessage>('player-hit', callback);
+  }
+
+  /** Waffenwechsel (Taste 1/2/3 oder Mausrad). */
+  public sendSwitchWeapon(weaponId: WeaponId): void {
+    this.room?.send('switch-weapon', { weaponId });
+  }
+
+  /** Nachladen (Taste R). */
+  public sendReload(): void {
+    this.room?.send('reload', {});
+  }
+
+  public onWeaponFired(callback: (message: WeaponFiredMessage) => void): void {
+    this.room?.onMessage<WeaponFiredMessage>('weapon-fired', callback);
   }
 
   public onEliminated(callback: (message: EliminatedMessage) => void): void {

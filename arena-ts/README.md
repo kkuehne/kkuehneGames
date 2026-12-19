@@ -37,12 +37,14 @@ arena-ts/
 ├── shared/                     von Server UND Client benutzt
 │   ├── config/GameConfig.ts    alle Zahlen: Speed, Schaden, Respawn, Kisten
 │   ├── schema/GameState.ts     Colyseus-Schema: GameState, Player, Projectile
-│   └── utils/ArenaMath.ts      Kollisionen, Kisten, Startpunkte
+│   ├── weapons/WeaponTypes.ts  WeaponStats + WEAPONS (pistol, shotgun, blaster)
+│   └── utils/ArenaMath.ts      Kollisionen, Kisten, Startpunkte, Streuung
 ├── server/
 │   └── src/
 │       ├── index.ts            Colyseus-Server, bindet an 0.0.0.0:2567
-│       ├── rooms/GameRoom.ts   Spielregeln: Treffer, HP, Respawn
-│       └── schema/GameState.ts Re-Export der Schema-Klassen
+│       ├── rooms/GameRoom.ts   Spielregeln: Treffer, HP, Respawn, Waffen
+│       ├── schema/GameState.ts Re-Export der Schema-Klassen
+│       └── weapons/            BaseWeapon + Pistol/Shotgun/Blaster + Inventory
 ├── client/
 │   └── src/
 │       ├── main.ts             Einstiegspunkt
@@ -52,7 +54,8 @@ arena-ts/
 │       ├── world/ArenaBuilder.ts   Boden, Licht, Kisten
 │       ├── entities/PlayerEntity.ts  Figur + Namensschild + Lebensbalken
 │       ├── entities/HealthBar3D.ts   wiederverwendbarer 3D-Lebensbalken
-│       └── ui/Hud.ts           HP-Anzeige, Punktetafel, Todes-Overlay
+│       ├── weapons/WeaponAttachment.ts 3D-Waffe je nach Waffe
+│       └── ui/Hud.ts           HP, Punkte, Waffe/Munition, Todes-Overlay
 └── scripts/smoke-test.mjs      automatischer Test mit zwei echten Clients
 ```
 
@@ -61,13 +64,16 @@ arena-ts/
 | Klasse | Verantwortung | Kennt keine |
 | --- | --- | --- |
 | `GameApp` | Schleife, Kamera, eigene Bewegung, Entities zusammenhalten | Colyseus-Details |
-| `NetworkManager` | Verbindung, `state`/`shoot` senden, Ereignisse weiterreichen | Three.js |
-| `InputController` | Tastatur, Maus, Pointer Lock, Blickwinkel | Spielregeln |
+| `NetworkManager` | Verbindung, `state`/`shoot`/`switch-weapon`/`reload` senden, Ereignisse | Three.js |
+| `InputController` | Tastatur, Maus, Pointer Lock, Waffenwechsel-Tasten | Spielregeln |
 | `ArenaBuilder` | Boden, Gitter, Rand, Licht, Kisten | Netzwerk |
-| `PlayerEntity` | Figur, Farbe, Name, Lebensbalken, Interpolation | Netzwerk |
+| `PlayerEntity` | Figur, Farbe, Name, Lebensbalken, Waffe, Interpolation | Netzwerk |
 | `HealthBar3D` | Sprite mit Canvas-Textur, Farbe nach HP-Anteil | alles andere |
-| `Hud` | DOM über der Szene | Three.js |
-| `GameRoom` | Treffer, Schaden, Tod, Respawn, Projektile | Darstellung |
+| `WeaponAttachment` | 3D-Waffenmodell, tauscht sich beim Waffenwechsel | Netzwerk, Munition |
+| `Hud` | DOM über der Szene: HP, Punkte, Waffe, Munition, Tod | Three.js |
+| `GameRoom` | Treffer, Schaden, Tod, Respawn, Projektile, Waffenanbindung | Darstellung |
+| `BaseWeapon` | Feuerrate, Munition, Nachladen; `spawnProjectiles()` ist abstrakt | Colyseus |
+| `WeaponInventory` | alle Waffen eines Spielers + aktive Auswahl | Netzwerk |
 
 ## Steuerung
 
@@ -76,8 +82,55 @@ arena-ts/
 | **W A S D** / Pfeiltasten | laufen (relativ zur Blickrichtung) |
 | **Leertaste** | springen, auch auf Kisten |
 | **Maus** | umsehen, Klick ins Bild fängt die Maus (Pointer Lock) |
-| **Linksklick** | Energiekugel schießen |
+| **Linksklick** | schießen |
+| **1 / 2 / 3** | Pistole, Schrotflinte, Blaster |
+| **Mausrad** | Waffe durchschalten |
+| **R** | nachladen |
 | **ESC** | Maus freigeben |
+
+## Waffen-System
+
+Drei Waffen, definiert in `shared/weapons/WeaponTypes.ts` (`WeaponStats`):
+
+| Waffe | Schaden | Feuerrate | Tempo | Streuung | Projektile | Magazin | Nachladen |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **Pistole** | 25 | 190 ms | 34 | 0,012 | 1 | 12 | 1200 ms |
+| **Schrotflinte** | 16 | 750 ms | 26 | 0,14 | **5** | 6 | 1800 ms |
+| **Blaster** | 10 | 90 ms | 46 | 0,035 | 1 | 24 | 1000 ms |
+
+Die Schrotflinte macht pro Kugel weniger Schaden, auf kurze Distanz zusammen aber
+80 (5 × 16) – dafür langsam und weit gestreut. Der Blaster ist das Gegenteil:
+viele schnelle, schwache Schüsse.
+
+### Server
+
+```
+BaseWeapon          tryFire() · reload() · update() · spawnProjectiles() [abstrakt]
+├── PistolWeapon    ein präziser Schuss
+├── ShotgunWeapon   5 Projektile mit weiter Streuung
+└── BlasterWeapon   ein sehr schnelles Projektil
+WeaponInventory     hält alle drei + activeWeaponId, switchTo() · reset()
+```
+
+Jeder Spieler hat im `GameRoom` eine `WeaponInventory`. Sie entscheidet über
+Munition und Nachladen; der Raum fragt nur `tryFire()` und schreibt das Ergebnis
+in das Schema. Bei leerem Magazin wird automatisch nachgeladen, ebenso beim
+Respawn (dort komplett: Waffe zurück auf Pistole, Munition voll).
+
+### Schema
+
+`Player` trägt vier neue Felder, die automatisch zu allen Clients laufen:
+`currentWeaponId`, `ammo`, `isReloading`, `reloadEndsAt`. Aus `reloadEndsAt`
+berechnet der Client seinen Fortschrittsbalken, ohne eigene Timer-Logik.
+`Projectile` trägt jetzt `damage`, `speed` und `weaponId` – deshalb kann jede
+Kugel anders fliegen und treffen.
+
+### Client
+
+`WeaponAttachment` baut die Modelle aus Primitiven und hängt sie an die
+`PlayerEntity` – Pistole mit kurzem Lauf, Schrotflinte mit zwei breiten Läufen,
+Blaster mit langem Rohr und leuchtender Spitze. `Hud` zeigt Name, Munition und
+einen Nachladebalken unten rechts.
 
 ## Spielregeln
 
@@ -130,6 +183,11 @@ pnpm test          # Terminal 2
 Verbindung, Spielerzahl, Namen, Start-HP, Positionsabgleich, 25 Schaden,
 Eliminierung nach vier Treffern, eingefrorene Eliminierte, Respawn nach 3 Sekunden
 mit vollen HP, Kisten als Deckung und das Verlassen des Raums.
+
+Für das Waffen-System kommen dazu: Startwaffe und Munition, Schaden und
+Geschwindigkeit im Projektil, Waffenwechsel, 5 Schrotkugeln mit Streuung,
+Nachladen (Start, Dauer, volle Munition), Feuerraten-Bremse des Blasters und der
+komplette Waffen-Reset beim Respawn.
 
 Typprüfung:
 

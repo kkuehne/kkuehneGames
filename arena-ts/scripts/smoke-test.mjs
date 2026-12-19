@@ -16,6 +16,13 @@ const ROOM = 'arena';
 
 const failures = [];
 
+// Notbremse: offene Socket-Verbindungen halten Node sonst am Leben,
+// wenn ein Fehler mitten im Test auftritt.
+const watchdog = setTimeout(() => {
+  console.error('Abbruch: Gesamtlaufzeit ueberschritten (75 s)');
+  process.exit(1);
+}, 75000);
+
 function check(label, condition, extra) {
   const mark = condition ? 'OK  ' : 'FAIL';
   console.log(`[${mark}] ${label}${extra === undefined ? '' : ` -> ${extra}`}`);
@@ -32,6 +39,13 @@ async function waitFor(description, predicate, timeoutMs = 4000) {
     await sleep(40);
   }
   throw new Error(`Timeout: ${description}`);
+}
+
+/** MapSchema (Colyseus) in ein normales Array umwandeln. */
+function collectProjectiles(state) {
+  const list = [];
+  state.projectiles.forEach((projectile) => list.push(projectile));
+  return list;
 }
 
 function once(room, type, timeoutMs = 5000) {
@@ -84,11 +98,98 @@ async function main() {
 
   check('Position von B bei allen angekommen', Math.abs(roomA.state.players.get(roomB.sessionId).z + 6) < 0.01);
 
+  // --- Waffen-System ---
+  console.log('');
+  console.log('-- Waffen-System --');
+
+  // B aus der Schusslinie, sonst fangen die Schrotkugeln ihn ab
+  roomB.send('state', { x: 24, y: 0, z: 24, ry: 0 });
+  await sleep(250);
+
+  check('Startwaffe ist die Pistole', playerA.currentWeaponId === 'pistol', playerA.currentWeaponId);
+  check('Pistole startet mit 12 Schuss', playerA.ammo === 12, String(playerA.ammo));
+
+  roomA.send('state', { x: 0, y: 0, z: 0, ry: 0 });
+  roomA.send('shoot', { x: 0, y: 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
+
+  await waitFor('Munition sinkt auf 11', () => roomA.state.players.get(roomA.sessionId).ammo === 11, 2000);
+
+  const pistolShots = collectProjectiles(roomA.state);
+  check('Pistole erzeugt ein Projektil', pistolShots.length === 1, String(pistolShots.length));
+  check('Pistole macht 25 Schaden', pistolShots[0]?.damage === 25, String(pistolShots[0]?.damage));
+  check('Projektil kennt seine Waffe', pistolShots[0]?.weaponId === 'pistol', pistolShots[0]?.weaponId);
+  check('Projektil traegt eigene Geschwindigkeit', pistolShots[0]?.speed === 34, String(pistolShots[0]?.speed));
+
+  // Waffenwechsel: Schrotflinte
+  roomA.send('switch-weapon', { weaponId: 'shotgun' });
+  await waitFor('Schrotflinte aktiv', () => roomA.state.players.get(roomA.sessionId).currentWeaponId === 'shotgun', 2000);
+  check('Schrotflinte hat 6 Schuss Magazin', roomA.state.players.get(roomA.sessionId).ammo === 6,
+    String(roomA.state.players.get(roomA.sessionId).ammo));
+
+  await sleep(300);
+  roomA.send('shoot', { x: 0, y: 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
+  await waitFor(
+    'Schrotflinte verschiest alle Kugeln',
+    () => collectProjectiles(roomA.state).filter((shot) => shot.weaponId === 'shotgun').length >= 5,
+    2000
+  );
+
+  // Nur die Schrotkugeln zaehlen - die alte Pistolenkugel kann noch fliegen
+  const shotgunShots = collectProjectiles(roomA.state).filter((shot) => shot.weaponId === 'shotgun');
+  check('Schrotflinte erzeugt 5 Projektile', shotgunShots.length === 5, String(shotgunShots.length));
+  check('jedes Schrotprojektil macht 16 Schaden', shotgunShots.every((shot) => shot.damage === 16),
+    shotgunShots.map((shot) => shot.damage).join(','));
+  check('Streuung verteilt die Kugeln', new Set(shotgunShots.map((shot) => shot.dx.toFixed(3))).size > 1,
+    shotgunShots.map((shot) => shot.dx.toFixed(3)).join(' / '));
+  check('Munition nach Schrotschuss ist 5', roomA.state.players.get(roomA.sessionId).ammo === 5,
+    String(roomA.state.players.get(roomA.sessionId).ammo));
+
+  // Nachladen
+  roomA.send('reload', {});
+  await waitFor('Nachladen gestartet', () => roomA.state.players.get(roomA.sessionId).isReloading === true, 2000);
+  const reloadEndsAt = roomA.state.players.get(roomA.sessionId).reloadEndsAt;
+  check('Nachladeende liegt in der Zukunft', reloadEndsAt > Date.now(), new Date(reloadEndsAt).toISOString());
+
+  await waitFor('Nachladen beendet', () => {
+    const me = roomA.state.players.get(roomA.sessionId);
+    return me.isReloading === false && me.ammo === 6;
+  }, 4000);
+  check('nach dem Nachladen wieder 6 Schuss', roomA.state.players.get(roomA.sessionId).ammo === 6);
+
+  // Blaster: schnelle Feuerrate
+  roomA.send('switch-weapon', { weaponId: 'blaster' });
+  await waitFor('Blaster aktiv', () => roomA.state.players.get(roomA.sessionId).currentWeaponId === 'blaster', 2000);
+  check('Blaster hat 24 Schuss', roomA.state.players.get(roomA.sessionId).ammo === 24,
+    String(roomA.state.players.get(roomA.sessionId).ammo));
+
+  roomA.send('shoot', { x: 0, y: 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
+  roomA.send('shoot', { x: 0, y: 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
+  roomA.send('shoot', { x: 0, y: 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
+  await sleep(150);
+  check('Blaster bremst drei Klicks auf einen Schuss',
+    roomA.state.players.get(roomA.sessionId).ammo === 23,
+    String(roomA.state.players.get(roomA.sessionId).ammo));
+
+  // Zurueck auf Pistole mit voller Munition fuer die folgenden Tests
+  roomA.send('switch-weapon', { weaponId: 'pistol' });
+  roomA.send('reload', {});
+  await waitFor('Pistole wieder voll', () => {
+    const me = roomA.state.players.get(roomA.sessionId);
+    return me.currentWeaponId === 'pistol' && me.ammo === 12 && me.isReloading === false;
+  }, 4000);
+  check('zurueck auf Pistole mit 12 Schuss', roomA.state.players.get(roomA.sessionId).ammo === 12);
+
   // --- Treffer mit 25 Schaden ---
   console.log('');
   console.log('-- Schuss zieht 25 Lebenspunkte --');
 
   const hitPromise = once(roomA, 'player-hit');
+
+  // A steht im Zentrum, B sechs Einheiten davor - der Test hatte B vorher zur Seite geschoben
+  roomA.send('state', { x: 0, y: 0, z: 0, ry: 0 });
+  roomB.send('state', { x: 0, y: 0, z: -6, ry: 0 });
+  await sleep(250);
+
   roomA.send('shoot', { x: 0, y: 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
 
   const hit = await hitPromise.catch((error) => ({ error: error.message }));
@@ -102,6 +203,10 @@ async function main() {
   console.log('-- Vier Treffer eliminieren --');
 
   const eliminatedPromise = once(roomA, 'player-eliminated');
+
+  // B wechselt vorher die Waffe, damit der Respawn-Reset pruefbar ist
+  roomB.send('switch-weapon', { weaponId: 'shotgun' });
+  await waitFor('B hat die Schrotflinte', () => roomB.state.players.get(roomB.sessionId).currentWeaponId === 'shotgun', 2000);
 
   for (let shot = 0; shot < 3; shot += 1) {
     await sleep(240);
@@ -143,6 +248,8 @@ async function main() {
   check('Zustand markiert B als lebendig', alivePlayer.alive === true && alivePlayer.hp === 100, alivePlayer.hp);
   check('an einen Startpunkt teleportiert', alivePlayer.x === respawned.x && alivePlayer.z === respawned.z,
     `${alivePlayer.x} / ${alivePlayer.z}`);
+  check('Respawn setzt die Waffe zurueck auf Pistole', alivePlayer.currentWeaponId === 'pistol', alivePlayer.currentWeaponId);
+  check('Respawn fuellt die Munition wieder auf', alivePlayer.ammo === 12, String(alivePlayer.ammo));
 
   // --- Kisten und Arena-Grenze ---
   console.log('');
@@ -170,13 +277,15 @@ async function main() {
   if (failures.length > 0) {
     console.log(`FEHLGESCHLAGEN (${failures.length}):`);
     for (const failure of failures) console.log(`  - ${failure}`);
-    process.exitCode = 1;
+    process.exit(1);
   } else {
-    console.log('Alle Pruefungen bestanden. Server und Schema arbeiten korrekt.');
+    console.log('Alle Pruefungen bestanden. Server, Schema und Waffen arbeiten korrekt.');
+    process.exit(0);
   }
 }
 
 main().catch((error) => {
   console.error('Testabbruch:', error?.message ?? error);
-  process.exitCode = 1;
+  clearTimeout(watchdog);
+  process.exit(1);
 });

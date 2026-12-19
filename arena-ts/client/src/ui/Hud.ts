@@ -22,9 +22,15 @@ export class Hud {
   private readonly deathOverlay: HTMLElement;
   private readonly respawnCountdown: HTMLElement;
   private readonly hitFlash: HTMLElement;
+  private readonly weaponPanel: HTMLElement;
+  private readonly weaponName: HTMLElement;
+  private readonly ammoCurrent: HTMLElement;
+  private readonly ammoMax: HTMLElement;
+  private readonly reloadFill: HTMLElement;
 
   private lastScoreSignature = '';
   private lastHealth = -1;
+  private lastWeaponSignature = '';
 
   constructor() {
     this.healthPanel = Hud.require('healthPanel');
@@ -39,6 +45,40 @@ export class Hud {
     this.deathOverlay = Hud.require('deathOverlay');
     this.respawnCountdown = Hud.require('respawnCountdown');
     this.hitFlash = Hud.require('hitflash');
+    this.weaponPanel = Hud.require('weaponPanel');
+    this.weaponName = Hud.require('weaponName');
+    this.ammoCurrent = Hud.require('ammoCurrent');
+    this.ammoMax = Hud.require('ammoMax');
+    this.reloadFill = Hud.require('reloadFill');
+  }
+
+  /** Waffenname, Munition und Nachladefortschritt anzeigen. */
+  public setWeapon(info: {
+    name: string;
+    ammo: number;
+    magazineSize: number;
+    isReloading: boolean;
+    reloadEndsAt: number;
+    reloadDurationMs: number;
+  }): void {
+    const signature = `${info.name}|${info.ammo}|${info.magazineSize}|${info.isReloading}`;
+
+    if (signature !== this.lastWeaponSignature) {
+      this.lastWeaponSignature = signature;
+      this.weaponName.textContent = info.name;
+      this.ammoCurrent.textContent = String(info.ammo);
+      this.ammoMax.textContent = ` / ${info.magazineSize}`;
+      this.weaponPanel.classList.toggle('reloading', info.isReloading);
+      this.weaponPanel.classList.toggle('empty', info.ammo === 0 && !info.isReloading);
+    }
+
+    if (info.isReloading && info.reloadEndsAt > 0 && info.reloadDurationMs > 0) {
+      const remaining = Math.max(0, info.reloadEndsAt - Date.now());
+      const progress = 1 - remaining / info.reloadDurationMs;
+      this.reloadFill.style.width = `${Math.round(Math.min(1, Math.max(0, progress)) * 100)}%`;
+    } else {
+      this.reloadFill.style.width = '0%';
+    }
   }
 
   public setHealth(hp: number, maxHp: number = PLAYER.maxHp): void {

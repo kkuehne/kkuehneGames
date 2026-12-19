@@ -10,7 +10,10 @@ import { Schema, MapSchema, type } from '@colyseus/schema';
 /** Eine fliegende Energiekugel. Position und Richtung sind Einheitsvektoren. */
 export class Projectile extends Schema {
   @type('string') ownerId: string = '';
+  @type('string') weaponId: string = '';
   @type('number') color: number = 0;
+  @type('number') damage: number = 0;
+  @type('number') speed: number = 0;
   @type('number') x: number = 0;
   @type('number') y: number = 0;
   @type('number') z: number = 0;
@@ -36,6 +39,16 @@ export class Player extends Schema {
   @type('boolean') alive: boolean = true;
   /** Zeitstempel (ms), ab dem wiederbelebt wird; 0 = lebt */
   @type('number') respawnAt: number = 0;
+
+  // --- Waffen -----------------------------------------------------------
+  /** Aktive Waffe ('pistol' | 'shotgun' | 'blaster') */
+  @type('string') currentWeaponId: string = 'pistol';
+  /** Schüsse im Magazin der aktiven Waffe */
+  @type('number') ammo: number = 12;
+  /** Wird gerade nachgeladen? */
+  @type('boolean') isReloading: boolean = false;
+  /** Zeitstempel (ms), zu dem das Nachladen fertig ist; 0 = kein Nachladen */
+  @type('number') reloadEndsAt: number = 0;
 }
 
 /** Kompletter Raumzustand. */

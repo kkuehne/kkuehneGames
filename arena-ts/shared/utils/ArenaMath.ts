@@ -113,3 +113,44 @@ export function distanceXZ(a: Vec3Like, b: Vec3Like): number {
   const dz = a.z - b.z;
   return Math.sqrt(dx * dx + dz * dz);
 }
+
+/** Normalisierter Vektor; bei Laenge 0 bleibt er unveraendert. */
+export function normalize(vector: Vec3Like): Vec3Like {
+  const length = Math.hypot(vector.x, vector.y, vector.z);
+  if (length < 1e-6) return { x: 0, y: 0, z: 0 };
+  return { x: vector.x / length, y: vector.y / length, z: vector.z / length };
+}
+
+/**
+ * Streuung: kippt eine Richtung innerhalb eines Kegels.
+ * `spread` ist der Radius in Radiant (0 = exakt geradeaus).
+ */
+export function applySpread(direction: Vec3Like, spread: number): Vec3Like {
+  const forward = normalize(direction);
+  if (spread <= 0) return forward;
+
+  // Orthonormale Basis zur Richtung aufbauen (Hilfsvektor nie parallel)
+  const helper =
+    Math.abs(forward.y) < 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
+
+  const right = normalize({
+    x: forward.y * helper.z - forward.z * helper.y,
+    y: forward.z * helper.x - forward.x * helper.z,
+    z: forward.x * helper.y - forward.y * helper.x,
+  });
+
+  const up = normalize({
+    x: right.y * forward.z - right.z * forward.y,
+    y: right.z * forward.x - right.x * forward.z,
+    z: right.x * forward.y - right.y * forward.x,
+  });
+
+  const angle = Math.random() * Math.PI * 2;
+  const radius = Math.sqrt(Math.random()) * Math.tan(spread);
+
+  return normalize({
+    x: forward.x + (right.x * Math.cos(angle) + up.x * Math.sin(angle)) * radius,
+    y: forward.y + (right.y * Math.cos(angle) + up.y * Math.sin(angle)) * radius,
+    z: forward.z + (right.z * Math.cos(angle) + up.z * Math.sin(angle)) * radius,
+  });
+}

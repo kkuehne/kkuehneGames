@@ -1,8 +1,16 @@
 import { CAMERA } from '@arena/shared/config/GameConfig';
+import { WEAPON_ORDER, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
 
 export interface MovementInput {
   x: number;
   z: number;
+}
+
+export interface InputHandlers {
+  onShoot: () => void;
+  onSwitchWeapon: (weaponId: WeaponId) => void;
+  onCycleWeapon: (direction: 1 | -1) => void;
+  onReload: () => void;
 }
 
 /**
@@ -20,7 +28,7 @@ export class InputController {
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
-    private readonly onShoot: () => void
+    private readonly handlers: InputHandlers
   ) {
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
@@ -29,6 +37,7 @@ export class InputController {
     document.addEventListener('mousemove', this.handleMouseMove);
     document.addEventListener('mousedown', this.handleMouseDown);
     this.canvas.addEventListener('click', this.requestLock);
+    this.canvas.addEventListener('wheel', this.handleWheel, { passive: false });
     window.addEventListener('contextmenu', this.preventContextMenu);
   }
 
@@ -64,12 +73,34 @@ export class InputController {
     document.removeEventListener('mousemove', this.handleMouseMove);
     document.removeEventListener('mousedown', this.handleMouseDown);
     this.canvas.removeEventListener('click', this.requestLock);
+    this.canvas.removeEventListener('wheel', this.handleWheel);
     window.removeEventListener('contextmenu', this.preventContextMenu);
   }
 
   private handleKeyDown = (event: KeyboardEvent): void => {
     if (event.code === 'Space') event.preventDefault();
     this.keys.add(event.code);
+
+    if (event.repeat) return;
+
+    // Waffenwechsel mit 1, 2, 3
+    const digit = /^Digit([1-9])$/.exec(event.code);
+    if (digit) {
+      const index = Number(digit[1]) - 1;
+      const weaponId = WEAPON_ORDER[index];
+      if (weaponId) this.handlers.onSwitchWeapon(weaponId);
+      return;
+    }
+
+    if (event.code === 'KeyR') {
+      this.handlers.onReload();
+    }
+  };
+
+  private handleWheel = (event: WheelEvent): void => {
+    if (!this.locked) return;
+    event.preventDefault();
+    this.handlers.onCycleWeapon(event.deltaY > 0 ? 1 : -1);
   };
 
   private handleKeyUp = (event: KeyboardEvent): void => {
@@ -94,7 +125,7 @@ export class InputController {
 
   private handleMouseDown = (event: MouseEvent): void => {
     if (event.button !== 0 || !this.locked) return;
-    this.onShoot();
+    this.handlers.onShoot();
   };
 
   private preventContextMenu = (event: MouseEvent): void => {

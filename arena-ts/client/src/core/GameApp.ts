@@ -7,6 +7,13 @@ import {
   groundHeightAt,
   resolveCrateCollisions,
 } from '@arena/shared/utils/ArenaMath';
+import {
+  DEFAULT_WEAPON_ID,
+  getWeaponStats,
+  isWeaponId,
+  nextWeaponId,
+  type WeaponId,
+} from '@arena/shared/weapons/WeaponTypes';
 
 import { PlayerEntity } from '../entities/PlayerEntity.ts';
 import { Hud } from '../ui/Hud.ts';
@@ -81,7 +88,12 @@ export class GameApp {
   public async start(): Promise<void> {
     this.arena.build();
 
-    this.input = new InputController(this.renderer.domElement, this.shoot);
+    this.input = new InputController(this.renderer.domElement, {
+      onShoot: this.shoot,
+      onReload: this.reload,
+      onSwitchWeapon: this.switchWeapon,
+      onCycleWeapon: this.cycleWeapon,
+    });
     this.hud.onOverlayClick(() => this.input?.requestLock());
     this.hud.setHealth(PLAYER.maxHp);
 
@@ -147,6 +159,9 @@ export class GameApp {
     const state = this.network?.state;
     if (!state || !this.network) return;
 
+    // Der Zustand kann in den ersten Frames noch unvollstaendig sein.
+    if (!state.players || !state.projectiles) return;
+
     const ownId = this.network.sessionId;
     const players: Player[] = [];
 
@@ -182,6 +197,7 @@ export class GameApp {
     }
 
     this.hud.setScoreboard(players, ownId);
+    this.updateWeaponHud();
     this.updateLocalMovement(delta);
     this.updateProjectiles();
     this.updateCamera(delta);
@@ -283,7 +299,7 @@ export class GameApp {
 
   private updateProjectiles(): void {
     const state = this.network?.state;
-    if (!state) return;
+    if (!state || !state.projectiles) return;
 
     const seen = new Set<string>();
 
@@ -373,8 +389,12 @@ export class GameApp {
     const me = network.state?.players.get(network.sessionId);
     if (!me || !me.alive) return;
 
+    // Feuerrate kommt aus der Waffenkonfiguration (der Server prueft zusaetzlich)
+    const weaponId: WeaponId = isWeaponId(me.currentWeaponId) ? me.currentWeaponId : DEFAULT_WEAPON_ID;
+    const stats = getWeaponStats(weaponId);
+
     const now = performance.now();
-    if (now - this.lastShotAt < PROJECTILE.cooldownMs) return;
+    if (now - this.lastShotAt < stats.fireRateMs) return;
     this.lastShotAt = now;
 
     const cameraDirection = new THREE.Vector3();
@@ -394,6 +414,39 @@ export class GameApp {
       me.color
     );
   };
+
+  private reload = (): void => {
+    this.network?.sendReload();
+  };
+
+  private switchWeapon = (weaponId: WeaponId): void => {
+    this.network?.sendSwitchWeapon(weaponId);
+  };
+
+  private cycleWeapon = (direction: 1 | -1): void => {
+    const network = this.network;
+    const me = network?.state?.players.get(network.sessionId);
+    const current: WeaponId = me && isWeaponId(me.currentWeaponId) ? me.currentWeaponId : DEFAULT_WEAPON_ID;
+    network?.sendSwitchWeapon(nextWeaponId(current, direction));
+  };
+
+  private updateWeaponHud(): void {
+    const network = this.network;
+    const me = network?.state?.players.get(network.sessionId);
+    if (!me) return;
+
+    const weaponId: WeaponId = isWeaponId(me.currentWeaponId) ? me.currentWeaponId : DEFAULT_WEAPON_ID;
+    const stats = getWeaponStats(weaponId);
+
+    this.hud.setWeapon({
+      name: stats.name,
+      ammo: me.ammo,
+      magazineSize: stats.magazineSize,
+      isReloading: me.isReloading,
+      reloadEndsAt: me.reloadEndsAt,
+      reloadDurationMs: stats.reloadTimeMs,
+    });
+  }
 
   private applyRespawn(x: number, z: number): void {
     this.position.set(x, 0, z);

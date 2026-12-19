@@ -113,6 +113,67 @@ canvas {
   gap: 8px;
 }
 
+/* --- Waffe ------------------------------------------------------------- */
+#weaponPanel {
+  right: 16px;
+  bottom: 16px;
+  min-width: 190px;
+}
+
+#weaponName {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #e8eefc;
+}
+
+#weaponPanel .ammo {
+  margin: 2px 0 6px;
+  font-variant-numeric: tabular-nums;
+  color: #8ea6c9;
+  font-size: 0.95rem;
+}
+
+#weaponPanel .ammo strong {
+  font-size: 1.7rem;
+  color: #e8eefc;
+  font-weight: 800;
+}
+
+#weaponPanel.empty .ammo strong {
+  color: #f87171;
+}
+
+#weaponPanel.reloading .ammo strong {
+  color: #facc15;
+}
+
+#reloadBar {
+  height: 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+#weaponPanel.reloading #reloadBar {
+  opacity: 1;
+}
+
+#reloadFill {
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, #facc15, #fbbf24);
+  transition: width 0.1s linear;
+}
+
+.weapon-hint {
+  margin: 6px 0 0;
+  font-size: 0.72rem;
+  color: #7d90ad;
+}
+
 .dot {
   width: 9px;
   height: 9px;

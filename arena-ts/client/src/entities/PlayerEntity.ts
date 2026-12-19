@@ -2,7 +2,9 @@ import * as THREE from 'three';
 
 import { PLAYER } from '@arena/shared/config/GameConfig';
 import type { Player } from '@arena/shared/schema/GameState';
+import { DEFAULT_WEAPON_ID, isWeaponId, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
 
+import { WeaponAttachment } from '../weapons/WeaponAttachment.ts';
 import { HealthBar3D } from './HealthBar3D.ts';
 
 const COLOR_PENDING = 0xffffff;
@@ -17,6 +19,7 @@ const COLOR_PENDING = 0xffffff;
 export class PlayerEntity {
   public readonly group: THREE.Group;
   public readonly healthBar: HealthBar3D;
+  public readonly weapon: WeaponAttachment;
 
   public readonly id: string;
   public readonly isLocal: boolean;
@@ -24,6 +27,7 @@ export class PlayerEntity {
   public hp: number;
   public alive: boolean;
   public name: string;
+  public weaponId: WeaponId = DEFAULT_WEAPON_ID;
 
   private readonly nameCanvas: HTMLCanvasElement;
   private readonly nameTexture: THREE.CanvasTexture;
@@ -108,6 +112,11 @@ export class PlayerEntity {
 
     this.setName(player.name);
     this.setColor(player.color);
+
+    this.weapon = new WeaponAttachment(player.color);
+    this.group.add(this.weapon.group);
+    this.setWeapon(player.currentWeaponId);
+
     this.syncFromState(player, true);
   }
 
@@ -129,6 +138,7 @@ export class PlayerEntity {
   public setColor(color: number): void {
     this.bodyMaterial.color.setHex(color);
     this.bodyMaterial.emissive.setHex(color);
+    this.weapon?.setColor(color);
 
     const shoulder = this.group.children[2];
     if (shoulder instanceof THREE.Mesh) {
@@ -136,6 +146,13 @@ export class PlayerEntity {
       material.color.setHex(color);
       material.emissive.setHex(color);
     }
+  }
+
+  /** Waffe anhand der Serverangabe wechseln (unbekannte Werte werden ignoriert). */
+  public setWeapon(weaponId: unknown): void {
+    const id = isWeaponId(weaponId) ? weaponId : DEFAULT_WEAPON_ID;
+    this.weaponId = id;
+    this.weapon.setWeapon(id);
   }
 
   public setHealth(hp: number): void {
@@ -161,6 +178,7 @@ export class PlayerEntity {
 
     this.setHealth(player.hp);
     this.setAlive(player.alive);
+    this.setWeapon(player.currentWeaponId);
   }
 
   /** Direkte Positionierung der eigenen Figur (Client-Vorhersage). */
@@ -184,6 +202,7 @@ export class PlayerEntity {
   }
 
   public dispose(): void {
+    this.weapon.dispose();
     this.healthBar.dispose();
     this.nameTexture.dispose();
     this.bodyMaterial.dispose();
