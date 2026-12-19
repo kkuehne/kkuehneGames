@@ -1,0 +1,268 @@
+:root {
+  --bg: #0b1120;
+  --panel: #131c2e;
+  --panel-2: #1b2740;
+  --line: #2a3a58;
+  --text: #e8eefc;
+  --muted: #93a4c4;
+  --accent: #38bdf8;
+  --warm: #f97316;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+}
+
+body {
+  background: radial-gradient(1200px 700px at 50% -10%, #17233a 0%, var(--bg) 60%);
+  color: var(--text);
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  padding: 16px 16px 28px;
+  -webkit-text-size-adjust: 100%;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+  max-width: 1180px;
+  margin: 0 auto 14px;
+}
+
+h1 {
+  font-size: 1.35rem;
+  margin: 0;
+  letter-spacing: 0.02em;
+}
+
+h2 {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--muted);
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+
+.status {
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+
+.status.yours {
+  color: var(--accent);
+}
+
+main {
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+  max-width: 1180px;
+  margin: 0 auto;
+}
+
+.stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  max-width: 768px;
+  height: auto;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: #0e1524;
+  box-shadow: 0 22px 50px rgba(0, 0, 0, 0.45);
+  image-rendering: auto;
+  touch-action: none;
+}
+
+#panel {
+  flex: 0 0 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+.card p {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.card ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.9rem;
+}
+
+#team li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#team .dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+#team .you {
+  font-weight: 700;
+}
+
+#log li {
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+
+#log li:last-child {
+  color: var(--text);
+}
+
+#keyLine {
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.hint p {
+  font-size: 0.84rem;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+button {
+  font: inherit;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 9px 14px;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.05s ease;
+}
+
+button:hover {
+  background: #24344f;
+}
+
+button:active {
+  transform: translateY(1px);
+}
+
+/* Touch-Steuerung: nur auf kleinen Bildschirmen sichtbar */
+.dpad {
+  display: none;
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 150px;
+  height: 150px;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.dpad .pad {
+  background: rgba(19, 28, 46, 0.85);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 1rem;
+  padding: 0;
+  color: var(--muted);
+  user-select: none;
+}
+
+.dpad .up {
+  grid-area: 1 / 2;
+}
+.dpad .left {
+  grid-area: 2 / 1;
+}
+.dpad .right {
+  grid-area: 2 / 3;
+}
+.dpad .down {
+  grid-area: 3 / 2;
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(4, 8, 16, 0.78);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 20;
+}
+
+.overlay.hidden {
+  display: none;
+}
+
+.winBox {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 26px 30px;
+  text-align: center;
+  max-width: 380px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+
+.winBox h2 {
+  font-size: 1.3rem;
+  color: var(--text);
+  text-transform: none;
+  letter-spacing: 0;
+  margin-bottom: 10px;
+}
+
+.winBox p {
+  color: var(--muted);
+  margin: 0 0 18px;
+}
+
+@media (max-width: 900px) {
+  main {
+    flex-direction: column;
+  }
+
+  #panel {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+
+  .dpad {
+    display: grid;
+  }
+}

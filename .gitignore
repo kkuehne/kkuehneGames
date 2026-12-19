@@ -1,0 +1,7 @@
+node_modules/
+*.log
+pid.txt
+/pnpm-lock.yaml
+.DS_Store
+Thumbs.db
+.env

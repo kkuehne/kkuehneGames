@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Höhlenabenteuer</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>🕯️ Höhlenabenteuer</h1>
+      <div id="status" class="status">Verbinde…</div>
+    </header>
+
+    <main>
+      <div class="stage">
+        <canvas id="game" width="768" height="512" aria-label="Spielkarte"></canvas>
+
+        <div id="dpad" class="dpad">
+          <button class="pad up" data-dx="0" data-dy="-1" aria-label="hoch">▲</button>
+          <button class="pad left" data-dx="-1" data-dy="0" aria-label="links">◀</button>
+          <button class="pad right" data-dx="1" data-dy="0" aria-label="rechts">▶</button>
+          <button class="pad down" data-dx="0" data-dy="1" aria-label="runter">▼</button>
+        </div>
+      </div>
+
+      <aside id="panel">
+        <section class="card" id="heroCard">
+          <h2>Du</h2>
+          <p id="heroLine">…</p>
+        </section>
+
+        <section class="card">
+          <h2>Schlüssel</h2>
+          <p id="keyLine">0 / 2</p>
+        </section>
+
+        <section class="card">
+          <h2>Team</h2>
+          <ul id="team"></ul>
+        </section>
+
+        <section class="card">
+          <h2>Protokoll</h2>
+          <ul id="log"></ul>
+        </section>
+
+        <section class="card hint">
+          <p><strong>Steuerung:</strong> WASD oder Pfeiltasten</p>
+          <p>Auf dem Handy die Tasten unter der Karte.</p>
+          <button id="reset">Neu starten</button>
+        </section>
+      </aside>
+    </main>
+
+    <div id="win" class="overlay hidden">
+      <div class="winBox">
+        <h2>🏆 Geschafft!</h2>
+        <p>Ihr habt gemeinsam den Schatz gefunden.</p>
+        <button id="again">Nochmal spielen</button>
+      </div>
+    </div>
+
+    <div id="spectator" class="overlay hidden">
+      <div class="winBox">
+        <h2>Zuschauer</h2>
+        <p>Beide Helden sind schon vergeben. Du schaust zu.</p>
+        <button id="spectatorOk">Alles klar</button>
+      </div>
+    </div>
+
+    <script src="game.js"></script>
+  </body>
+</html>

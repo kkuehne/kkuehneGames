@@ -1,0 +1,14 @@
+{
+  "name": "kkuehne-games",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Hoehlenabenteuer - ein Koop-Browserspiel fuer zwei Spieler im LAN",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node smoke-test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
