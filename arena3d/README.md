@@ -9,9 +9,14 @@ Kisten als Deckung, leuchtende Energiekugeln, Punktetafel.
 
 ```bash
 cd repos/kkuehneGames/arena3d
-npm install     # nur beim ersten Mal
-npm start
+pnpm install     # nur beim ersten Mal
+pnpm start
 ```
+
+> **Paketmanager:** pnpm ist die Referenz, `pnpm-lock.yaml` ist eingecheckt.
+> `package-lock.json` ist absichtlich ignoriert, damit nicht zwei Lockfiles
+> auseinanderlaufen. `npm install` funktioniert fachlich auch, würde aber den
+> Abhängigkeitsbaum anders aufbauen.
 
 Der Server lauscht auf `0.0.0.0:3000`. Im Terminal stehen die Adressen:
 
@@ -96,8 +101,8 @@ public/style.css   HUD und Overlay
 ## Testen
 
 ```bash
-npm start      # Terminal 1
-npm test       # Terminal 2
+pnpm start      # Terminal 1
+pnpm test       # Terminal 2
 ```
 
 Der Test verbindet zwei Socket-Clients, prüft den Positionsabgleich, schießt auf

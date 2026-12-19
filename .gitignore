@@ -2,6 +2,7 @@ node_modules/
 *.log
 pid.txt
 /pnpm-lock.yaml
+package-lock.json
 .DS_Store
 Thumbs.db
 .env

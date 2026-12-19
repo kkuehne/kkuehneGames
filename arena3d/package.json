@@ -4,6 +4,7 @@
   "private": true,
   "description": "3D-Multiplayer-Arena im LAN - Node.js, Express, Socket.io, Three.js",
   "main": "server.js",
+  "packageManager": "pnpm@11.21.0",
   "scripts": {
     "start": "node server.js",
     "test": "node smoke-test.js"
