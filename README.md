@@ -5,6 +5,7 @@ Sammlung kleiner Spiele und Experimente — jedes Projekt in einem eigenen Ordne
 | Ordner | Was drin ist |
 | --- | --- |
 | [`hoehlenabenteuer/`](hoehlenabenteuer/) | Koop-Browserspiel für zwei Spieler im LAN. Zwei Helden, eine Höhle, ein Schatz. |
+| [`arena3d/`](arena3d/) | 3D-Multiplayer-Arena im LAN. Third-Person-Shooter mit Three.js und Socket.io. |
 
 ## Aufbau
 
@@ -15,6 +16,15 @@ und keinen Build-Schritt auf oberster Ebene.
 ```
 kkuehneGames/
 ├── hoehlenabenteuer/
+│   ├── server.js
+│   ├── smoke-test.js
+│   ├── package.json
+│   ├── README.md
+│   └── public/
+│       ├── index.html
+│       ├── game.js
+│       └── style.css
+├── arena3d/
 │   ├── server.js
 │   ├── smoke-test.js
 │   ├── package.json

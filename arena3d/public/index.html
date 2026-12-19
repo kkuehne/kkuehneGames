@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Arena3D</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="hud">
+      <div id="crosshair" aria-hidden="true"></div>
+
+      <div id="scoreboard" class="panel">
+        <h2>Punkte</h2>
+        <ul id="scores"></ul>
+      </div>
+
+      <div id="info" class="panel">
+        <p><strong>WASD</strong> laufen · <strong>Leertaste</strong> springen</p>
+        <p><strong>Maus</strong> umsehen · <strong>Linksklick</strong> schießen</p>
+        <p><strong>ESC</strong> Maus freigeben</p>
+      </div>
+
+      <div id="vitals" class="panel">
+        <span id="connection" class="dot offline"></span>
+        <span id="status">Verbinde …</span>
+      </div>
+    </div>
+
+    <div id="overlay">
+      <div class="overlay-box">
+        <h1>🎯 Arena3D</h1>
+        <p id="overlayText">Klicken zum Spielen</p>
+        <p class="hint" id="overlayHint">Maus wird gefangen · ESC gibt sie wieder frei</p>
+      </div>
+    </div>
+
+    <div id="hitflash"></div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script type="module" src="/game.js"></script>
+  </body>
+</html>
