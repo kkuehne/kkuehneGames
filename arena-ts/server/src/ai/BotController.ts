@@ -1,19 +1,11 @@
-import { CRATES, PLAYER, type Vec3Like } from '@arena/shared/config/GameConfig';
+import { PLAYER, type Vec3Like } from '@arena/shared/config/GameConfig';
 import {
   BOT_DIFFICULTIES,
   DEFAULT_DIFFICULTY,
   type BotDifficultyId,
   type BotDifficultyPreset,
 } from '@arena/shared/ai/BotDifficulty';
-import { getPieceConfig } from '@arena/shared/building/BuildingConfig';
-import {
-  STEP_HEIGHT,
-  pieceSurfaceHeight,
-  pointInsidePiece,
-  sampleBuildingSurface,
-  type PlacedPiece,
-} from '@arena/shared/building/BuildingMath';
-import { isInsideCrate } from '@arena/shared/utils/ArenaMath';
+import type { CharacterHandle, PhysicsWorld } from '@arena/shared/physics/PhysicsWorld';
 import { WEAPONS, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
 
 import { Player } from '../schema/GameState.ts';
@@ -23,7 +15,7 @@ import { WeaponInventory } from '../weapons/WeaponInventory.ts';
 /** Was ein Bot von der Welt wissen muss. */
 export interface BotWorld {
   players: () => Player[];
-  pieces: () => readonly PlacedPiece[];
+  physics: PhysicsWorld | null;
   spawnProjectile: (ownerId: string, owner: Player, shot: ShotSpec) => void;
 }
 
@@ -36,19 +28,18 @@ export interface BotOptions {
   difficulty?: BotDifficultyId;
 }
 
-const LOS_SAMPLES = 10;
+/** Ab dieser Abweichung wird die Kapsel nachgezogen (z. B. nach Respawn) */
+const TELEPORT_THRESHOLD = 3;
+/** Unter diesem Anteil der Wunschbewegung gilt der Weg als blockiert */
+const BLOCKED_RATIO = 0.45;
 
 /**
- * BotController - ein einzelner KI-Gegner.
+ * BotController - ein KI-Gegner mit echter Physik.
  *
- * Verhalten pro Tick:
- * 1. naechsten Spieler suchen (Menschen zuerst, andere Bots nur als Notloesung)
- * 2. Sichtlinie pruefen - Kisten und Bauwerke blocken
- * 3. zielen, Abstand halten, dabei seitlich laufen und schiessen
- * 4. ohne Ziel zufaellig wandern und Hindernissen ausweichen
- *
- * Der Bot haelt einen echten Player-Eintrag im Schema. Schaden, Eliminierung,
- * Respawn und Punkte laufen deshalb durch dieselben Wege wie bei Menschen.
+ * Die Kapsel läuft über Rapiers KinematicCharacterController: Rampen werden
+ * erklommen, Wände blockieren, Kanten lassen die Figur fallen. Hindernisse
+ * erkennt der Bot daran, dass seine Wunschbewegung kaum stattfindet - dann
+ * dreht er bei. Die Sichtlinie prüft ein Raycast.
  */
 export class BotController {
   public readonly player: Player;
@@ -56,6 +47,11 @@ export class BotController {
 
   private readonly preferredWeapon: WeaponId;
   private difficulty: BotDifficultyPreset;
+
+  private character: CharacterHandle | null = null;
+  private velocityY = 0;
+  private grounded = false;
+
   private direction: Vec3Like = { x: 0, y: 0, z: 0 };
   private nextTurnAt = 0;
   private hasTarget = false;
@@ -89,12 +85,11 @@ export class BotController {
     return WEAPONS[this.preferredWeapon].name;
   }
 
-  /** Schwierigkeit wechseln (gilt sofort fuer das Verhalten). */
   public setDifficulty(difficulty: BotDifficultyId): void {
     this.difficulty = BOT_DIFFICULTIES[difficulty];
   }
 
-  /** Nach dem Respawn durch den Raum: Waffe und Munition zuruecksetzen. */
+  /** Nach dem Respawn durch den Raum: Waffe zuruecksetzen (Position folgt im Update). */
   public resetAfterRespawn(): void {
     const now = Date.now();
     this.inventory.reset();
@@ -104,19 +99,37 @@ export class BotController {
     this.hasTarget = false;
     this.currentTargetId = null;
     this.targetSince = 0;
+    this.velocityY = 0;
+    this.grounded = false;
     this.syncWeaponSchema();
   }
 
   public update(now: number, deltaSeconds: number, world: BotWorld): void {
     if (!this.player.alive) return;
 
-    const pieces = world.pieces();
-    const target = this.findTarget(world);
+    const physics = world.physics;
+    if (!physics) return;
 
+    if (!this.character) {
+      this.character = physics.createCharacter({
+        x: this.player.x,
+        z: this.player.z,
+        feetY: this.player.y,
+        ownerId: this.player.id,
+      });
+    } else {
+      // nach Respawn (oder Versatz) die Kapsel nachziehen
+      const current = physics.getCharacterPosition(this.character);
+      const drift = Math.hypot(current.x - this.player.x, current.z - this.player.z);
+      if (drift > TELEPORT_THRESHOLD || Math.abs(current.feetY - this.player.y) > TELEPORT_THRESHOLD) {
+        physics.setCharacterPosition(this.character, this.player.x, this.player.y, this.player.z);
+      }
+    }
+
+    const target = this.findTarget(world);
     this.hasTarget = target !== null;
 
     if (target && target.id !== this.currentTargetId) {
-      // neues Ziel: erst kurz "wahrnehmen", dann schiessen
       this.currentTargetId = target.id;
       this.targetSince = now;
     } else if (!target) {
@@ -124,15 +137,31 @@ export class BotController {
       this.targetSince = 0;
     }
 
-    if (target) {
-      this.faceTarget(target);
-      this.keepDistance(target, now, deltaSeconds, pieces);
-      this.tryShoot(now, target, pieces, world);
-    } else {
-      this.wander(now, deltaSeconds, pieces);
-    }
+    // --- Bewegung -------------------------------------------------------
+    const move = target ? this.desiredDirection(target, now) : this.wanderDirection(now);
+    const speed = PLAYER.moveSpeed * this.difficulty.moveFactor;
 
-    this.applyGround(pieces);
+    this.velocityY = this.grounded ? 0 : this.velocityY + PLAYER.gravity * deltaSeconds;
+
+    const result = physics.moveCharacter(this.character, {
+      x: move.x * speed * deltaSeconds,
+      y: this.velocityY * deltaSeconds,
+      z: move.z * speed * deltaSeconds,
+    });
+
+    this.grounded = result.grounded;
+    this.player.x = result.x;
+    this.player.y = result.y;
+    this.player.z = result.z;
+
+    // blockiert? dann beim naechsten Tick neu orientieren
+    if (result.horizontalRatio < BLOCKED_RATIO) this.nextTurnAt = 0;
+
+    if (target) this.faceTarget(target);
+    else this.player.ry = Math.atan2(-move.x, -move.z);
+
+    if (target) this.tryShoot(now, target, physics, world);
+
     this.syncWeaponSchema();
   }
 
@@ -169,29 +198,22 @@ export class BotController {
     this.player.ry = Math.atan2(-dx, -dz);
   }
 
-  // --- Bewegung ----------------------------------------------------------
-  private keepDistance(
-    target: Player,
-    now: number,
-    deltaSeconds: number,
-    pieces: readonly PlacedPiece[]
-  ): void {
+  // --- Bewegungsrichtung -------------------------------------------------
+  private desiredDirection(target: Player, now: number): Vec3Like {
     const dx = target.x - this.player.x;
     const dz = target.z - this.player.z;
     const distance = Math.hypot(dx, dz) || 1;
 
-    // zu weit weg: hin, zu nah: weg
     const approach = distance > this.difficulty.keepDistance ? 1 : -1;
-    // leichte Seitenbewegung, damit Bots nicht wie Roboter wirken
     const strafe = Math.sin(now / 900 + this.player.x) >= 0 ? 1 : -1;
 
-    const dirX = (dx / distance) * approach + (-dz / distance) * strafe * 0.55;
-    const dirZ = (dz / distance) * approach + (dx / distance) * strafe * 0.55;
-
-    this.step(normalizeXZ(dirX, dirZ), deltaSeconds, pieces, now);
+    return normalizeXZ(
+      (dx / distance) * approach + (-dz / distance) * strafe * 0.55,
+      (dz / distance) * approach + (dx / distance) * strafe * 0.55
+    );
   }
 
-  private wander(now: number, deltaSeconds: number, pieces: readonly PlacedPiece[]): void {
+  private wanderDirection(now: number): Vec3Like {
     if (now >= this.nextTurnAt) {
       const angle = Math.random() * Math.PI * 2;
       this.direction = { x: Math.sin(angle), y: 0, z: Math.cos(angle) };
@@ -199,88 +221,20 @@ export class BotController {
       this.nextTurnAt = now + minTurn + Math.random() * (maxTurn - minTurn);
     }
 
-    this.step(this.direction, deltaSeconds, pieces, now);
-  }
-
-  /** Schritt mit Ausweichen: blockiert? Dann um 90 Grad drehen und erneut versuchen. */
-  private step(
-    direction: Vec3Like,
-    deltaSeconds: number,
-    pieces: readonly PlacedPiece[],
-    now: number
-  ): void {
-    const speed = PLAYER.moveSpeed * this.difficulty.moveFactor;
-    let dirX = direction.x;
-    let dirZ = direction.z;
-
-    for (let attempt = 0; attempt < 6; attempt += 1) {
-      const nextX = this.player.x + dirX * speed * deltaSeconds;
-      const nextZ = this.player.z + dirZ * speed * deltaSeconds;
-
-      if (!this.isBlocked(nextX, nextZ, pieces)) {
-        this.player.x = nextX;
-        this.player.z = nextZ;
-
-        if (!this.hasTarget) this.player.ry = Math.atan2(-dirX, -dirZ);
-        return;
-      }
-
-      const rotatedX = -dirZ;
-      const rotatedZ = dirX;
-      dirX = rotatedX;
-      dirZ = rotatedZ;
-    }
-
-    // ringsum blockiert: beim naechsten Tick neu orientieren
-    this.nextTurnAt = now;
-  }
-
-  private isBlocked(x: number, z: number, pieces: readonly PlacedPiece[]): boolean {
-    const limit = 28 - PLAYER.radius;
-    if (Math.abs(x) > limit || Math.abs(z) > limit) return true;
-
-    const probe = { x, y: this.player.y + 0.9, z };
-
-    for (const crate of CRATES) {
-      if (isInsideCrate(probe, crate, PLAYER.radius * 0.8)) return true;
-    }
-
-    const sample = sampleBuildingSurface(
-      pieces,
-      x,
-      z,
-      this.player.y,
-      STEP_HEIGHT,
-      PLAYER.radius * 0.6
-    );
-
-    return sample.blocked;
-  }
-
-  private applyGround(pieces: readonly PlacedPiece[]): void {
-    let ground = 0;
-
-    for (const piece of pieces) {
-      const surface = pieceSurfaceHeight(piece, this.player.x, this.player.z, PLAYER.radius * 0.6);
-      if (surface !== null && surface > ground) ground = surface;
-    }
-
-    this.player.y = ground;
+    return this.direction;
   }
 
   // --- Schiessen ---------------------------------------------------------
   private tryShoot(
     now: number,
     target: Player,
-    pieces: readonly PlacedPiece[],
+    physics: PhysicsWorld,
     world: BotWorld
   ): void {
-    // Reaktionszeit und Reichweite beachten
     if (now - this.targetSince < this.difficulty.reactionMs) return;
-    if (Math.hypot(target.x - this.player.x, target.z - this.player.z) > this.difficulty.shootRange) {
-      return;
-    }
-    if (!this.hasLineOfSight(target, pieces)) return;
+
+    const distance = Math.hypot(target.x - this.player.x, target.z - this.player.z);
+    if (distance > this.difficulty.shootRange) return;
 
     const origin = {
       x: this.player.x,
@@ -296,7 +250,10 @@ export class BotController {
 
     if (aim.x === 0 && aim.y === 0 && aim.z === 0) return;
 
-    // kleiner Zielfehler, damit Bots nicht auf den Millimeter treffen
+    // Sichtlinie per Physik-Raycast: nur schiessen, wenn der erste Treffer das Ziel ist
+    const hit = physics.raycast(origin, aim, distance + 1, this.player.id);
+    if (!hit || hit.kind !== 'player' || hit.ownerId !== target.id) return;
+
     const error = this.difficulty.aimError;
     const direction = normalize3({
       x: aim.x + (Math.random() - 0.5) * 2 * error,
@@ -311,40 +268,6 @@ export class BotController {
       color: this.player.color,
       spawn: (shot) => world.spawnProjectile(this.player.id, this.player, shot),
     });
-  }
-
-  private hasLineOfSight(target: Player, pieces: readonly PlacedPiece[]): boolean {
-    const from = {
-      x: this.player.x,
-      y: this.player.y + PLAYER.eyeHeight,
-      z: this.player.z,
-    };
-    const to = {
-      x: target.x,
-      y: target.y + PLAYER.eyeHeight,
-      z: target.z,
-    };
-
-    for (let index = 1; index < LOS_SAMPLES; index += 1) {
-      const t = index / LOS_SAMPLES;
-      const point = {
-        x: from.x + (to.x - from.x) * t,
-        y: from.y + (to.y - from.y) * t,
-        z: from.z + (to.z - from.z) * t,
-      };
-
-      for (const crate of CRATES) {
-        if (isInsideCrate(point, crate)) return false;
-      }
-
-      for (const piece of pieces) {
-        if (pointInsidePiece(piece, getPieceConfig(piece.type), point.x, point.y, point.z)) {
-          return false;
-        }
-      }
-    }
-
-    return true;
   }
 
   private syncWeaponSchema(): void {

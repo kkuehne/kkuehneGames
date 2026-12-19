@@ -12,7 +12,8 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "node scripts/smoke-test.mjs",
-    "test:ramp": "tsx --tsconfig ./tsconfig.base.json scripts/ramp-math.test.ts"
+    "test:ramp": "tsx --tsconfig ./tsconfig.base.json scripts/ramp-math.test.ts",
+    "test:physics": "tsx --tsconfig ./tsconfig.base.json scripts/physics.test.ts"
   },
   "devDependencies": {
     "colyseus.js": "^0.16.0",

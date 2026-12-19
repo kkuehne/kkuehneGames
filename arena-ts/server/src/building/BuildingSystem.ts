@@ -111,6 +111,17 @@ export class BuildingSystem {
     return { damaged: false, destroyed: false };
   }
 
+  /** Schaden an einem bestimmten Bauteil (z. B. aus einem Projektil-Raycast). */
+  public damageById(id: string, amount: number): DamageResult {
+    const piece = this.pieces.get(id);
+    if (!piece) return { damaged: false, destroyed: false };
+
+    const destroyed = piece.damage(amount);
+    if (destroyed) this.remove(piece.id);
+
+    return { damaged: true, destroyed, piece };
+  }
+
   public remove(id: string): BuildingPiece | undefined {
     const piece = this.pieces.get(id);
     if (!piece) return undefined;

@@ -11,13 +11,15 @@
     "./weapons/WeaponTypes": "./weapons/WeaponTypes.ts",
     "./building/BuildingConfig": "./building/BuildingConfig.ts",
     "./building/BuildingMath": "./building/BuildingMath.ts",
-    "./ai/BotDifficulty": "./ai/BotDifficulty.ts"
+    "./ai/BotDifficulty": "./ai/BotDifficulty.ts",
+    "./physics/PhysicsWorld": "./physics/PhysicsWorld.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@colyseus/schema": "^3.0.0"
+    "@colyseus/schema": "^3.0.0",
+    "@dimforge/rapier3d-compat": "^0.14.0"
   },
   "devDependencies": {
     "typescript": "^5.7.2"

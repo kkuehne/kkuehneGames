@@ -5,7 +5,7 @@ import {
   type BotDifficultyId,
   type BotDifficultyPreset,
 } from '@arena/shared/ai/BotDifficulty';
-import type { PlacedPiece } from '@arena/shared/building/BuildingMath';
+import type { PhysicsWorld } from '@arena/shared/physics/PhysicsWorld';
 import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
 
 import type { GameState, Player } from '../schema/GameState.ts';
@@ -26,7 +26,7 @@ const DEFAULT_BOTS: readonly BotSpawnConfig[] = [
 
 export interface BotWorldUpdate {
   state: GameState;
-  pieces: readonly PlacedPiece[];
+  physics: PhysicsWorld | null;
   spawnProjectile: (ownerId: string, owner: Player, shot: ShotSpec) => void;
 }
 
@@ -101,7 +101,7 @@ export class BotManager {
     for (const bot of this.bots.values()) {
       bot.update(now, deltaSeconds, {
         players: () => [...world.state.players.values()],
-        pieces: () => world.pieces,
+        physics: world.physics,
         spawnProjectile: world.spawnProjectile,
       });
     }

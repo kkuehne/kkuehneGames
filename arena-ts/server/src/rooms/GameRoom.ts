@@ -1,4 +1,4 @@
-import type { Client } from '@colyseus/core';
+﻿import type { Client } from '@colyseus/core';
 import { Room } from '@colyseus/core';
 
 import {
@@ -24,6 +24,7 @@ import {
 import { BuildingPieceSchema, GameState, Player, Projectile } from '../schema/GameState.ts';
 import { BuildingSystem, type BuildRequest } from '../building/BuildingSystem.ts';
 import { BotManager } from '../ai/BotManager.ts';
+import { PhysicsWorld, type CharacterHandle } from '@arena/shared/physics/PhysicsWorld';
 import { WeaponInventory, type ShotSpec } from '../weapons/WeaponInventory.ts';
 
 /** Was der Client an Position und Blickrichtung schickt. */
@@ -77,14 +78,23 @@ export class GameRoom extends Room<GameState> {
   private readonly inventories = new Map<string, WeaponInventory>();
   private readonly building = new BuildingSystem();
   private readonly bots = new BotManager();
+  private physics: PhysicsWorld | null = null;
+  private readonly characterHandles = new Map<string, CharacterHandle>();
+  private readonly pieceColliders = new Map<string, ReturnType<PhysicsWorld['addBuildingPiece']>>();
   private nextProjectileId = 1;
   private joinedCount = 0;
 
-  public override onCreate(options: JoinOptions = {}): void {
+  public override async onCreate(options: JoinOptions = {}): Promise<void> {
     this.setState(new GameState());
     this.maxClients = ROOM.maxClients;
     this.setPatchRate(1000 / ROOM.patchRateHz);
     this.setSimulationInterval((deltaMs) => this.simulate(deltaMs / 1000), 1000 / ROOM.simulationHz);
+
+    // Autoritative Physik: statische Hindernisse der Arena
+    await PhysicsWorld.initialize();
+    this.physics = new PhysicsWorld();
+    this.physics.addArenaFloor();
+    for (const crate of CRATES) this.physics.addCrate(crate);
 
     const botCount = typeof options.bots === 'number' ? options.bots : 3;
     const difficulty = isBotDifficultyId(options.difficulty) ? options.difficulty : DEFAULT_DIFFICULTY;
@@ -138,6 +148,16 @@ export class GameRoom extends Room<GameState> {
 
     this.state.players.set(client.sessionId, player);
 
+    this.characterHandles.set(
+      client.sessionId,
+      this.physics!.createCharacter({
+        x: player.x,
+        z: player.z,
+        feetY: 0,
+        ownerId: client.sessionId,
+      })
+    );
+
     const inventory = new WeaponInventory();
     this.inventories.set(client.sessionId, inventory);
     this.syncWeaponState(player, inventory);
@@ -149,6 +169,10 @@ export class GameRoom extends Room<GameState> {
     const player = this.state.players.get(client.sessionId);
     this.state.players.delete(client.sessionId);
     this.inventories.delete(client.sessionId);
+
+    const handle = this.characterHandles.get(client.sessionId);
+    if (handle && this.physics) this.physics.removeCollider(handle.collider);
+    this.characterHandles.delete(client.sessionId);
 
     // Projektile des Spielers entfernen
     const orphaned: string[] = [];
@@ -164,6 +188,10 @@ export class GameRoom extends Room<GameState> {
     this.inventories.clear();
     this.building.clear();
     this.bots.removeAll(this.state);
+    this.characterHandles.clear();
+    this.pieceColliders.clear();
+    this.physics?.dispose();
+    this.physics = null;
     console.log('[GameRoom] Raum geschlossen');
   }
 
@@ -177,6 +205,13 @@ export class GameRoom extends Room<GameState> {
     if (isFiniteNumber(message.y)) player.y = clamp(message.y, 0, ARENA.halfSize);
     if (isFiniteNumber(message.z)) player.z = clamp(message.z, -ARENA.halfSize, ARENA.halfSize);
     if (isFiniteNumber(message.ry)) player.ry = message.ry;
+
+    // Der Server folgt der Clientposition mit einer echten Kapsel, damit
+    // Projektil-Rayscasts und Kollisionen stimmen.
+    const handle = this.characterHandles.get(client.sessionId);
+    if (handle && this.physics) {
+      this.physics.setCharacterPosition(handle, player.x, player.y, player.z);
+    }
   }
 
   private handleShoot(client: Client, message: ShootMessage): void {
@@ -283,32 +318,12 @@ export class GameRoom extends Room<GameState> {
     schema.ownerId = data.ownerId;
     this.state.buildings.set(data.id, schema);
 
+    // Bauteil als echte 3D-Box in die Physik (Rampen korrekt gedreht)
+    const collider = this.physics?.addBuildingPiece(data.id, result.piece);
+    if (collider) this.pieceColliders.set(data.id, collider);
+
+
     this.broadcast('build-placed', data);
-  }
-
-  /** Projektil gegen Bauteil: Schaden anwenden, bei 0 HP entfernen. */
-  private damageBuildingAt(projectile: Projectile): boolean {
-    const result = this.building.damageAtPoint(
-      projectile.x,
-      projectile.y,
-      projectile.z,
-      projectile.damage
-    );
-
-    if (!result.damaged || !result.piece) return false;
-
-    if (result.destroyed) {
-      this.state.buildings.delete(result.piece.id);
-      this.broadcast('build-destroyed', {
-        id: result.piece.id,
-        byId: projectile.ownerId,
-      });
-      return true;
-    }
-
-    const schema = this.state.buildings.get(result.piece.id);
-    if (schema) schema.hp = result.piece.hp;
-    return true;
   }
 
   private handleReload(client: Client): void {    const player = this.state.players.get(client.sessionId);
@@ -354,6 +369,7 @@ export class GameRoom extends Room<GameState> {
   // --- Simulation ---------------------------------------------------------
   private simulate(deltaSeconds: number): void {
     const now = Date.now();
+    const physics = this.physics;
     const finished: string[] = [];
 
     this.state.projectiles.forEach((projectile, key) => {
@@ -363,31 +379,37 @@ export class GameRoom extends Room<GameState> {
       }
 
       const speed = projectile.speed > 0 ? projectile.speed : PROJECTILE.speed;
-      const step = deltaSeconds * speed;
+      const step = Math.max(0.05, deltaSeconds * speed);
 
-      projectile.x += projectile.dx * step;
-      projectile.y += projectile.dy * step;
-      projectile.z += projectile.dz * step;
+      // Echter Strahl statt Punktpruefung: trifft Waende, Rampen, Kisten und Figuren
+      const hit = physics?.raycast(
+        { x: projectile.x, y: projectile.y, z: projectile.z },
+        { x: projectile.dx, y: projectile.dy, z: projectile.dz },
+        step,
+        projectile.ownerId
+      );
 
-      if (this.projectileLeftArena(projectile)) {
-        finished.push(key);
+      if (!hit) {
+        projectile.x += projectile.dx * step;
+        projectile.y += projectile.dy * step;
+        projectile.z += projectile.dz * step;
+
+        if (this.projectileLeftArena(projectile)) finished.push(key);
         return;
       }
 
-      if (this.projectileHitCrate(projectile)) {
-        finished.push(key);
+      finished.push(key);
+
+      if (hit.kind === 'player' && hit.ownerId) {
+        const victim = this.state.players.get(hit.ownerId);
+        if (victim && victim.alive) {
+          this.applyDamage(victim, projectile.ownerId, projectile.damage);
+        }
         return;
       }
 
-      if (this.damageBuildingAt(projectile)) {
-        finished.push(key);
-        return;
-      }
-
-      const victim = this.findHitPlayer(projectile);
-      if (victim) {
-        finished.push(key);
-        this.applyDamage(victim, projectile.ownerId, projectile.damage);
+      if (hit.kind === 'piece' && hit.ownerId) {
+        this.damagePieceById(hit.ownerId, projectile.damage, projectile.ownerId);
       }
     });
 
@@ -405,12 +427,34 @@ export class GameRoom extends Room<GameState> {
       this.respawn(player);
     });
 
-    // KI-Gegner bewegen sich nach den menschlichen Spielern
+    // KI-Gegner bewegen sich mit derselben Physik wie der Spieler
     this.bots.update(now, deltaSeconds, {
       state: this.state,
-      pieces: this.building.asPlacedPieces(),
+      physics,
       spawnProjectile: (ownerId, owner, shot) => this.spawnProjectile(ownerId, owner, shot),
     });
+
+    physics?.step(deltaSeconds);
+  }
+
+  /** Bauteil per ID beschaedigen (Treffer kam aus einem Raycast). */
+  private damagePieceById(pieceId: string, amount: number, shooterId: string): void {
+    const result = this.building.damageById(pieceId, amount);
+    if (!result.damaged || !result.piece) return;
+
+    if (!result.destroyed) {
+      const schema = this.state.buildings.get(result.piece.id);
+      if (schema) schema.hp = result.piece.hp;
+      return;
+    }
+
+    this.state.buildings.delete(result.piece.id);
+
+    const collider = this.pieceColliders.get(result.piece.id);
+    if (collider && this.physics) this.physics.removeCollider(collider);
+    this.pieceColliders.delete(result.piece.id);
+
+    this.broadcast('build-destroyed', { id: result.piece.id, byId: shooterId });
   }
 
   private projectileLeftArena(projectile: Projectile): boolean {
@@ -420,29 +464,6 @@ export class GameRoom extends Room<GameState> {
       projectile.y < 0 ||
       projectile.y > PROJECTILE.maxHeight
     );
-  }
-
-  private projectileHitCrate(projectile: Projectile): boolean {
-    return this.crates.some((crate) => isInsideCrate(projectile, crate));
-  }
-
-  private findHitPlayer(projectile: Projectile): Player | null {
-    let victim: Player | null = null;
-
-    this.state.players.forEach((player) => {
-      if (victim) return;
-      if (player.id === projectile.ownerId) return;
-      if (!player.alive) return;
-
-      const dx = projectile.x - player.x;
-      const dz = projectile.z - player.z;
-      const withinHeight =
-        projectile.y > player.y - 0.3 && projectile.y < player.y + PLAYER.radius * 4;
-
-      if (withinHeight && dx * dx + dz * dz < 1.05) victim = player;
-    });
-
-    return victim;
   }
 
   private applyDamage(victim: Player, shooterId: string, damage: number): void {
@@ -481,6 +502,11 @@ export class GameRoom extends Room<GameState> {
     player.hp = PLAYER.maxHp;
     player.alive = true;
     player.respawnAt = 0;
+
+    const handle = this.characterHandles.get(player.id);
+    if (handle && this.physics) {
+      this.physics.setCharacterPosition(handle, spawn.x, 0, spawn.z);
+    }
 
     if (this.bots.onRespawn(player.id)) {
       // Bot: Waffe und Munition hat der BotManager zurueckgesetzt

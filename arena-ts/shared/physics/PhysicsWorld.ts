@@ -1,0 +1,371 @@
+/**
+ * PhysicsWorld - kapselt eine Rapier-3D-Welt.
+ *
+ * Wird von Server UND Client benutzt: der Server ist fuer Bots und Projektile
+ * autoritativ, der Client rechnet seine eigene Figur voraus (Client-Side-Prediction).
+ * Beide bauen dieselben statischen Hindernisse ein, deshalb kommt dieselbe Bewegung
+ * heraus.
+ *
+ * Vor dem ersten Zugriff muss `await PhysicsWorld.initialize()` laufen - Rapier ist
+ * WASM und muss erst geladen werden.
+ */
+
+import RAPIER from '@dimforge/rapier3d-compat';
+
+import { ARENA, PLAYER, type CrateDefinition } from '../config/GameConfig';
+import { FLOOR_THICKNESS, GRID_SIZE, getPieceConfig, gridBase, gridCenter, normalizeRotation, type BuildPieceType } from '../building/BuildingConfig';
+
+export type PhysicsBodyKind = 'arena' | 'crate' | 'piece' | 'player';
+
+export interface BoxOptions {
+  /** Mittelpunkt der Box */
+  x: number;
+  y: number;
+  z: number;
+  halfX: number;
+  halfY: number;
+  halfZ: number;
+  /** Drehung um Y in Grad */
+  rotationYDeg?: number;
+  /** Drehung um X in Grad (fuer Rampen) */
+  rotationXDeg?: number;
+  kind: PhysicsBodyKind;
+  ownerId?: string;
+}
+
+export interface CharacterHandle {
+  body: RAPIER.RigidBody;
+  collider: RAPIER.Collider;
+  /** Kapselmasse, damit der Aufrufer Fuesse/Hoehe umrechnen kann */
+  halfHeight: number;
+  radius: number;
+}
+
+export interface CharacterMoveResult {
+  x: number;
+  y: number;
+  z: number;
+  grounded: boolean;
+  /** Wie viel der gewuenschten Bewegung tatsaechlich stattfand (0..1) */
+  horizontalRatio: number;
+}
+
+export interface RaycastHit {
+  kind: PhysicsBodyKind;
+  ownerId: string | null;
+  distance: number;
+  x: number;
+  y: number;
+  z: number;
+  colliderHandle: number;
+}
+
+interface ColliderMeta {
+  kind: PhysicsBodyKind;
+  ownerId: string | null;
+}
+
+const DEG = Math.PI / 180;
+
+/** Hamilton-Produkt zweier Quaternionen (a * b). */
+function multiplyQuaternions(
+  a: { x: number; y: number; z: number; w: number },
+  b: { x: number; y: number; z: number; w: number }
+): { x: number; y: number; z: number; w: number } {
+  return {
+    x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+    y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+    z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+    w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+  };
+}
+
+export class PhysicsWorld {
+  private static initialized = false;
+
+  /** Muss vor dem Erzeugen einer Welt aufgerufen werden. */
+  public static async initialize(): Promise<void> {
+    if (PhysicsWorld.initialized) return;
+    await RAPIER.init();
+    PhysicsWorld.initialized = true;
+  }
+
+  public static get isInitialized(): boolean {
+    return PhysicsWorld.initialized;
+  }
+
+  private readonly world: RAPIER.World;
+  private readonly controller: RAPIER.KinematicCharacterController;
+  private readonly meta = new Map<number, ColliderMeta>();
+  /** Nach strukturellen Aenderungen muss die Abfrage-Pipeline einmal laufen */
+  private queriesDirty = true;
+
+  constructor(gravityY: number = PLAYER.gravity) {
+    if (!PhysicsWorld.initialized) {
+      throw new Error('PhysicsWorld.initialize() muss vor dem Erzeugen aufgerufen werden');
+    }
+
+    this.world = new RAPIER.World({ x: 0, y: gravityY, z: 0 });
+
+    this.controller = this.world.createCharacterController(0.02);
+    this.controller.setMaxSlopeClimbAngle(50 * DEG);
+    this.controller.setMinSlopeSlideAngle(55 * DEG);
+    this.controller.enableSnapToGround(0.5);
+    this.controller.enableAutostep(0.5, 0.2, true);
+  }
+
+  // --- Statische Hindernisse ---------------------------------------------
+  /** Arena-Boden als dicke Platte unter y = 0. */
+  public addArenaFloor(): RAPIER.Collider {
+    return this.addBox({
+      x: 0,
+      y: -0.5,
+      z: 0,
+      halfX: ARENA.halfSize,
+      halfY: 0.5,
+      halfZ: ARENA.halfSize,
+      kind: 'arena',
+    });
+  }
+
+  /** Kisten aus der Arena-Konfiguration. */
+  public addCrate(crate: CrateDefinition): RAPIER.Collider {
+    return this.addBox({
+      x: crate.x,
+      y: crate.y,
+      z: crate.z,
+      halfX: crate.w / 2,
+      halfY: crate.h / 2,
+      halfZ: crate.d / 2,
+      kind: 'crate',
+    });
+  }
+
+  /**
+   * Bauteil als echte 3D-Box - exakt mit den Maßen und Drehungen des Modells.
+   * Rampen sind eine um 45 Grad gekippte Platte.
+   */
+  public addBuildingPiece(
+    pieceId: string,
+    piece: { type: BuildPieceType; gridX: number; gridY: number; gridZ: number; rotationY: number }
+  ): RAPIER.Collider {
+    const config = getPieceConfig(piece.type);
+    const cx = gridCenter(piece.gridX);
+    const cz = gridCenter(piece.gridZ);
+    const base = gridBase(piece.gridY);
+    const rotationY = normalizeRotation(piece.rotationY);
+
+    if (piece.type === 'ramp') {
+      return this.addBox({
+        x: cx,
+        y: base + GRID_SIZE / 2,
+        z: cz,
+        halfX: GRID_SIZE / 2,
+        halfY: 0.15,
+        halfZ: (GRID_SIZE * Math.SQRT2) / 2,
+        rotationXDeg: 45,
+        rotationYDeg: rotationY,
+        kind: 'piece',
+        ownerId: pieceId,
+      });
+    }
+
+    return this.addBox({
+      x: cx,
+      y: base + config.height / 2,
+      z: cz,
+      halfX: config.width / 2,
+      halfY: config.height / 2,
+      halfZ: config.depth / 2,
+      rotationYDeg: rotationY,
+      kind: 'piece',
+      ownerId: pieceId,
+    });
+  }
+
+  public addBox(options: BoxOptions): RAPIER.Collider {    const rotation = multiplyQuaternions(
+      { x: 0, y: Math.sin(((options.rotationYDeg ?? 0) * DEG) / 2), z: 0, w: Math.cos(((options.rotationYDeg ?? 0) * DEG) / 2) },
+      { x: Math.sin(((options.rotationXDeg ?? 0) * DEG) / 2), y: 0, z: 0, w: Math.cos(((options.rotationXDeg ?? 0) * DEG) / 2) }
+    );
+
+    const bodyDesc = RAPIER.RigidBodyDesc.fixed()
+      .setTranslation(options.x, options.y, options.z)
+      .setRotation(rotation);
+
+    const body = this.world.createRigidBody(bodyDesc);
+    const collider = this.world.createCollider(
+      RAPIER.ColliderDesc.cuboid(options.halfX, options.halfY, options.halfZ),
+      body
+    );
+
+    this.meta.set(collider.handle, {
+      kind: options.kind,
+      ownerId: options.ownerId ?? null,
+    });
+
+    return collider;
+  }
+
+  public removeCollider(collider: RAPIER.Collider): void {
+    this.meta.delete(collider.handle);
+    this.world.removeCollider(collider, true);
+    this.queriesDirty = true;
+  }
+
+  // --- Figuren -----------------------------------------------------------
+  /**
+   * Kinematische Kapsel mit Character-Controller.
+   * `feetY` ist die Fussohle; der Koerpermittelpunkt wird passend gesetzt.
+   */
+  public createCharacter(options: {
+    x: number;
+    z: number;
+    feetY: number;
+    radius?: number;
+    height?: number;
+    ownerId?: string;
+  }): CharacterHandle {
+    const radius = options.radius ?? PLAYER.radius;
+    const height = options.height ?? 1.8;
+    const halfHeight = Math.max(0.05, (height - radius * 2) / 2);
+
+    const bodyDesc = RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(
+      options.x,
+      options.feetY + radius + halfHeight,
+      options.z
+    );
+
+    const body = this.world.createRigidBody(bodyDesc);
+    const collider = this.world.createCollider(
+      RAPIER.ColliderDesc.capsule(halfHeight, radius),
+      body
+    );
+
+    this.meta.set(collider.handle, {
+      kind: 'player',
+      ownerId: options.ownerId ?? null,
+    });
+
+    this.queriesDirty = true;
+    return { body, collider, halfHeight, radius };
+  }
+
+  /** Figur versetzen (z. B. Respawn oder Server folgt der Clientposition). */
+  public setCharacterPosition(handle: CharacterHandle, x: number, feetY: number, z: number): void {
+    handle.body.setTranslation({ x, y: feetY + handle.radius + handle.halfHeight, z }, true);
+  }
+
+  public getCharacterPosition(handle: CharacterHandle): { x: number; feetY: number; z: number } {
+    const translation = handle.body.translation();
+    return {
+      x: translation.x,
+      feetY: translation.y - handle.radius - handle.halfHeight,
+      z: translation.z,
+    };
+  }
+
+  /**
+   * Bewegt die Figur mit Kollisionsauflösung (Rampen, Waende, Kanten).
+   * Die gewuenschte Bewegung kommt vom Aufrufer - dort sitzen Schwerkraft und Sprung.
+   */
+  public moveCharacter(
+    handle: CharacterHandle,
+    desired: { x: number; y: number; z: number }
+  ): CharacterMoveResult {
+    this.controller.computeColliderMovement(handle.collider, desired);
+
+    const corrected = this.controller.computedMovement();
+    const current = handle.body.translation();
+    const next = {
+      x: current.x + corrected.x,
+      y: current.y + corrected.y,
+      z: current.z + corrected.z,
+    };
+
+    handle.body.setNextKinematicTranslation(next);
+
+    const desiredHorizontal = Math.hypot(desired.x, desired.z);
+    const actualHorizontal = Math.hypot(corrected.x, corrected.z);
+
+    return {
+      x: next.x,
+      y: next.y - handle.radius - handle.halfHeight,
+      z: next.z,
+      grounded: this.controller.computedGrounded(),
+      horizontalRatio: desiredHorizontal < 1e-6 ? 1 : actualHorizontal / desiredHorizontal,
+    };
+  }
+
+  // --- Abfragen ----------------------------------------------------------
+  /**
+   * Strahl gegen die Welt. `ignoreOwnerId` blendet die eigene Kapsel aus
+   * (der Schuetze soll sich nicht selbst treffen).
+   */
+  public raycast(
+    origin: { x: number; y: number; z: number },
+    direction: { x: number; y: number; z: number },
+    maxDistance: number,
+    ignoreOwnerId?: string
+  ): RaycastHit | null {
+    // Rapier braucht einen Simulationsschritt, bevor Abfragen neue Collider sehen
+    this.ensureQueries();
+
+    const ray = new RAPIER.Ray(origin, direction);
+
+    const hit = this.world.castRay(
+      ray,
+      maxDistance,
+      true,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (collider: RAPIER.Collider) => {
+        if (!ignoreOwnerId) return true;
+        const meta = this.meta.get(collider.handle);
+        // nur die eigene Spielerkapsel ausblenden, eigene Bauteile bleiben treffbar
+        return !(meta && meta.kind === 'player' && meta.ownerId === ignoreOwnerId);
+      }
+    );
+
+    if (!hit) return null;
+
+    const meta = this.meta.get(hit.collider.handle) ?? { kind: 'arena' as PhysicsBodyKind, ownerId: null };
+
+    return {
+      kind: meta.kind,
+      ownerId: meta.ownerId,
+      distance: hit.timeOfImpact,
+      x: origin.x + direction.x * hit.timeOfImpact,
+      y: origin.y + direction.y * hit.timeOfImpact,
+      z: origin.z + direction.z * hit.timeOfImpact,
+      colliderHandle: hit.collider.handle,
+    };
+  }
+
+  /** Ein Simulationsschritt. */
+  public step(deltaSeconds: number): void {
+    this.world.timestep = Math.min(0.05, Math.max(0.001, deltaSeconds));
+    this.world.step();
+    this.queriesDirty = false;
+  }
+
+  /** Abfrage-Pipeline nach strukturellen Aenderungen einmal aktualisieren. */
+  private ensureQueries(): void {
+    if (!this.queriesDirty) return;
+    this.world.step();
+    this.queriesDirty = false;
+  }
+
+  public get colliderCount(): number {
+    return this.world.colliders.len();
+  }
+
+  public dispose(): void {
+    this.world.free();
+    this.meta.clear();
+  }
+}
+
+/** Bodenstärke wird hier nur fuer die Doku referenziert. */
+export const PHYSICS_FLOOR_THICKNESS = FLOOR_THICKNESS;

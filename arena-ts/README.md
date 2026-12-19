@@ -41,6 +41,7 @@ arena-ts/
 │   ├── building/BuildingConfig.ts  Raster, Bauteil-Typen, Einrasten
 │   ├── building/BuildingMath.ts    begehbare Flaechen, Wandkollision, Treffer
 │   ├── ai/BotDifficulty.ts     Schwierigkeitsstufen der KI
+│   ├── physics/PhysicsWorld.ts Rapier-Kapsel: Collider, Charakter, Raycasts
 │   └── utils/ArenaMath.ts      Kollisionen, Kisten, Startpunkte, Streuung
 ├── server/
 │   └── src/
@@ -221,6 +222,51 @@ einzeln X und Z – man bleibt also nicht hart an einer Kante hängen.
 Die Höhe wird ausserhalb der Grundfläche auf die Kante geklemmt und **nicht**
 fortgeschrieben – daneben steht man auf dem Boden, nicht auf der verlängerten Schräge.
 
+## Physik
+
+Die Bewegung läuft über **Rapier 3D** (`@dimforge/rapier3d-compat`), nicht mehr über
+eine Höhenfunktion. `shared/physics/PhysicsWorld.ts` kapselt die Welt:
+
+| Methode | Zweck |
+| --- | --- |
+| `PhysicsWorld.initialize()` | lädt das WASM – **vor** Server- und Client-Start |
+| `addArenaFloor()` / `addCrate()` | statische Arena-Hindernisse |
+| `addBuildingPiece()` | Bauteil als echte 3D-Box, Rampen um 45° gekippt |
+| `removeCollider()` | Bauteil zerstört → Collider weg |
+| `createCharacter()` | kinematische Kapsel + Character-Controller |
+| `moveCharacter()` | Bewegung mit Kollisionsauflösung, meldet Bodenkontakt |
+| `raycast()` | Treffer für Projektile und Sichtlinien |
+
+Der Character-Controller ist eingestellt auf **maxSlopeClimbAngle 50°** (steiler
+wird nicht erklommen), **minSlopeSlideAngle 55°** (darüber rutscht man ab) und
+**Snap-to-Ground 0,5**. Rampen sind echte gekippte Boxen – deshalb kann man sie
+hochlaufen, an der Oberkante mit Schwung abheben, fallen und **unter** ihnen
+hindurchlaufen (wenn die Deckenhöhe reicht).
+
+### Wer rechnet was
+
+| | Server (`GameRoom`) | Client (`GameApp`) |
+| --- | --- | --- |
+| Arena, Kisten, Bauteile | Collider aus denselben Konfigurationswerten | dieselben Collider |
+| Bots | `moveCharacter` – autoritativ | – |
+| Menschliche Figur | folgt der Clientposition (Kapsel für Raycasts) | **Client-Side-Prediction** mit derselben Physik |
+| Projektile | **Raycast** pro Schritt gegen Wände, Rampen, Kisten, Figuren | nur Darstellung |
+
+Die eigene Figur rechnet der Client selbst – die Steuerung fühlt sich dadurch
+verzögerungsfrei an. Der Server führt dieselbe Geometrie und nutzt die Kapseln für
+Raycast-Treffer, damit Schüsse dort ankommen, wo sie sollen. Eine
+Rollback-Reconciliation (Server korrigiert den Client) ist bewusst **nicht**
+eingebaut – bei LAN-Latenz ist der Unterschied nicht spürbar.
+
+### Wichtig für Erweiterungen
+
+- **Schwerkraft nur in der Luft anwenden.** Wirkt sie auch bei Bodenkontakt, sinkt
+die Figur langsam in den Boden (der Controller holt nur einen Teil zurück). Genau
+dieser Fehler ist beim Umbau aufgetreten.
+- **Raycasts brauchen einen Simulationsschritt.** `PhysicsWorld` merkt sich
+strukturelle Änderungen und holt den Schritt in `raycast()` nach.
+- **Kollisionsabfragen nur nach `initialize()`** – sonst wirft der Konstruktor.
+
 ## KI-Gegner
 
 Drei Bots sind von Anfang an in der Arena: **Roter Wolf** (Pistole), **Rote Klaue**
@@ -333,6 +379,7 @@ Rampen-Mathematik ohne Server und Browser:
 
 ```bash
 pnpm test:ramp     # 20 Pruefungen: Steigung, Drehung, Stufen, Kleben
+pnpm test:physics  # 15 Pruefungen: Rapier, Rampe, Wand, Fallen, Sprung, Raycasts
 ```
 
 ## Hinweise

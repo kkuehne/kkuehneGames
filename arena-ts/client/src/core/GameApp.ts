@@ -1,17 +1,13 @@
-import * as THREE from 'three';
+﻿import * as THREE from 'three';
 
 import { CAMERA, CRATES, NETWORK, PLAYER, PROJECTILE } from '@arena/shared/config/GameConfig';
 import {
   BUILD_ORDER,
   getPieceConfig,
+  isBuildPieceType,
   type BuildPieceType,
 } from '@arena/shared/building/BuildingConfig';
-import {
-  SNAP_DOWN_DISTANCE,
-  STEP_HEIGHT,
-  resolvePieceCollisions,
-  sampleBuildingSurface,
-} from '@arena/shared/building/BuildingMath';
+import { PhysicsWorld, type CharacterHandle } from '@arena/shared/physics/PhysicsWorld';
 import type { Player } from '@arena/shared/schema/GameState';
 import type { GameState } from '@arena/shared/schema/GameState';
 import {
@@ -86,6 +82,10 @@ export class GameApp {
   private localEntity: PlayerEntity | null = null;
   private readonly position = new THREE.Vector3();
 
+  private physics: PhysicsWorld | null = null;
+  private character: CharacterHandle | null = null;
+  private readonly pieceBodies = new Map<string, ReturnType<PhysicsWorld['addBuildingPiece']>>();
+
   private velocityY = 0;
   private grounded = true;
   private lastShotAt = 0;
@@ -131,19 +131,36 @@ export class GameApp {
 
     // Nur-Lese-Haken fuer automatisierte Pruefungen im Browser
     (window as unknown as Record<string, unknown>).__arena = {
-      snapshot: () => ({
-        x: this.position.x,
-        y: this.position.y,
-        z: this.position.z,
-        grounded: this.grounded,
-        buildMode: this.buildController.active,
-        firstPerson: this.firstPerson,
-      }),
+      snapshot: () => {
+        const physicsPosition = this.physics && this.character
+          ? this.physics.getCharacterPosition(this.character)
+          : null;
+
+        return {
+          x: this.position.x,
+          y: this.position.y,
+          z: this.position.z,
+          grounded: this.grounded,
+          buildMode: this.buildController.active,
+          firstPerson: this.firstPerson,
+          hasCharacter: this.character !== null,
+          hasPhysics: this.physics !== null,
+          physicsY: physicsPosition?.feetY ?? null,
+          colliders: this.physics?.colliderCount ?? 0,
+          velocityY: this.velocityY,
+        };
+      },
     };
   }
 
   public async start(): Promise<void> {
     this.arena.build();
+
+    // Rapier ist WASM - erst laden, dann Welt bauen
+    await PhysicsWorld.initialize();
+    this.physics = new PhysicsWorld();
+    this.physics.addArenaFloor();
+    for (const crate of CRATES) this.physics.addCrate(crate);
 
     this.input = new InputController(this.renderer.domElement, {
       onPrimaryAction: this.primaryAction,
@@ -164,20 +181,20 @@ export class GameApp {
     this.network = new NetworkManager(GameApp.resolveServerUrl());
 
     try {
-      await this.network.connect(undefined, GameApp.resolveDifficulty());
+      await this.network.connect(undefined, GameApp.resolveDifficulty(), GameApp.resolveBotCount());
     } catch (error) {
       console.error('Verbindung fehlgeschlagen:', error);
       this.hud.setConnected(false);
       this.hud.setStatus('Server nicht erreichbar');
       this.hud.showOverlay(
         'Server nicht erreichbar',
-        `Läuft der Colyseus-Server auf Port ${NETWORK.port}?`
+        `LÃ¤uft der Colyseus-Server auf Port ${NETWORK.port}?`
       );
       return;
     }
 
     this.hud.setConnected(true);
-    this.hud.setStatus('bereit · First Person (V wechselt)');
+    this.hud.setStatus('bereit Â· First Person (V wechselt)');
 
     this.network.onHit((message) => {
       if (message.id !== this.network?.sessionId) return;
@@ -249,6 +266,16 @@ export class GameApp {
           this.localEntity = entity;
           this.position.set(player.x, player.y, player.z);
           entity.setLocalTransform(player.x, player.y, player.z, player.ry);
+
+          if (!this.character && this.physics) {
+            this.character = this.physics.createCharacter({
+              x: player.x,
+              z: player.z,
+              // leicht ueber dem Boden starten, damit die Kapsel nicht steckt
+              feetY: player.y + 0.05,
+              ownerId: this.network?.sessionId ?? 'local',
+            });
+          }
         }
       }
 
@@ -306,27 +333,29 @@ export class GameApp {
     const entity = this.localEntity;
     const input = this.input;
     const state = this.network?.state;
+    const physics = this.physics;
+    const character = this.character;
     if (!entity || !input || !state) return;
 
     const me = state.players.get(this.network?.sessionId ?? '');
     const canMove = Boolean(me?.alive);
 
-    if (canMove) {
+    if (canMove && physics && character) {
       const movement = input.movement;
       const length = Math.hypot(movement.x, movement.z);
+
+      let desiredX = 0;
+      let desiredZ = 0;
 
       if (length > 0) {
         const dirX = movement.x / length;
         const dirZ = movement.z / length;
         const cos = Math.cos(input.yaw);
         const sin = Math.sin(input.yaw);
-
         const step = PLAYER.moveSpeed * delta;
-        const worldX = (dirX * cos + dirZ * sin) * step;
-        const worldZ = (-dirX * sin + dirZ * cos) * step;
 
-        // Bewegung mit Rampen: zu steile Kanten blockieren, entlang rutschen
-        this.moveAlongSurfaces(worldX, worldZ);
+        desiredX = (dirX * cos + dirZ * sin) * step;
+        desiredZ = (-dirX * sin + dirZ * cos) * step;
       }
 
       if (input.jumpRequested && this.grounded) {
@@ -334,89 +363,38 @@ export class GameApp {
         this.grounded = false;
       }
 
-      const wasGrounded = this.grounded;
-
-      this.velocityY += PLAYER.gravity * delta;
-      this.position.y += this.velocityY * delta;
-
-      clampToArena(this.position, PLAYER.radius);
-      resolveCrateCollisions(this.position, CRATES, PLAYER.radius);
-
-      const pieces = this.buildingView.placedPieces();
-      resolvePieceCollisions(this.position, pieces, getPieceConfig, PLAYER.radius);
-
-      // Boden: Kisten und Bauwerke (Böden, Rampen) - die hoehere Flaeche gewinnt.
-      // Flaechen, die zu hoch liegen, werden nicht bestiegen (sonst teleportiert
-      // man an der hohen Rampenkante nach oben).
-      const padding = PLAYER.radius * 0.6;
-      const sample = sampleBuildingSurface(
-        pieces,
-        this.position.x,
-        this.position.z,
-        this.position.y,
-        STEP_HEIGHT,
-        padding
-      );
-
-      const ground = Math.max(
-        groundHeightAt(this.position.x, this.position.z, CRATES),
-        sample.height
-      );
-
-      if (this.position.y <= ground) {
-        this.position.y = ground;
+      // Nur in der Luft wirkt Schwerkraft - sonst wuerde die Figur bei
+      // Bodenkontakt langsam in den Boden sinken.
+      if (this.grounded) {
         this.velocityY = 0;
-        this.grounded = true;
-      } else if (wasGrounded && this.position.y - ground <= SNAP_DOWN_DISTANCE) {
-        // am Hang kleben bleiben, statt bergab in kleinen Spruengen zu huepfen
-        this.position.y = ground;
-        this.velocityY = 0;
-        this.grounded = true;
       } else {
-        this.grounded = false;
+        this.velocityY += PLAYER.gravity * delta;
       }
 
-      entity.setLocalTransform(this.position.x, this.position.y, this.position.z, input.yaw);
-    } else {
-      entity.setLocalTransform(this.position.x, this.position.y, this.position.z, input.yaw);
+      // Die Physik entscheidet ueber Rampen, Waende, Kanten und Bodenkontakt
+      const result = physics.moveCharacter(character, {
+        x: desiredX,
+        y: this.velocityY * delta,
+        z: desiredZ,
+      });
+
+      this.grounded = result.grounded;
+      if (result.grounded && this.velocityY <= 0) this.velocityY = 0;
+      this.position.set(result.x, result.y, result.z);
+
+      const beforeX = this.position.x;
+      const beforeZ = this.position.z;
+      clampToArena(this.position, PLAYER.radius);
+
+      if (beforeX !== this.position.x || beforeZ !== this.position.z) {
+        physics.setCharacterPosition(character, this.position.x, this.position.y, this.position.z);
+      }
     }
+
+    entity.setLocalTransform(this.position.x, this.position.y, this.position.z, input.yaw);
+
+    physics?.step(delta);
   }
-
-  /**
-   * Waagerechte Bewegung mit Rampen und Boeden.
-   *
-   * Erst der volle Schritt, sonst getrennt nach Achse - so rutscht man an einer
-   * zu steilen Kante entlang, statt hart haengen zu bleiben.
-   */
-  private moveAlongSurfaces(dx: number, dz: number): void {
-    const pieces = this.buildingView.placedPieces();
-    const padding = PLAYER.radius * 0.6;
-
-    const attempt = (moveX: number, moveZ: number): boolean => {
-      const nextX = this.position.x + moveX;
-      const nextZ = this.position.z + moveZ;
-
-      const sample = sampleBuildingSurface(
-        pieces,
-        nextX,
-        nextZ,
-        this.position.y,
-        STEP_HEIGHT,
-        padding
-      );
-
-      if (sample.blocked) return false;
-
-      this.position.x = nextX;
-      this.position.z = nextZ;
-      return true;
-    };
-
-    if (attempt(dx, dz)) return;
-    if (attempt(dx, 0)) return;
-    attempt(0, dz);
-  }
-
   private updateCamera(delta: number): void {
     const input = this.input;
     if (!input) return;
@@ -520,7 +498,7 @@ export class GameApp {
     const me = this.network?.state?.players.get(this.network.sessionId);
     if (me && !me.alive) return; // Todesanzeige hat Vorrang
 
-    this.hud.showOverlay('Weiterklicken zum Spielen', 'Maus wird gefangen · ESC gibt sie wieder frei');
+    this.hud.showOverlay('Weiterklicken zum Spielen', 'Maus wird gefangen Â· ESC gibt sie wieder frei');
   }
 
   private sendState(delta: number): void {
@@ -582,6 +560,7 @@ export class GameApp {
   private updateBuilding(state: GameState): void {
     this.buildingView.sync(state.buildings);
     this.buildingView.refreshCollisionCache(state.buildings);
+    this.syncPieceColliders(state);
 
     if (!this.buildController.active) {
       this.buildPreview.setVisible(false);
@@ -595,6 +574,37 @@ export class GameApp {
 
     this.buildPreview.update(this.buildController.pieceType, target, valid);
     this.hud.setBuildMode(true, this.buildController.pieceName, this.buildController.rotationY);
+  }
+
+  /** Bauteile als echte Collider in die lokale Physik uebernehmen. */
+  private syncPieceColliders(state: GameState): void {
+    const physics = this.physics;
+    if (!physics) return;
+
+    const seen = new Set<string>();
+
+    state.buildings.forEach((piece, id) => {
+      seen.add(id);
+      if (this.pieceBodies.has(id)) return;
+      if (!isBuildPieceType(piece.type)) return;
+
+      this.pieceBodies.set(
+        id,
+        physics.addBuildingPiece(id, {
+          type: piece.type,
+          gridX: piece.gridX,
+          gridY: piece.gridY,
+          gridZ: piece.gridZ,
+          rotationY: piece.rotationY,
+        })
+      );
+    });
+
+    for (const [id, collider] of [...this.pieceBodies]) {
+      if (seen.has(id)) continue;
+      physics.removeCollider(collider);
+      this.pieceBodies.delete(id);
+    }
   }
 
   private placeBuild = (): void => {
@@ -731,6 +741,11 @@ export class GameApp {
     this.position.set(x, 0, z);
     this.velocityY = 0;
     this.grounded = true;
+
+    if (this.physics && this.character) {
+      this.physics.setCharacterPosition(this.character, x, 0, z);
+    }
+
     this.localEntity?.setLocalTransform(x, 0, z, this.input?.yaw ?? 0);
     this.hud.hideDeath();
     this.hud.setHealth(PLAYER.maxHp);
@@ -761,6 +776,15 @@ export class GameApp {
   private static resolveDifficulty(): BotDifficultyId {
     const configured = new URLSearchParams(window.location.search).get('difficulty');
     return isBotDifficultyId(configured) ? configured : DEFAULT_DIFFICULTY;
+  }
+
+  /** Botzahl aus der URL (?bots=0 fuer Tests ohne KI). */
+  private static resolveBotCount(): number | undefined {
+    const configured = new URLSearchParams(window.location.search).get('bots');
+    if (configured === null) return undefined;
+
+    const parsed = Number(configured);
+    return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : undefined;
   }
 
   private static resolveServerUrl(): string {

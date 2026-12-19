@@ -50,10 +50,15 @@ export class NetworkManager {
     this.client = new Client(serverUrl);
   }
 
-  public async connect(playerName?: string, difficulty?: BotDifficultyId): Promise<Room<GameState>> {
+  public async connect(
+    playerName?: string,
+    difficulty?: BotDifficultyId,
+    bots?: number
+  ): Promise<Room<GameState>> {
     const room = await this.client.joinOrCreate<GameState>(NETWORK.roomName, {
       name: playerName,
       difficulty,
+      bots,
     });
     this.room = room;
     return room;
