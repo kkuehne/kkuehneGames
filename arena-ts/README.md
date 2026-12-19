@@ -63,7 +63,8 @@ arena-ts/
 │       ├── world/ArenaBuilder.ts   Boden, Licht, Kisten
 │       ├── entities/PlayerEntity.ts  Figur + Namensschild + Lebensbalken
 │       ├── entities/HealthBar3D.ts   wiederverwendbarer 3D-Lebensbalken
-│       ├── weapons/WeaponAttachment.ts 3D-Waffe je nach Waffe
+│       ├── weapons/WeaponAttachment.ts Waffe am Traeger: Mechanik und Animation
+│       ├── weapons/WeaponMeshFactory.ts Bauteile und PBR-Materialien der Waffen
 │       ├── weapons/WeaponFeel.ts        Rueckstoss, Kamerawackeln, Zoom
 │       ├── effects/RibbonTrail.ts      3D-Baender fuer Tracer und Strahlen
 │       ├── effects/VfxManager.ts       Decals, Truemmer, Explosionen
@@ -208,11 +209,25 @@ und Explosionsradius – deshalb fliegt und trifft jede Kugel anders.
 
 ### Client
 
-`WeaponAttachment` baut die Modelle aus Primitiven und hängt sie an die
-`PlayerEntity` – Pistole mit kurzem Lauf, Schrotflinte mit zwei breiten Läufen,
-Blaster mit langem Rohr, Sniper mit Zielfernrohr, Minigun mit sechs drehenden
-Läufen, Raketenwerfer als dickes Rohr. `Hud` zeigt Name, Munition und einen
-Nachladebalken unten rechts.
+`WeaponMeshFactory` baut die Modelle aus Primitiven zusammen, `WeaponAttachment`
+hängt sie an die `PlayerEntity` und animiert sie:
+
+- **PBR-Materialien**: gebürsteter Stahl (metalness 0,85 / roughness 0,25),
+  Gunmetal, mattes Taktik-Polymer (0,1 / 0,8), leuchtende Linsen und Kerne.
+  Eine kleine prozedurale Umgebungskarte (Canvas, keine Bilddatei) sorgt dafür,
+  dass Metall überhaupt reflektiert.
+- **Baugruppen**: geneigter Griff, Abzugsbügel, Magazin, Picatinny-Schiene,
+  hohle Laufmündung – je Waffe anders zusammengesetzt.
+- **Mechanik**: Pistolenschlitten fährt zurück (85 ms), Schrotflinte repetiert
+  den Vorderschaft (420 ms), Sniper zieht den Kammerstengel, Minigun dreht sechs
+  gelochte Kühlmanschetten (Lochmuster als AlphaMap), die mit der Hitze glühen.
+- **Raketenwerfer**: roter Sprengkopf sichtbar in der Mündung, verschwindet beim
+  Schuss und kommt erst nach dem Nachladen zurück.
+- **Mündungsfeuer**: 3D-Kegel plus Lichtblitz (~45 ms) je Waffe; das Licht kommt
+  aus einem festen Pool in `VfxManager`, weil jedes neue Licht in der Szene alle
+  Shader neu bauen würde.
+
+`Hud` zeigt Name, Munition und einen Nachladebalken unten rechts.
 
 ### Aktionsleiste
 

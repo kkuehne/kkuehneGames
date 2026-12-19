@@ -37,7 +37,6 @@ interface Puff {
 }
 
 interface Blast {
-  light: THREE.PointLight;
   fireball: THREE.Mesh;
   fireballMaterial: THREE.MeshBasicMaterial;
   ring: THREE.Mesh;
@@ -47,8 +46,24 @@ interface Blast {
   radius: number;
 }
 
+/**
+ * Ein Lichtblitz aus dem festen Pool.
+ *
+ * Lichter werden NICHT pro Schuss in die Szene gehaengt: jede Aenderung der
+ * Lichtanzahl laesst Three.js die Shader aller Materialien neu bauen - bei
+ * Dauerfeuer waere das ein Ruckeln pro Kugel. Der Pool liegt dauerhaft in der
+ * Szene und wird nur auf Intensitaet 0 heruntergefahren.
+ */
+interface FlashLight {
+  light: THREE.PointLight;
+  age: number;
+  life: number;
+  peak: number;
+}
+
 const DECAL_LIFETIME = 10;
 const MAX_DECALS = 60;
+const FLASH_LIGHT_COUNT = 4;
 
 export class VfxManager {
   private readonly decals: Decal[] = [];
@@ -56,11 +71,68 @@ export class VfxManager {
   private readonly puffs: Puff[] = [];
   private readonly blasts: Blast[] = [];
   private readonly beams = new Set<RibbonTrail>();
+  private readonly flashLights: FlashLight[] = [];
 
   constructor(
     private readonly scene: THREE.Scene,
     private readonly camera: THREE.Camera
-  ) {}
+  ) {
+    for (let index = 0; index < FLASH_LIGHT_COUNT; index += 1) {
+      const light = new THREE.PointLight(0xffffff, 0, 10, 2);
+      light.castShadow = false;
+      this.scene.add(light);
+      this.flashLights.push({ light, age: 0, life: 1, peak: 0 });
+    }
+  }
+
+  /**
+   * Kurzer Lichtblitz an einer Laufmuendung (oder Explosion).
+   *
+   * `life` ist die Dauer in Sekunden, `peak` die Startintensitaet.
+   */
+  public muzzleFlash(point: THREE.Vector3, color: number, peak: number, life = 0.045): void {
+    const slot = this.takeFlashLight();
+
+    slot.light.position.copy(point);
+    slot.light.color.setHex(color);
+    slot.light.distance = Math.max(7, peak * 0.55);
+    slot.light.intensity = peak;
+    slot.age = 0;
+    slot.life = Math.max(0.02, life);
+    slot.peak = peak;
+  }
+
+  /** Freien (oder am laengsten fertigen) Platz im Licht-Pool nehmen. */
+  private takeFlashLight(): FlashLight {
+    let best = this.flashLights[0]!;
+    let bestProgress = -1;
+
+    for (const slot of this.flashLights) {
+      const progress = slot.peak <= 0 ? 2 : slot.age / slot.life;
+      if (progress > bestProgress) {
+        best = slot;
+        bestProgress = progress;
+      }
+    }
+
+    return best;
+  }
+
+  private updateFlashLights(delta: number): void {
+    for (const slot of this.flashLights) {
+      if (slot.peak <= 0) continue;
+
+      slot.age += delta;
+      const rest = 1 - slot.age / slot.life;
+      if (rest <= 0) {
+        slot.peak = 0;
+        slot.light.intensity = 0;
+        continue;
+      }
+
+      slot.light.intensity = slot.peak * rest * rest;
+    }
+  }
 
   /**
    * Strahl vom Lauf zum Einschlag (Sniper): weisser Kern, hellblaue Aura,
@@ -111,9 +183,8 @@ export class VfxManager {
 
   /** Raketenexplosion mit Blitz, Feuerball, Ring und Rauch. */
   public explosion(point: THREE.Vector3, radius: number): void {
-    const light = new THREE.PointLight(0xffffff, 12, Math.max(8, radius * 3), 2);
-    light.position.copy(point);
-    this.scene.add(light);
+    // Blitz aus dem Pool - kein neues Licht in der Szene (siehe FlashLight)
+    this.muzzleFlash(point, 0xffffff, 18, 0.4);
 
     const fireballMaterial = new THREE.MeshBasicMaterial({
       color: 0xff6a00,
@@ -141,7 +212,6 @@ export class VfxManager {
     this.scene.add(ring);
 
     this.blasts.push({
-      light,
       fireball,
       fireballMaterial,
       ring,
@@ -218,6 +288,7 @@ export class VfxManager {
     this.updateDebris(delta);
     this.updatePuffs(delta);
     this.updateBlasts(delta);
+    this.updateFlashLights(delta);
 
     for (const beam of [...this.beams]) {
       if (beam.update(delta)) continue;
@@ -231,7 +302,6 @@ export class VfxManager {
     for (const piece of this.debris) this.disposeMesh(piece.mesh);
     for (const puff of this.puffs) this.disposeMesh(puff.mesh);
     for (const blast of this.blasts) {
-      blast.light.removeFromParent();
       this.disposeMesh(blast.fireball);
       this.disposeMesh(blast.ring);
     }
@@ -418,10 +488,7 @@ export class VfxManager {
       blast.ring.scale.setScalar(1 + progress * blast.radius * 1.7);
       blast.ringMaterial.opacity = 0.8 * (1 - progress);
 
-      blast.light.intensity = 16 * Math.max(0, 1 - progress * 4);
-
       if (progress >= 1) {
-        blast.light.removeFromParent();
         this.disposeMesh(blast.fireball);
         this.disposeMesh(blast.ring);
         this.blasts.splice(index, 1);

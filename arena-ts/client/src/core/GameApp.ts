@@ -45,15 +45,10 @@ import { BuildController } from '../building/BuildController.ts';
 import { BuildPreview } from '../building/BuildPreview.ts';
 import { BuildingView } from '../building/BuildingView.ts';
 import { WeaponAttachment } from '../weapons/WeaponAttachment.ts';
+import { muzzleFlashColor, muzzleLightPeak } from '../weapons/WeaponMeshFactory.ts';
 import { WeaponFeel } from '../weapons/WeaponFeel.ts';
 import { InputController } from './InputController.ts';
 import { NetworkManager } from './NetworkManager.ts';
-
-interface Impact {
-  mesh: THREE.Mesh;
-  life: number;
-  maxLife: number;
-}
 
 /**
  * GameApp - Orchestrierung.
@@ -63,8 +58,6 @@ interface Impact {
  * Lebenspunkte, Tod und Respawn ausschliesslich aus dem Serverzustand.
  */
 export class GameApp {
-  private static readonly IMPACT_LIFETIME = 0.42;
-
   private readonly hud = new Hud();
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
@@ -88,7 +81,6 @@ export class GameApp {
 
   private readonly entities = new Map<string, PlayerEntity>();
   private readonly projectiles = new Map<string, ProjectileEntity>();
-  private readonly impacts: Impact[] = [];
   /** 3D-Baender (Tracer, Kondensstreifen) - leben nach dem Projektil weiter */
   private readonly ribbons = new Set<RibbonTrail>();
   private readonly vfx: VfxManager;
@@ -100,6 +92,7 @@ export class GameApp {
   private scoped = false;
   private readonly audio = new WeaponAudio();
   private wasOverheated = false;
+  private wasReloading = false;
 
   private localEntity: PlayerEntity | null = null;
   private readonly position = new THREE.Vector3();
@@ -112,7 +105,6 @@ export class GameApp {
   private grounded = true;
   /** Letzter Schuss je Waffe - sonst blockiert die Sniper den Raketenstart */
   private readonly lastShotAt = new Map<WeaponId, number>();
-  private lastMuzzleFlashAt = 0;
   private sendAccumulator = 0;
   private wasLocked = false;
 
@@ -156,6 +148,8 @@ export class GameApp {
 
     // Nur-Lese-Haken fuer automatisierte Pruefungen im Browser
     (window as unknown as Record<string, unknown>).__arena = {
+      /** Das Ego-Waffenmodell - nur fuer optische Pruefungen (Winkel/Framing). */
+      viewWeapon: this.viewWeapon.group,
       snapshot: () => {
         const physicsPosition = this.physics && this.character
           ? this.physics.getCharacterPosition(this.character)
@@ -308,6 +302,22 @@ export class GameApp {
       this.hud.setDifficulty(message.name);
       this.hud.setStatus(`KI-Schwierigkeit: ${message.name}`);
     });
+
+    // Mechanik der Mitspieler: Schlitten, Pumpe, Muendungsfeuer
+    this.network.onWeaponFired((message) => {
+      if (message.id === this.network?.sessionId) return;
+
+      const entity = this.entities.get(message.id);
+      if (!entity) return;
+
+      entity.weapon.onShot();
+      const point = entity.weapon.muzzleWorldPosition(new THREE.Vector3());
+      this.vfx.muzzleFlash(
+        point,
+        muzzleFlashColor(message.weaponId),
+        muzzleLightPeak(message.weaponId)
+      );
+    });
   }
 
   // --- Hauptschleife ------------------------------------------------------
@@ -363,6 +373,9 @@ export class GameApp {
         entity.syncFromState(player);
         entity.interpolate(delta);
       }
+
+      // Waffenmechanik laeuft auch bei Mitspielern weiter
+      entity.weapon.update(delta);
     });
 
     for (const [key, entity] of this.entities) {
@@ -378,6 +391,7 @@ export class GameApp {
     this.updateScope();
     this.updateActionBar();
     this.updateTrigger(delta);
+    this.viewWeapon.update(delta);
     this.feel.update(delta);
     this.updateBuilding(state);
     this.updateLocalMovement(delta);
@@ -385,7 +399,6 @@ export class GameApp {
     this.updateRibbons(delta);
     this.vfx.update(delta);
     this.updateCamera(delta);
-    this.updateImpacts(delta);
     this.arena.update(performance.now() / 1000);
     this.updateOverlayState();
     this.sendState(delta);
@@ -568,26 +581,6 @@ export class GameApp {
     }
   }
 
-  private updateImpacts(delta: number): void {
-    for (let index = this.impacts.length - 1; index >= 0; index -= 1) {
-      const impact = this.impacts[index]!;
-      impact.life += delta;
-
-      const progress = impact.life / impact.maxLife;
-      if (progress >= 1) {
-        this.scene.remove(impact.mesh);
-        (impact.mesh.material as THREE.Material).dispose();
-        impact.mesh.geometry.dispose();
-        this.impacts.splice(index, 1);
-        continue;
-      }
-
-      impact.mesh.scale.setScalar(1 + progress * 3.2);
-      const material = impact.mesh.material as THREE.MeshBasicMaterial;
-      material.opacity = 0.95 * (1 - progress);
-    }
-  }
-
   private updateOverlayState(): void {
     const input = this.input;
     if (!input) return;
@@ -651,22 +644,28 @@ export class GameApp {
     // Der Server entscheidet, ob die Sniper mit Hüftschuss-Streuung fliegt
     network.sendShoot(origin, direction, this.scoped);
     this.feel.onShot(stats.recoilKick);
-
-    // Mündungsfeuer: klein, weit vorn und gedrosselt - sonst legt sich bei
-    // Dauerfeuer eine leuchtende Kugel vor die Kamera.
-    const nowMs = performance.now();
-    if (nowMs - this.lastMuzzleFlashAt > 90) {
-      this.lastMuzzleFlashAt = nowMs;
-
-      // Leicht nach rechts unten versetzen, damit der Blitz am Lauf sitzt
-      const flashPosition = origin.clone().add(direction.clone().multiplyScalar(1.1));
-      flashPosition.add(
-        new THREE.Vector3(0.22, -0.14, 0).applyQuaternion(this.camera.quaternion)
-      );
-
-      this.spawnImpact(flashPosition, me.color, 0.06, 0.07);
-    }
+    this.flashMuzzle(weaponId);
   };
+
+  /**
+   * Muendungsfeuer und Lichtblitz am Lauf.
+   *
+   * In der Egoansicht sitzt das Modell an der Kamera, in der third-Person-
+   * Ansicht an der eigenen Figur - beide werden bedient, sichtbar ist immer
+   * nur eines.
+   */
+  private flashMuzzle(weaponId: WeaponId): void {
+    // Nur das sichtbare Modell animieren: in der Egoansicht das Kamera-Modell,
+    // in der third-Person-Ansicht das Modell an der eigenen Figur. Beide
+    // gleichzeitig zu triggern erzeugte ein zweites Muendungsfeuer im Bild.
+    const attachment = this.firstPerson
+      ? this.viewWeapon
+      : this.localEntity?.weapon ?? this.viewWeapon;
+
+    attachment.onShot();
+    const point = attachment.muzzleWorldPosition(new THREE.Vector3());
+    this.vfx.muzzleFlash(point, muzzleFlashColor(weaponId), muzzleLightPeak(weaponId));
+  }
 
   private reload = (): void => {
     this.network?.sendReload();
@@ -917,6 +916,18 @@ export class GameApp {
     const overheated = Boolean(me.isOverheated);
     this.hud.setHeat(heat, overheated);
     this.viewWeapon.setHeat(heat);
+    this.localEntity?.weapon.setHeat(heat);
+
+    // Raketenwerfer: Sprengkopf nur mit geladener Patrone in der Muendung
+    if (this.wasReloading && !me.isReloading) {
+      this.viewWeapon.reloadFinished();
+      this.localEntity?.weapon.reloadFinished();
+    }
+    this.wasReloading = me.isReloading;
+
+    const chambered = me.ammo > 0 && !me.isReloading;
+    this.viewWeapon.setChambered(chambered);
+    this.localEntity?.weapon.setChambered(chambered);
 
     if (overheated && !this.wasOverheated) this.audio.hiss();
     this.wasOverheated = overheated;
@@ -1090,27 +1101,6 @@ export class GameApp {
     this.localEntity?.setLocalTransform(x, 0, z, this.input?.yaw ?? 0);
     this.hud.hideDeath();
     this.hud.setHealth(PLAYER.maxHp);
-  }
-
-  private spawnImpact(
-    position: THREE.Vector3,
-    color: number,
-    radius = 0.3,
-    maxLife = GameApp.IMPACT_LIFETIME
-  ): void {
-    const material = new THREE.MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.95,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 10, 10), material);
-    mesh.position.copy(position);
-    this.scene.add(mesh);
-
-    this.impacts.push({ mesh, life: 0, maxLife });
   }
 
   /** Fertige Baender entsorgen (sie leben laenger als ihr Projektil). */
