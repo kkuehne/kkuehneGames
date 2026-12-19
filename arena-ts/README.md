@@ -124,7 +124,7 @@ Drei Waffen, definiert in `shared/weapons/WeaponTypes.ts` (`WeaponStats`):
 
 | Waffe | Taste | Schaden | Feuerrate | Tempo | Magazin | Ballistik |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Pistole** | 1 | 18 | 220 ms | 55 | 12 | leichter Fall, Abfall ab 16 m · 82 DPS |
+| **Pistole** | 1 | 13 | 240 ms | 55 | 12 | Notnagel: acht Treffer pro Abschuss · 54 DPS |
 | **Schrotflinte** | 2 | 12 × 12 | 900 ms | 32 | 6 | Garbe 144, unter 5 m tödlich, ab 16 m nur 15 % · 160 DPS nah |
 | **Blaster** | 3 | 12 | 100 ms | 46 | 24 | gerade, kein Abfall, Dauerfeuer · 120 DPS |
 | **Scharfschütze** | 4 | 105 | 1450 ms | 170 | 5 | One-Shot, nur im Scope präzise (Hüftschuss 0,045 rad) |
@@ -136,7 +136,8 @@ kurze Distanz 144 Schaden (One-Shot) – ab 5 m verliert jedes Schrot linear bis
 16 m auf 15 % (1,8). Dafür 900 ms zwischen den Schüssen, und der Träger läuft
 6 % schneller, um den Nahkampf zu erzwingen. Der Blaster ist das Gegenteil: viele
 schnelle Schüsse ohne Abfall. Die Pistole ist bewusst die schwächste Waffe im
-Spiel (82 DPS), der Sniper tötet mit einem Treffer, ist ohne Zielfernrohr aber
+Spiel (54 DPS, acht Treffer für einen Abschuss), der Sniper tötet mit einem
+Treffer, ist ohne Zielfernrohr aber
 unbrauchbar gestreut.
 
 ### Ballistik pro Projektil
@@ -580,7 +581,7 @@ pnpm test:brain     # 33 Pruefungen: Sensorik, Zustaende, Waffenwahl, Pfade, Bau
 pnpm test:pathing   # 28 Pruefungen: NavGrid, A*, Umwege, zerstoerte Wand
 pnpm test:blueprint # 26 Pruefungen: Reihenfolge, 250-ms-Takt, Hochgrund
 pnpm test:follower  # 6 Pruefungen: Follower laeuft in echter Physik um die Kiste
-pnpm test:ballistics # 75 Pruefungen: Abfall, Schwerkraft, Zuendung, DPS, Scope, Anlauf
+pnpm test:ballistics # 76 Pruefungen: Abfall, Schwerkraft, Zuendung, DPS, Scope, Anlauf
 ```
 
 Navigation im echten Server (Server muss laufen):

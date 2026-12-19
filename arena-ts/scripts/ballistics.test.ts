@@ -130,9 +130,16 @@ function stat(value, fallback = NaN) {
   check('Schrot faellt zwischen 5 und 16 m monoton',
     volley(5) > volley(10) && volley(10) > volley(15),
     `${volley(5).toFixed(1)} > ${volley(10).toFixed(1)} > ${volley(15).toFixed(1)}`);
-  check('Pistole verliert nur wenig',
-    damageAtDistance(25, 40, 16, 34, 0.7) === 25 * 0.7,
-    damageAtDistance(25, 40, 16, 34, 0.7).toFixed(2));
+  const pistolAt40 = damageAtDistance(
+    WEAPONS.pistol.damage,
+    40,
+    WEAPONS.pistol.damageFalloffStart,
+    WEAPONS.pistol.damageFalloffEnd,
+    WEAPONS.pistol.damageFalloffMin
+  );
+  check('Pistole faellt auf ihren Restwert',
+    Math.abs(pistolAt40 - WEAPONS.pistol.damage * WEAPONS.pistol.damageFalloffMin) < 1e-9,
+    pistolAt40.toFixed(2));
 }
 
 // --- Schwerkraft und Zuendung --------------------------------------------
@@ -309,8 +316,10 @@ function stat(value, fallback = NaN) {
   const dps = (weapon: WeaponStats): number =>
     (weapon.damage * weapon.projectilesPerShot) / (weapon.fireRateMs / 1000);
 
-  check('Pistole liegt bei etwa 82 DPS', Math.abs(dps(WEAPONS.pistol) - 81.8) < 1.5,
+  check('Pistole liegt bei etwa 54 DPS', Math.abs(dps(WEAPONS.pistol) - 54.2) < 1,
     dps(WEAPONS.pistol).toFixed(1));
+  check('Pistole braucht acht Treffer fuer einen Abschuss',
+    Math.ceil(100 / WEAPONS.pistol.damage) === 8, String(WEAPONS.pistol.damage));
   check('Blaster liegt bei 120 DPS', Math.abs(dps(WEAPONS.blaster) - 120) < 1,
     dps(WEAPONS.blaster).toFixed(1));
   check('Minigun liegt bei etwa 164 DPS', Math.abs(dps(WEAPONS.minigun) - 163.6) < 2,
