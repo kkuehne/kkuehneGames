@@ -91,10 +91,13 @@ arena-ts/
 | **W A S D** / Pfeiltasten | laufen (relativ zur Blickrichtung) |
 | **Leertaste** | springen, auch auf Kisten |
 | **Maus** | umsehen, Klick ins Bild fängt die Maus (Pointer Lock) |
-| **Linksklick** | schießen |
-| **1 / 2 / 3** | Pistole, Schrotflinte, Blaster |
-| **Mausrad** | Waffe durchschalten |
-| **R** | nachladen |
+| **Linksklick** | schießen (im Baumodus: bauen) |
+| **Rechtsklick halten** | Schnellbau: Vorschau, Rad wechselt das Bauteil, R dreht, loslassen baut |
+| **1 / 2 / 3** | Pistole, Schrotflinte, Blaster (im Baumodus: Wand, Boden, Rampe) |
+| **Mausrad** | Waffe durchschalten (im Baumodus oder bei Schnellbau: Bauteil) |
+| **R** | nachladen (im Baumodus oder bei Schnellbau: um 90° drehen) |
+| **B** / **Q** | Baumodus an/aus |
+| **Y / X / C** | Wand, Boden, Rampe direkt wählen |
 | **V** | Perspektive umschalten (First / Third Person) |
 | **ESC** | Maus freigeben |
 
@@ -167,6 +170,24 @@ schaffen oder auf Kisten und Bauwerke zu kommen.
 | **Mausrad** | Bauteil durchschalten (im Waffenmodus: Waffe) |
 | **R** | Bauteil um 90° drehen (im Waffenmodus: nachladen) |
 | **Linksklick** | bauen (im Waffenmodus: schießen) |
+| **Rechtsklick halten** | Schnellbau: Vorschau, Rad wechselt das Bauteil, R dreht, loslassen baut |
+
+### Schnellbau per Rechtsklick
+
+Rechtsklick **halten** zeigt dieselbe grün/rote Vorschau, ohne den Waffenmodus zu
+verlassen. Während der Rechtsklick gedrückt ist:
+
+- **Mausrad** wechselt Wand → Boden → Rampe (im Waffenmodus sonst die Waffe)
+- **R** dreht um 90° (im Waffenmodus sonst nachladen)
+- **1/2/3** oder **Y/X/C** wählen ebenfalls ein Bauteil, ohne den Baumodus zu öffnen
+
+**Loslassen baut.** Geht dabei der Fokus oder der Pointer Lock verloren, wird die
+Vorschau verworfen und nichts gebaut — kein Fehlklick beim Alt-Tab. Im Baumodus
+dreht Rechtsklick stattdessen; gebaut wird dort mit Linksklick.
+
+Das Zielfeld liegt 4,6 m vor der Figur, gerundet aufs Raster, auf der eigenen
+Fußhöhe. Der Blickwinkel nach oben/unten zählt bewusst nicht mit — sonst würde man
+beim Schrägschauen auf einmal in die Luft bauen.
 
 | Bauteil | HP | Form |
 | --- | --- | --- |

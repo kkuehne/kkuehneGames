@@ -72,6 +72,8 @@ export class GameApp {
   private readonly buildingView: BuildingView;
   private readonly buildPreview: BuildPreview;
   private readonly buildController = new BuildController();
+  /** Rechtsklick gehalten: Vorschau laeuft, Loslassen baut */
+  private quickPreview = false;
 
   private network: NetworkManager | null = null;
   private input: InputController | null = null;
@@ -171,7 +173,11 @@ export class GameApp {
       onBuildPiece: this.selectBuildPiece,
       onToggleBuild: this.toggleBuildMode,
       onCycleDifficulty: this.cycleDifficulty,
-      onQuickBuild: this.quickBuild,
+      onQuickBuildStart: this.quickBuildStart,
+      onQuickBuildEnd: this.quickBuildEnd,
+      onQuickBuildCancel: this.quickBuildCancel,
+      onQuickBuildRotate: this.quickBuildRotate,
+      onQuickBuildCycle: this.quickBuildCycle,
       onToggleView: this.toggleView,
     });
     this.input.setPitchLimits(CAMERA.firstPerson.pitchMin, CAMERA.firstPerson.pitchMax);
@@ -579,7 +585,10 @@ export class GameApp {
     this.buildingView.refreshCollisionCache(state.buildings);
     this.syncPieceColliders(state);
 
-    if (!this.buildController.active) {
+    // Vorschau auch beim gehaltenen Rechtsklick (Schnellbau ohne Baumodus)
+    const previewing = this.buildController.active || this.quickPreview;
+
+    if (!previewing) {
       this.buildPreview.setVisible(false);
       this.hud.setBuildMode(false, this.buildController.pieceName, this.buildController.rotationY);
       return;
@@ -590,7 +599,11 @@ export class GameApp {
     const valid = target.insideArena && !occupied;
 
     this.buildPreview.update(this.buildController.pieceType, target, valid);
-    this.hud.setBuildMode(true, this.buildController.pieceName, this.buildController.rotationY);
+    this.hud.setBuildMode(
+      this.buildController.active,
+      this.buildController.pieceName,
+      this.buildController.rotationY
+    );
   }
 
   /** Bauteile als echte Collider in die lokale Physik uebernehmen. */
@@ -644,20 +657,76 @@ export class GameApp {
     });
   };
 
-  /** Rechtsklick: sofort das gewaehlte Bauteil setzen, ohne Baumodus. */
-  private quickBuild = (): void => {
+  /**
+   * Rechtsklick gedrueckt: Vorschau aufziehen, ohne den Baumodus zu wechseln.
+   * Im Baumodus dreht Rechtsklick das Bauteil - gebaut wird dort mit Linksklick.
+   */
+  private quickBuildStart = (): void => {
+    if (this.buildController.active) {
+      this.buildController.rotate();
+      this.hud.setBuildMode(true, this.buildController.pieceName, this.buildController.rotationY);
+      this.hud.setStatus(`Baumodus: ${this.buildController.pieceName} ${this.buildController.rotationY} Grad`);
+      return;
+    }
+
+    this.quickPreview = true;
+    this.hud.setStatus(
+      `Schnellbau: ${this.buildController.pieceName} - Mausrad wechselt, R dreht, loslassen baut`
+    );
+  };
+
+  /** Rechtsklick losgelassen: jetzt wird gebaut. */
+  private quickBuildEnd = (): void => {
+    if (!this.quickPreview) return;
+    this.quickPreview = false;
+
     const pieceName = this.buildController.pieceName;
     this.placeBuild();
     this.hud.setStatus(`Schnellbau: ${pieceName}`);
   };
 
+  /** Rechtsklick abgebrochen (Fokus/Pointer Lock weg): nichts bauen. */
+  private quickBuildCancel = (): void => {
+    if (!this.quickPreview) return;
+    this.quickPreview = false;
+    this.hud.setStatus('Schnellbau abgebrochen');
+  };
+
+  /** R waehrend gehaltenem Rechtsklick: drehen statt nachladen. */
+  private quickBuildRotate = (): void => {
+    if (!this.quickPreview) return;
+    this.buildController.rotate();
+    this.hud.setStatus(
+      `Schnellbau: ${this.buildController.pieceName} ${this.buildController.rotationY} Grad (R dreht weiter)`
+    );
+  };
+
+  /** Mausrad waehrend gehaltenem Rechtsklick: Bauteil wechseln. */
+  private quickBuildCycle = (direction: 1 | -1): void => {
+    if (!this.quickPreview) return;
+
+    const index = BUILD_ORDER.indexOf(this.buildController.pieceType);
+    const next = BUILD_ORDER[(index + direction + BUILD_ORDER.length) % BUILD_ORDER.length];
+    if (!next) return;
+
+    this.buildController.choose(next);
+    this.hud.setStatus(`Schnellbau: ${this.buildController.pieceName} - loslassen baut`);
+  };
+
   private toggleBuildMode = (): void => {
+    this.quickPreview = false;
     const active = this.buildController.toggle();
     this.hud.setBuildMode(active, this.buildController.pieceName, this.buildController.rotationY);
     this.hud.setStatus(active ? `Baumodus: ${this.buildController.pieceName}` : 'Waffenmodus');
   };
 
   private selectBuildPiece = (type: BuildPieceType): void => {
+    if (this.quickPreview) {
+      this.buildController.choose(type);
+      this.hud.setStatus(`Schnellbau: ${this.buildController.pieceName} - loslassen baut`);
+      return;
+    }
+
     this.buildController.selectType(type);
     this.hud.setBuildMode(true, this.buildController.pieceName, this.buildController.rotationY);
     this.hud.setStatus(`Baumodus: ${this.buildController.pieceName}`);
