@@ -11,11 +11,13 @@
     "dev:client": "pnpm --filter @arena/client dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
-    "test": "node scripts/smoke-test.mjs"
+    "test": "node scripts/smoke-test.mjs",
+    "test:ramp": "tsx --tsconfig ./tsconfig.base.json scripts/ramp-math.test.ts"
   },
   "devDependencies": {
     "colyseus.js": "^0.16.0",
     "concurrently": "^9.1.2",
+    "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   }
 }

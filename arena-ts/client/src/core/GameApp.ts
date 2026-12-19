@@ -7,8 +7,10 @@ import {
   type BuildPieceType,
 } from '@arena/shared/building/BuildingConfig';
 import {
-  piecesGroundHeight,
+  SNAP_DOWN_DISTANCE,
+  STEP_HEIGHT,
   resolvePieceCollisions,
+  sampleBuildingSurface,
 } from '@arena/shared/building/BuildingMath';
 import type { Player } from '@arena/shared/schema/GameState';
 import type { GameState } from '@arena/shared/schema/GameState';
@@ -119,6 +121,18 @@ export class GameApp {
 
     this.buildingView = new BuildingView(this.scene);
     this.buildPreview = new BuildPreview(this.scene);
+
+    // Nur-Lese-Haken fuer automatisierte Pruefungen im Browser
+    (window as unknown as Record<string, unknown>).__arena = {
+      snapshot: () => ({
+        x: this.position.x,
+        y: this.position.y,
+        z: this.position.z,
+        grounded: this.grounded,
+        buildMode: this.buildController.active,
+        firstPerson: this.firstPerson,
+      }),
+    };
   }
 
   public async start(): Promise<void> {
@@ -293,17 +307,20 @@ export class GameApp {
         const cos = Math.cos(input.yaw);
         const sin = Math.sin(input.yaw);
 
-        const worldX = dirX * cos + dirZ * sin;
-        const worldZ = -dirX * sin + dirZ * cos;
+        const step = PLAYER.moveSpeed * delta;
+        const worldX = (dirX * cos + dirZ * sin) * step;
+        const worldZ = (-dirX * sin + dirZ * cos) * step;
 
-        this.position.x += worldX * PLAYER.moveSpeed * delta;
-        this.position.z += worldZ * PLAYER.moveSpeed * delta;
+        // Bewegung mit Rampen: zu steile Kanten blockieren, entlang rutschen
+        this.moveAlongSurfaces(worldX, worldZ);
       }
 
       if (input.jumpRequested && this.grounded) {
         this.velocityY = PLAYER.jumpSpeed;
         this.grounded = false;
       }
+
+      const wasGrounded = this.grounded;
 
       this.velocityY += PLAYER.gravity * delta;
       this.position.y += this.velocityY * delta;
@@ -314,22 +331,76 @@ export class GameApp {
       const pieces = this.buildingView.placedPieces();
       resolvePieceCollisions(this.position, pieces, getPieceConfig, PLAYER.radius);
 
-      // Boden: Kisten und Bauwerke (Böden, Rampen) - die hoehere Flaeche gewinnt
+      // Boden: Kisten und Bauwerke (Böden, Rampen) - die hoehere Flaeche gewinnt.
+      // Flaechen, die zu hoch liegen, werden nicht bestiegen (sonst teleportiert
+      // man an der hohen Rampenkante nach oben).
+      const padding = PLAYER.radius * 0.6;
+      const sample = sampleBuildingSurface(
+        pieces,
+        this.position.x,
+        this.position.z,
+        this.position.y,
+        STEP_HEIGHT,
+        padding
+      );
+
       const ground = Math.max(
         groundHeightAt(this.position.x, this.position.z, CRATES),
-        piecesGroundHeight(pieces, this.position.x, this.position.z)
+        sample.height
       );
 
       if (this.position.y <= ground) {
         this.position.y = ground;
         this.velocityY = 0;
         this.grounded = true;
+      } else if (wasGrounded && this.position.y - ground <= SNAP_DOWN_DISTANCE) {
+        // am Hang kleben bleiben, statt bergab in kleinen Spruengen zu huepfen
+        this.position.y = ground;
+        this.velocityY = 0;
+        this.grounded = true;
+      } else {
+        this.grounded = false;
       }
 
       entity.setLocalTransform(this.position.x, this.position.y, this.position.z, input.yaw);
     } else {
       entity.setLocalTransform(this.position.x, this.position.y, this.position.z, input.yaw);
     }
+  }
+
+  /**
+   * Waagerechte Bewegung mit Rampen und Boeden.
+   *
+   * Erst der volle Schritt, sonst getrennt nach Achse - so rutscht man an einer
+   * zu steilen Kante entlang, statt hart haengen zu bleiben.
+   */
+  private moveAlongSurfaces(dx: number, dz: number): void {
+    const pieces = this.buildingView.placedPieces();
+    const padding = PLAYER.radius * 0.6;
+
+    const attempt = (moveX: number, moveZ: number): boolean => {
+      const nextX = this.position.x + moveX;
+      const nextZ = this.position.z + moveZ;
+
+      const sample = sampleBuildingSurface(
+        pieces,
+        nextX,
+        nextZ,
+        this.position.y,
+        STEP_HEIGHT,
+        padding
+      );
+
+      if (sample.blocked) return false;
+
+      this.position.x = nextX;
+      this.position.z = nextZ;
+      return true;
+    };
+
+    if (attempt(dx, dz)) return;
+    if (attempt(dx, 0)) return;
+    attempt(0, dz);
   }
 
   private updateCamera(delta: number): void {

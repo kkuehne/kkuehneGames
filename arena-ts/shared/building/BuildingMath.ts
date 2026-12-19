@@ -6,6 +6,7 @@
  */
 
 import {
+  FLOOR_THICKNESS,
   GRID_SIZE,
   WALL_THICKNESS,
   BuildPieceType,
@@ -35,6 +36,19 @@ export interface PieceBounds {
 
 const HALF = GRID_SIZE / 2;
 
+/**
+ * Maximale Stufe, die man im Laufen hochkommt.
+ * Alles Hoehere wirkt wie eine Wand - sonst wuerde man an der hohen Kante einer
+ * Rampe vier Einheiten nach oben springen.
+ */
+export const STEP_HEIGHT = 0.65;
+
+/**
+ * Ab dieser Abstufung bleibt der Spieler am Boden kleben (bergab).
+ * Ohne das wuerde man eine Schraege hinunter in kleinen Spruengen huepfen.
+ */
+export const SNAP_DOWN_DISTANCE = 0.9;
+
 /** Weltkoordinaten in das lokale System des Feldes drehen. */
 function toLocal(piece: PlacedPiece, x: number, z: number): { x: number; z: number } {
   const cx = gridCenter(piece.gridX);
@@ -45,10 +59,16 @@ function toLocal(piece: PlacedPiece, x: number, z: number): { x: number; z: numb
   const rotation = normalizeRotation(piece.rotationY);
   if (rotation === 0) return { x: dx, z: dz };
 
-  const rad = (-rotation * Math.PI) / 180;
+  // Umkehrung der Modell-Drehung (Modell: x' = x cos + z sin, z' = -x sin + z cos).
+  // Das Vorzeichen ist entscheidend - sonst liegt die Laufflaeche bei 90/270 Grad
+  // spiegelverkehrt zum sichtbaren Modell.
+  const rad = (rotation * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+
   return {
-    x: dx * Math.cos(rad) - dz * Math.sin(rad),
-    z: dx * Math.sin(rad) + dz * Math.cos(rad),
+    x: dx * cos - dz * sin,
+    z: dx * sin + dz * cos,
   };
 }
 
@@ -60,32 +80,88 @@ export function isOverPiece(piece: PlacedPiece, x: number, z: number, padding = 
 
 /**
  * Hoehe der begehbaren Oberflaeche an dieser Stelle.
+ *
+ * `padding` erweitert die Grundflaeche um diesen Betrag - damit steht man an der
+ * Kante nicht in der Luft, wenn der Mittelpunkt schon knapp daneben liegt.
+ * Ausserhalb wird die Hoehe auf den Rand geklemmt und NICHT fortgeschrieben.
  * Gibt null zurueck, wenn das Bauteil dort keine Flaeche bietet (Wand).
  */
-export function pieceSurfaceHeight(piece: PlacedPiece, x: number, z: number): number | null {
+export function pieceSurfaceHeight(
+  piece: PlacedPiece,
+  x: number,
+  z: number,
+  padding = 0
+): number | null {
   if (piece.type === 'wall') return null;
-  if (!isOverPiece(piece, x, z)) return null;
+
+  const local = toLocal(piece, x, z);
+  if (Math.abs(local.x) > HALF + padding || Math.abs(local.z) > HALF + padding) return null;
 
   const base = gridBase(piece.gridY);
 
-  if (piece.type === 'floor') return base + 0.3;
+  if (piece.type === 'floor') return base + FLOOR_THICKNESS;
 
   // Rampe: steigt von der +Z-Kante (unten) zur -Z-Kante (oben)
-  const local = toLocal(piece, x, z);
-  const t = Math.min(1, Math.max(0, (HALF - local.z) / GRID_SIZE));
+  const clampedZ = Math.min(HALF, Math.max(-HALF, local.z));
+  const t = (HALF - clampedZ) / GRID_SIZE;
   return base + t * GRID_SIZE;
 }
 
 /** Hoechste Bauwerk-Oberflaeche unter einer Position (0, wenn keine). */
-export function piecesGroundHeight(pieces: readonly PlacedPiece[], x: number, z: number): number {
+export function piecesGroundHeight(
+  pieces: readonly PlacedPiece[],
+  x: number,
+  z: number,
+  padding = 0
+): number {
   let height = 0;
 
   for (const piece of pieces) {
-    const surface = pieceSurfaceHeight(piece, x, z);
+    const surface = pieceSurfaceHeight(piece, x, z, padding);
     if (surface !== null && surface > height) height = surface;
   }
 
   return height;
+}
+
+export interface SurfaceSample {
+  /** Hoechste Flaeche, die von der Fuesse-Hoehe aus erreichbar ist (0 = Arena-Boden) */
+  height: number;
+  /** true, wenn eine Flaeche mehr als stepHeight ueber den Fuessen liegt */
+  blocked: boolean;
+}
+
+/**
+ * Begehbare Flaeche an einer Stelle, bewertet aus der Sicht der Fuesse.
+ *
+ * Flaechen, die zu hoch liegen (steile Rampenkante, Boden ueber einem), werden
+ * nicht bestiegen, sondern blockieren die Bewegung. Das haelt das Laufen auf der
+ * Schraege fluessig und verhindert das Hochteleportieren an der hohen Kante.
+ */
+export function sampleBuildingSurface(
+  pieces: readonly PlacedPiece[],
+  x: number,
+  z: number,
+  feetY: number,
+  stepHeight: number = STEP_HEIGHT,
+  padding = 0
+): SurfaceSample {
+  let height = 0;
+  let blocked = false;
+
+  for (const piece of pieces) {
+    const surface = pieceSurfaceHeight(piece, x, z, padding);
+    if (surface === null) continue;
+
+    if (surface > feetY + stepHeight) {
+      blocked = true;
+      continue;
+    }
+
+    if (surface > height) height = surface;
+  }
+
+  return { height, blocked };
 }
 
 /** Achsenparallele Huelle eines Bauteils (auch fuer gedrehte Teile). */

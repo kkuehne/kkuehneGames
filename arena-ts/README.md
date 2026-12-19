@@ -190,8 +190,33 @@ somit ohne Zusatznachricht bei allen an.
 - `BuildController` – Modus, Bauteil, Drehung, Zielfeld vor der Figur
 - `BuildPreview` – halbtransparentes Modell, grün wenn frei, rot wenn belegt
 - `BuildingView` – Modelle der platzierten Teile, faerbt sie nach HP ein
-- Physik: `piecesGroundHeight()` liefert die begehbare Flaeche (Böden und Rampen –
-  so klettert man die Rampe hoch), `resolvePieceCollisions()` schiebt aus Wänden heraus
+- Physik: `sampleBuildingSurface()` liefert die begehbare Flaeche, `moveAlongSurfaces()`
+  schiebt entlang steiler Kanten, `resolvePieceCollisions()` schiebt aus Wänden heraus
+
+### Rampen und Kollision
+
+Die Rampe ist eine 45°-Schräge über ein Feld: an der einen Kante auf Bodenhöhe, an
+der anderen eine Rasterhöhe (4) darüber. Die Lauffläche ist eine **Höhenfunktion**,
+keine Physik-Simulation – das reicht, um flüssig hoch- und runterzulaufen:
+
+| Konstante | Wert | Zweck |
+| --- | --- | --- |
+| `STEP_HEIGHT` | 0,65 | höhere Stufen werden nicht bestiegen, sondern blockieren |
+| `SNAP_DOWN_DISTANCE` | 0,90 | bergab bleibt man am Boden kleben statt zu hüpfen |
+
+Drei Details, die das Laufen flüssig machen:
+
+1. **Kein Hochteleportieren.** `sampleBuildingSurface()` bewertet Flächen aus Sicht
+der Füße: liegt eine Fläche mehr als `STEP_HEIGHT` über einem, wird sie nicht
+genommen, sondern die Bewegung blockiert. Sonst würde man an der hohen Rampenkante
+vier Einheiten nach oben springen.
+2. **Entlangrutschen.** `moveAlongSurfaces()` versucht erst den vollen Schritt, dann
+einzeln X und Z – man bleibt also nicht hart an einer Kante hängen.
+3. **Kleben bergab.** Wer den Bodenkontakt hatte und höchstens `SNAP_DOWN_DISTANCE`
+über der Fläche liegt, wird auf sie gesetzt, statt zu fallen.
+
+Die Höhe wird ausserhalb der Grundfläche auf die Kante geklemmt und **nicht**
+fortgeschrieben – daneben steht man auf dem Boden, nicht auf der verlängerten Schräge.
 
 ## Spielregeln
 
@@ -259,6 +284,12 @@ Typprüfung:
 ```bash
 pnpm typecheck     # alle drei Pakete
 pnpm build         # Client bauen
+```
+
+Rampen-Mathematik ohne Server und Browser:
+
+```bash
+pnpm test:ramp     # 20 Pruefungen: Steigung, Drehung, Stufen, Kleben
 ```
 
 ## Hinweise
