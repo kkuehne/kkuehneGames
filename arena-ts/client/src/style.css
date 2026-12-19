@@ -521,3 +521,59 @@ canvas {
   opacity: 1;
   transition: opacity 0.05s ease;
 }
+
+/* --- Zielfernrohr (Scharfschuetze) --------------------------------------- */
+#scope {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(2, 6, 12, 0) 0 31vmin,
+    rgba(2, 5, 10, 0.97) 32vmin
+  );
+}
+
+#scope.hidden {
+  display: none;
+}
+
+#scope::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 62vmin;
+  height: 62vmin;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 1px solid rgba(190, 225, 255, 0.35);
+  background:
+    linear-gradient(
+      to right,
+      transparent 0 calc(50% - 0.6px),
+      rgba(205, 235, 255, 0.55) calc(50% - 0.6px) calc(50% + 0.6px),
+      transparent calc(50% + 0.6px)
+    ),
+    linear-gradient(
+      to bottom,
+      transparent 0 calc(50% - 0.6px),
+      rgba(205, 235, 255, 0.55) calc(50% - 0.6px) calc(50% + 0.6px),
+      transparent calc(50% + 0.6px)
+    );
+  box-shadow: inset 0 0 18vmin rgba(0, 0, 0, 0.55);
+}
+
+#scope::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: rgba(255, 90, 90, 0.9);
+  box-shadow: 0 0 6px rgba(255, 60, 60, 0.8);
+}

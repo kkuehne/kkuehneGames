@@ -18,6 +18,9 @@ import { GameRoom } from './rooms/GameRoom.ts';
 async function main(): Promise<void> {
   await PhysicsWorld.initialize();
 
+  // Tests und Parallelbetrieb koennen einen anderen Port setzen
+  const port = Number(process.env.PORT ?? NETWORK.port);
+
   const httpServer = createServer((_request, response) => {
     response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
     response.end(
@@ -25,7 +28,7 @@ async function main(): Promise<void> {
         service: 'arena-ts',
         status: 'ok',
         room: NETWORK.roomName,
-        port: NETWORK.port,
+        port,
         physics: 'rapier3d',
       })
     );
@@ -37,7 +40,7 @@ async function main(): Promise<void> {
 
   gameServer.define(NETWORK.roomName, GameRoom);
 
-  await gameServer.listen(NETWORK.port, NETWORK.host);
+  await gameServer.listen(port, NETWORK.host);
 
   const addresses: string[] = [];
   const interfaces = networkInterfaces();
@@ -52,10 +55,10 @@ async function main(): Promise<void> {
   console.log('  Arena TS - Colyseus-Server laeuft (Rapier-Physik)');
   console.log('');
   console.log(`  Raum:               ${NETWORK.roomName}`);
-  console.log(`  Port:               ${NETWORK.port} (gebunden an ${NETWORK.host})`);
-  console.log(`  Auf diesem Rechner: ws://localhost:${NETWORK.port}`);
+  console.log(`  Port:               ${port} (gebunden an ${NETWORK.host})`);
+  console.log(`  Auf diesem Rechner: ws://localhost:${port}`);
   for (const address of addresses) {
-    console.log(`  Im LAN:             ws://${address}:${NETWORK.port}`);
+    console.log(`  Im LAN:             ws://${address}:${port}`);
   }
   console.log('');
 

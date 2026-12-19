@@ -1,14 +1,31 @@
 import type { Vec3Like } from '@arena/shared/config/GameConfig';
-import type { WeaponId, WeaponStats } from '@arena/shared/weapons/WeaponTypes';
+import type {
+  ProjectileKind,
+  WeaponId,
+  WeaponStats,
+} from '@arena/shared/weapons/WeaponTypes';
 
-/** Ein einzelnes Projektil, das eine Waffe erzeugen will. */
+/**
+ * Ein einzelnes Projektil, das eine Waffe erzeugen will.
+ *
+ * Die Ballistik wird aus den WeaponStats mitgegeben, damit der Raum nicht wissen
+ * muss, welche Waffe geschossen hat.
+ */
 export interface ShotSpec {
   direction: Vec3Like;
   damage: number;
   speed: number;
+  gravityScale: number;
+  acceleration: number;
+  maxSpeed: number;
+  damageFalloffStart: number;
+  damageFalloffEnd: number;
+  damageFalloffMin: number;
+  kind: ProjectileKind;
+  explosionRadius: number;
 }
 
-/** Alles, was eine Waffe zum Schießen wissen muss. */
+/** Alles, was eine Waffe zum Schiessen wissen muss. */
 export interface FireContext {
   origin: Vec3Like;
   direction: Vec3Like;
@@ -19,12 +36,33 @@ export interface FireContext {
   spawn: (shot: ShotSpec) => void;
 }
 
+/** Baut die Projektil-Angaben aus den Waffenwerten. */
+export function buildShot(
+  stats: WeaponStats,
+  direction: Vec3Like,
+  damage: number = stats.damage
+): ShotSpec {
+  return {
+    direction,
+    damage,
+    speed: stats.projectileSpeed,
+    gravityScale: stats.gravityScale,
+    acceleration: stats.acceleration,
+    maxSpeed: stats.maxSpeed,
+    damageFalloffStart: stats.damageFalloffStart,
+    damageFalloffEnd: stats.damageFalloffEnd,
+    damageFalloffMin: stats.damageFalloffMin,
+    kind: stats.projectileKind,
+    explosionRadius: stats.explosionRadius,
+  };
+}
+
 /**
  * BaseWeapon - gemeinsame Mechanik aller Waffen.
  *
- * Kueammert sich um Feuerrate, Munition und Nachladen. Was beim Schuss konkret
- * passiert (ein Projektil, fuenf mit Streuung, ...), entscheidet die Unterklasse
- * in spawnProjectiles().
+ * Kuemmert sich um Feuerrate, Munition und Nachladen. Was beim Schuss konkret
+ * passiert (ein Projektil, fuenf mit Streuung, Anlaufzeit, ...), entscheidet die
+ * Unterklasse in spawnProjectiles() bzw. tryFire().
  */
 export abstract class BaseWeapon {
   public readonly stats: WeaponStats;
@@ -33,6 +71,8 @@ export abstract class BaseWeapon {
   protected reloading = false;
   protected reloadEndsAt = 0;
   protected nextShotAt = 0;
+  /** Letzter Schussversuch - die Minigun erkennt daran den gehaltenen Abzug. */
+  protected lastAttemptAt = 0;
 
   constructor(stats: WeaponStats) {
     this.stats = stats;
@@ -61,13 +101,15 @@ export abstract class BaseWeapon {
     this.reloading = false;
     this.reloadEndsAt = 0;
     this.nextShotAt = 0;
+    this.lastAttemptAt = 0;
   }
 
   /**
-   * Versucht zu schießen. Gibt zurueck, ob wirklich ein Schuss entstanden ist.
+   * Versucht zu schiessen. Gibt zurueck, ob wirklich ein Schuss entstanden ist.
    * Bei leerem Magazin wird automatisch nachgeladen.
    */
   public tryFire(now: number, context: FireContext): boolean {
+    this.lastAttemptAt = now;
     this.finishReloadIfDue(now);
 
     if (this.reloading) return false;

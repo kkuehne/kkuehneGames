@@ -18,6 +18,8 @@ export class WeaponAttachment {
 
   private currentWeapon: WeaponId | null = null;
   private model: THREE.Group | null = null;
+  /** Drehbares Laufbuendel (nur Minigun) */
+  private spinPart: THREE.Object3D | null = null;
 
   constructor(color = 0x38bdf8) {
     this.group = new THREE.Group();
@@ -59,6 +61,7 @@ export class WeaponAttachment {
   public setWeapon(weaponId: WeaponId): void {
     if (this.currentWeapon === weaponId) return;
     this.currentWeapon = weaponId;
+    this.spinPart = null;
 
     if (this.model) {
       this.group.remove(this.model);
@@ -68,6 +71,11 @@ export class WeaponAttachment {
 
     this.model = this.buildModel(weaponId);
     this.group.add(this.model);
+  }
+
+  /** Drehwinkel des Laufbuendels (Radiant). Nur die Minigun hat eines. */
+  public setSpin(angle: number): void {
+    if (this.spinPart) this.spinPart.rotation.z = angle;
   }
 
   /** Figurfarbe auf die Waffe uebertragen. */
@@ -95,6 +103,12 @@ export class WeaponAttachment {
         return this.buildShotgun();
       case 'blaster':
         return this.buildBlaster();
+      case 'sniper':
+        return this.buildSniper();
+      case 'minigun':
+        return this.buildMinigun();
+      case 'rocket':
+        return this.buildRocket();
       case 'pistol':
       default:
         return this.buildPistol();
@@ -186,6 +200,141 @@ export class WeaponAttachment {
     grip.position.set(0, -0.16, 0.08);
     grip.rotation.x = -0.2;
     grip.castShadow = true;
+    group.add(grip);
+
+    return group;
+  }
+
+  /** Scharfschuetze: langer Lauf, Zielfernrohr, Kolben. */
+  private buildSniper(): THREE.Group {
+    const group = new THREE.Group();
+    // Lange Waffe: kleiner skalieren und vom Kamera-Nahbereich wegziehen
+    group.scale.setScalar(0.78);
+    group.position.z = -0.22;
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.17, 0.66), this.bodyMaterial);
+    body.position.set(0, 0, 0.06);
+    body.castShadow = true;
+    group.add(body);
+
+    const barrel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.034, 0.04, 1.45, 10),
+      this.bodyMaterial
+    );
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.02, -0.98);
+    barrel.castShadow = true;
+    group.add(barrel);
+
+    // Zielfernrohr mit leuchtender Linse
+    const scope = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.062, 0.062, 0.44, 12),
+      this.accentMaterial
+    );
+    scope.rotation.x = Math.PI / 2;
+    scope.position.set(0, 0.18, -0.08);
+    scope.castShadow = true;
+    group.add(scope);
+
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.05, 12), this.glowMaterial);
+    lens.position.set(0, 0.18, -0.31);
+    lens.rotation.y = Math.PI;
+    group.add(lens);
+
+    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, 0.42), this.bodyMaterial);
+    stock.position.set(0, -0.05, 0.52);
+    stock.castShadow = true;
+    group.add(stock);
+
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.22, 0.12), this.accentMaterial);
+    grip.position.set(0, -0.16, 0.16);
+    grip.rotation.x = -0.18;
+    grip.castShadow = true;
+    group.add(grip);
+
+    return group;
+  }
+
+  /** Minigun: sechs Laeufe im Kranz, drehbares Buendel. */
+  private buildMinigun(): THREE.Group {
+    const group = new THREE.Group();
+    group.scale.setScalar(0.68);
+    group.position.z = -0.22;
+
+    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.24, 0.42), this.bodyMaterial);
+    receiver.position.set(0, 0, 0.16);
+    receiver.castShadow = true;
+    group.add(receiver);
+
+    // Munitionskasten seitlich
+    const ammoBox = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.2, 0.3), this.accentMaterial);
+    ammoBox.position.set(0.24, -0.06, 0.12);
+    group.add(ammoBox);
+
+    const barrels = new THREE.Group();
+    barrels.position.set(0, 0, -0.55);
+
+    for (let index = 0; index < 6; index += 1) {
+      const angle = (index / 6) * Math.PI * 2;
+      const barrel = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.028, 0.028, 1.0, 8),
+        this.bodyMaterial
+      );
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(Math.cos(angle) * 0.085, Math.sin(angle) * 0.085, 0);
+      barrel.castShadow = true;
+      barrels.add(barrel);
+    }
+
+    const frontRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.1, 0.018, 6, 16),
+      this.accentMaterial
+    );
+    frontRing.position.set(0, 0, -0.5);
+    barrels.add(frontRing);
+
+    group.add(barrels);
+    this.spinPart = barrels;
+
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.24, 0.12), this.accentMaterial);
+    grip.position.set(0, -0.2, 0.28);
+    grip.rotation.x = -0.15;
+    grip.castShadow = true;
+    group.add(grip);
+
+    return group;
+  }
+
+  /** Raketenwerfer: dickes Rohr, rote Spitze, gluehendes Heck. */
+  private buildRocket(): THREE.Group {
+    const group = new THREE.Group();
+    group.scale.setScalar(0.72);
+    group.position.z = -0.2;
+
+    const tube = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.15, 0.15, 1.0, 12),
+      this.bodyMaterial
+    );
+    tube.rotation.x = Math.PI / 2;
+    tube.position.set(0, 0.02, -0.3);
+    tube.castShadow = true;
+    group.add(tube);
+
+    const muzzle = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.03, 8, 16), this.accentMaterial);
+    muzzle.position.set(0, 0.02, -0.8);
+    group.add(muzzle);
+
+    const warhead = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.34, 10), this.accentMaterial);
+    warhead.rotation.x = -Math.PI / 2;
+    warhead.position.set(0, 0.02, -1.02);
+    group.add(warhead);
+
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), this.glowMaterial);
+    glow.position.set(0, 0.02, 0.12);
+    group.add(glow);
+
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.24, 0.14), this.accentMaterial);
+    grip.position.set(0, -0.2, 0.02);
     group.add(grip);
 
     return group;

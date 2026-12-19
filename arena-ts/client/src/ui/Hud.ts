@@ -32,6 +32,7 @@ export class Hud {
   private readonly buildRotation: HTMLElement;
   private readonly difficultyLine: HTMLElement;
   private readonly killsList: HTMLElement;
+  private readonly scopeOverlay: HTMLElement;
   private readonly kills: Array<{ killer: string; victim: string; bot: boolean }> = [];
   private killsSignature = '';
   private lastDifficulty = '';
@@ -39,6 +40,7 @@ export class Hud {
   private lastScoreSignature = '';
   private lastHealth = -1;
   private lastWeaponSignature = '';
+  private scopeActive = false;
 
   constructor() {
     this.healthPanel = Hud.require('healthPanel');
@@ -63,6 +65,7 @@ export class Hud {
     this.buildRotation = Hud.require('buildRotation');
     this.difficultyLine = Hud.require('difficultyLine');
     this.killsList = Hud.require('kills');
+    this.scopeOverlay = Hud.require('scope');
   }
 
   /** Eintrag im Abschuss-Feed (neueste oben, maximal fuenf). */
@@ -107,6 +110,13 @@ export class Hud {
 
     this.buildPiece.textContent = pieceName;
     this.buildRotation.textContent = `Drehung ${rotationY}°`;
+  }
+
+  /** Zielfernrohr-Overlay (Scharfschuetze, Shift). */
+  public setScope(active: boolean): void {
+    if (active === this.scopeActive) return;
+    this.scopeActive = active;
+    this.scopeOverlay.classList.toggle('hidden', !active);
   }
 
   /** Waffenname, Munition und Nachladefortschritt anzeigen. */

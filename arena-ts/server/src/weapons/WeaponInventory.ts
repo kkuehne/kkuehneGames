@@ -7,8 +7,11 @@ import {
 
 import type { BaseWeapon, FireContext, ShotSpec } from './BaseWeapon.ts';
 import { BlasterWeapon } from './BlasterWeapon.ts';
+import { MinigunWeapon } from './MinigunWeapon.ts';
 import { PistolWeapon } from './PistolWeapon.ts';
+import { RocketWeapon } from './RocketWeapon.ts';
 import { ShotgunWeapon } from './ShotgunWeapon.ts';
+import { SniperWeapon } from './SniperWeapon.ts';
 
 /**
  * WeaponInventory - alle Waffen eines Spielers plus die aktive Auswahl.
@@ -84,6 +87,12 @@ export class WeaponInventory {
         return new ShotgunWeapon();
       case 'blaster':
         return new BlasterWeapon();
+      case 'sniper':
+        return new SniperWeapon();
+      case 'minigun':
+        return new MinigunWeapon();
+      case 'rocket':
+        return new RocketWeapon();
       case 'pistol':
       default:
         return new PistolWeapon();

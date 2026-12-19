@@ -1,12 +1,12 @@
 import { applySpread } from '@arena/shared/utils/ArenaMath';
 import { WEAPONS } from '@arena/shared/weapons/WeaponTypes';
 
-import { BaseWeapon, type FireContext } from './BaseWeapon.ts';
+import { BaseWeapon, buildShot, type FireContext } from './BaseWeapon.ts';
 
 /**
  * Blaster - Schnellfeuer.
- * Sehr kurze Pause zwischen den Schuessen, dafuer wenig Schaden pro Treffer und
- * schnelle Projektile. Grosse Magazine, damit man lange draufhalten kann.
+ * Sehr kurze Pause zwischen den Schuessen, dafuer wenig Schaden pro Treffer.
+ * Die Energiekugel fliegt gerade (keine Schwerkraft) und verliert keinen Schaden.
  */
 export class BlasterWeapon extends BaseWeapon {
   constructor() {
@@ -14,10 +14,6 @@ export class BlasterWeapon extends BaseWeapon {
   }
 
   public override spawnProjectiles(context: FireContext): void {
-    context.spawn({
-      direction: applySpread(context.direction, this.stats.spread),
-      damage: this.stats.damage,
-      speed: this.stats.projectileSpeed,
-    });
+    context.spawn(buildShot(this.stats, applySpread(context.direction, this.stats.spread)));
   }
 }

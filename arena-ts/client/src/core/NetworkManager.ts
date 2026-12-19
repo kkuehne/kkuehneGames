@@ -36,6 +36,16 @@ export interface WeaponFiredMessage {
   isReloading: boolean;
 }
 
+/** Druckwelle einer Rakete - fuer Kamerawackeln und Feuerball. */
+export interface ExplosionMessage {
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  weaponId: WeaponId;
+  byId: string;
+}
+
 /**
  * NetworkManager - die einzige Stelle, die mit Colyseus spricht.
  *
@@ -142,6 +152,10 @@ export class NetworkManager {
 
   public onWeaponFired(callback: (message: WeaponFiredMessage) => void): void {
     this.room?.onMessage<WeaponFiredMessage>('weapon-fired', callback);
+  }
+
+  public onExplosion(callback: (message: ExplosionMessage) => void): void {
+    this.room?.onMessage<ExplosionMessage>('explosion', callback);
   }
 
   public onEliminated(callback: (message: EliminatedMessage) => void): void {

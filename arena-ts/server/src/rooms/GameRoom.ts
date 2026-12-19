@@ -14,6 +14,7 @@ import {
   type CrateDefinition,
 } from '@arena/shared/config/GameConfig';
 import { clamp, isInsideCrate, randomSpawn } from '@arena/shared/utils/ArenaMath';
+import { pieceBounds } from '@arena/shared/building/BuildingMath';
 import { isWeaponId, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
 import {
   DEFAULT_DIFFICULTY,
@@ -25,6 +26,13 @@ import { BuildingPieceSchema, GameState, Player, Projectile } from '../schema/Ga
 import { BuildingSystem, type BuildRejection, type BuildRequest } from '../building/BuildingSystem.ts';
 import { BotManager } from '../ai/BotManager.ts';
 import { NavGrid } from '../ai/NavGrid.ts';
+import {
+  advanceVelocity,
+  damageAtDistance,
+  directionOf,
+  explosionDamageAt,
+  speedOf,
+} from '../projectiles/ProjectilePhysics.ts';
 import { sanitizePlayerName } from '../schemas/Player.ts';
 import { PhysicsWorld, type CharacterHandle } from '@arena/shared/physics/PhysicsWorld';
 import { WeaponInventory, type ShotSpec } from '../weapons/WeaponInventory.ts';
@@ -373,13 +381,21 @@ export class GameRoom extends Room<GameState> {
     projectile.weaponId = owner.currentWeaponId;
     projectile.color = owner.color;
     projectile.damage = shot.damage;
-    projectile.speed = shot.speed;
     projectile.x = owner.x;
     projectile.y = owner.y + PLAYER.eyeHeight;
     projectile.z = owner.z;
-    projectile.dx = shot.direction.x;
-    projectile.dy = shot.direction.y;
-    projectile.dz = shot.direction.z;
+    projectile.vx = shot.direction.x * shot.speed;
+    projectile.vy = shot.direction.y * shot.speed;
+    projectile.vz = shot.direction.z * shot.speed;
+    projectile.kind = shot.kind;
+    projectile.gravityScale = shot.gravityScale;
+    projectile.acceleration = shot.acceleration;
+    projectile.maxSpeed = shot.maxSpeed;
+    projectile.damageFalloffStart = shot.damageFalloffStart;
+    projectile.damageFalloffEnd = shot.damageFalloffEnd;
+    projectile.damageFalloffMin = shot.damageFalloffMin;
+    projectile.distance = 0;
+    projectile.explosionRadius = shot.explosionRadius;
     projectile.bornAt = Date.now();
 
     this.state.projectiles.set(String(this.nextProjectileId), projectile);
@@ -398,21 +414,44 @@ export class GameRoom extends Room<GameState> {
         return;
       }
 
-      const speed = projectile.speed > 0 ? projectile.speed : PROJECTILE.speed;
+      // Jedes Projektil traegt seine eigene Ballistik: Schwerkraft, Zuendung, Deckel
+      const velocity = { vx: projectile.vx, vy: projectile.vy, vz: projectile.vz };
+      advanceVelocity(
+        velocity,
+        {
+          gravityScale: projectile.gravityScale,
+          acceleration: projectile.acceleration,
+          maxSpeed: projectile.maxSpeed,
+        },
+        deltaSeconds
+      );
+
+      projectile.vx = velocity.vx;
+      projectile.vy = velocity.vy;
+      projectile.vz = velocity.vz;
+
+      const speed = speedOf(velocity);
+      const direction = directionOf(velocity);
+      if (speed < 1e-3) {
+        finished.push(key);
+        return;
+      }
+
       const step = Math.max(0.05, deltaSeconds * speed);
 
       // Echter Strahl statt Punktpruefung: trifft Waende, Rampen, Kisten und Figuren
       const hit = physics?.raycast(
         { x: projectile.x, y: projectile.y, z: projectile.z },
-        { x: projectile.dx, y: projectile.dy, z: projectile.dz },
+        direction,
         step,
         projectile.ownerId
       );
 
       if (!hit) {
-        projectile.x += projectile.dx * step;
-        projectile.y += projectile.dy * step;
-        projectile.z += projectile.dz * step;
+        projectile.x += direction.x * step;
+        projectile.y += direction.y * step;
+        projectile.z += direction.z * step;
+        projectile.distance += step;
 
         if (this.projectileLeftArena(projectile)) finished.push(key);
         return;
@@ -420,16 +459,33 @@ export class GameRoom extends Room<GameState> {
 
       finished.push(key);
 
+      // Trefferpunkt und Flugstrecke fuer den Schadensabfall
+      projectile.x = hit.x;
+      projectile.y = hit.y;
+      projectile.z = hit.z;
+      projectile.distance += hit.distance;
+
+      const damage = damageAtDistance(
+        projectile.damage,
+        projectile.distance,
+        projectile.damageFalloffStart,
+        projectile.damageFalloffEnd,
+        projectile.damageFalloffMin
+      );
+
       if (hit.kind === 'player' && hit.ownerId) {
         const victim = this.state.players.get(hit.ownerId);
         if (victim && victim.alive) {
-          this.applyDamage(victim, projectile.ownerId, projectile.damage);
+          this.applyDamage(victim, projectile.ownerId, damage);
         }
-        return;
       }
 
       if (hit.kind === 'piece' && hit.ownerId) {
-        this.damagePieceById(hit.ownerId, projectile.damage, projectile.ownerId);
+        this.damagePieceById(hit.ownerId, damage, projectile.ownerId);
+      }
+
+      if (projectile.explosionRadius > 0) {
+        this.explode(projectile, hit.x, hit.y, hit.z);
       }
     });
 
@@ -462,6 +518,8 @@ export class GameRoom extends Room<GameState> {
 
   /** Bauteil per ID beschaedigen (Treffer kam aus einem Raycast). */
   private damagePieceById(pieceId: string, amount: number, shooterId: string): void {
+    if (amount <= 0) return;
+
     const result = this.building.damageById(pieceId, amount);
     if (!result.damaged || !result.piece) return;
 
@@ -483,6 +541,55 @@ export class GameRoom extends Room<GameState> {
     this.broadcast('build-destroyed', { id: result.piece.id, byId: shooterId });
   }
 
+  /**
+   * Druckwelle einer Rakete.
+   *
+   * Der direkte Treffer ist bereits abgerechnet; hier kommen Spieler und Bauteile
+   * im Umkreis dazu. Clients bekommen das Ereignis fuer Kamerawackeln und Rauch.
+   */
+  private explode(projectile: Projectile, x: number, y: number, z: number): void {
+    const radius = projectile.explosionRadius;
+    if (radius <= 0) return;
+
+    const base = projectile.damage;
+    const byId = projectile.ownerId;
+
+    this.broadcast('explosion', {
+      x,
+      y,
+      z,
+      radius,
+      weaponId: projectile.weaponId,
+      byId,
+    });
+
+    this.state.players.forEach((player) => {
+      if (!player.alive) return;
+
+      const distance = Math.hypot(
+        player.x - x,
+        player.y + PLAYER.eyeHeight * 0.5 - y,
+        player.z - z
+      );
+      const damage = explosionDamageAt(base, distance, radius);
+      if (damage < 1) return;
+
+      this.applyDamage(player, byId, damage);
+    });
+
+    for (const piece of this.building.all) {
+      const bounds = pieceBounds(piece, piece.config);
+      const centerX = (bounds.minX + bounds.maxX) / 2;
+      const centerY = (bounds.minY + bounds.maxY) / 2;
+      const centerZ = (bounds.minZ + bounds.maxZ) / 2;
+      const reach = radius + 1.5;
+      const distance = Math.hypot(centerX - x, centerY - y, centerZ - z);
+      if (distance > reach) continue;
+
+      this.damagePieceById(piece.id, base * 0.8 * (1 - distance / reach), byId);
+    }
+  }
+
   private projectileLeftArena(projectile: Projectile): boolean {
     return (
       Math.abs(projectile.x) > ARENA.halfSize ||
@@ -498,7 +605,8 @@ export class GameRoom extends Room<GameState> {
     if (victim.isBot) this.bots.notifyDamage(victim.id, Date.now());
 
     const shooter = this.state.players.get(shooterId);
-    if (shooter) shooter.score += 1;
+    // Eigenbeschuss (Rakete neben sich) gibt keine Punkte
+    if (shooter && shooter.id !== victim.id) shooter.score += 1;
 
     this.broadcast('player-hit', {
       id: victim.id,

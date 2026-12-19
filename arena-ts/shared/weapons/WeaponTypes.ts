@@ -1,33 +1,73 @@
 /**
  * Waffen-Definitionen - von Server und Client gemeinsam benutzt.
  *
- * Der Server rechnet mit diesen Werten (Schaden, Feuerrate, Munition), der Client
- * zeigt sie im HUD und begrenzt seine Klicks damit. Eine Änderung hier wirkt
- * überall.
+ * Der Server rechnet mit diesen Werten (Schaden, Feuerrate, Ballistik), der Client
+ * zeigt sie im HUD, begrenzt seine Klicks damit und baut daraus die Optik.
+ * Eine Aenderung hier wirkt ueberall.
  */
 
-export type WeaponId = 'pistol' | 'shotgun' | 'blaster';
+export type WeaponId = 'pistol' | 'shotgun' | 'blaster' | 'sniper' | 'minigun' | 'rocket';
+
+/** Aussehen und Flugverhalten eines Projektils im Client. */
+export type ProjectileKind = 'bullet' | 'pellet' | 'plasma' | 'tracer' | 'rocket';
+
+const PROJECTILE_KINDS: readonly ProjectileKind[] = ['bullet', 'pellet', 'plasma', 'tracer', 'rocket'];
+
+export function isProjectileKind(value: unknown): value is ProjectileKind {
+  return typeof value === 'string' && (PROJECTILE_KINDS as readonly string[]).includes(value);
+}
 
 export interface WeaponStats {
   readonly id: WeaponId;
   /** Anzeigename im HUD */
   readonly name: string;
-  /** Schaden pro Projektil */
+  /** Schaden pro Projektil (vor Abfall auf Distanz) */
   readonly damage: number;
-  /** Mindestabstand zwischen zwei Schüssen in ms */
+  /** Mindestabstand zwischen zwei Schuessen in ms */
   readonly fireRateMs: number;
-  /** Geschwindigkeit der Kugel in Einheiten/s */
+  /** Startgeschwindigkeit der Kugel in Einheiten/s */
   readonly projectileSpeed: number;
-  /** Streuung als Radius im Bogenmaß (0 = präzise) */
+  /** Streuung als Radius im Bogenmass (0 = praezise) */
   readonly spread: number;
   /** Wie viele Projektile pro Schuss entstehen */
   readonly projectilesPerShot: number;
-  /** Schüsse pro Magazin */
+  /** Schuesse pro Magazin */
   readonly magazineSize: number;
   /** Nachladezeit in ms */
   readonly reloadTimeMs: number;
-  /** Kurzbeschreibung für HUD/Tooltip */
+  /** Kurzbeschreibung fuer HUD/Tooltip */
   readonly description: string;
+
+  // --- Ballistik --------------------------------------------------------
+  /** Anteil der Erdanziehung auf das Projektil (0 = fliegt gerade) */
+  readonly gravityScale: number;
+  /** Beschleunigung entlang der Flugrichtung in Einheiten/s² (Rakete) */
+  readonly acceleration: number;
+  /** Hoechstgeschwindigkeit; 0 = unbegrenzt */
+  readonly maxSpeed: number;
+  /** Ab dieser Distanz (m) sinkt der Schaden */
+  readonly damageFalloffStart: number;
+  /** Ab dieser Distanz (m) gilt der Mindestschaden */
+  readonly damageFalloffEnd: number;
+  /** Restmultiplikator am Ende des Abfalls (1 = kein Abfall) */
+  readonly damageFalloffMin: number;
+
+  // --- Gefuehl ----------------------------------------------------------
+  /** Anlaufzeit in ms, bevor die Waffe schiesst (Minigun) */
+  readonly spinUpMs: number;
+  /** Kamera-Rueckstoss pro Schuss in Grad */
+  readonly recoilKick: number;
+  /** Multiplikator auf das Lauftempo, solange die Waffe getragen wird */
+  readonly moveSpeedMultiplier: number;
+  /** true = Dauerfeuer bei gehaltenem Abzug */
+  readonly automatic: boolean;
+
+  // --- Optik / Wirkung --------------------------------------------------
+  readonly projectileKind: ProjectileKind;
+  /** Radius der Explosion in m (0 = keine Explosion) */
+  readonly explosionRadius: number;
+  /** Zielfernrohr-Blickfeld in Grad (0 = kein Zoom) */
+  readonly zoomFov: number;
 }
 
 export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
@@ -36,24 +76,50 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
     name: 'Pistole',
     damage: 25,
     fireRateMs: 190,
-    projectileSpeed: 34,
+    projectileSpeed: 55,
     spread: 0.012,
     projectilesPerShot: 1,
     magazineSize: 12,
     reloadTimeMs: 1200,
-    description: 'Ausgewogen: 25 Schaden, präzise, 12 Schuss',
+    description: 'Ausgewogen: 25 Schaden, praezise, 12 Schuss',
+    gravityScale: 0.45,
+    acceleration: 0,
+    maxSpeed: 0,
+    damageFalloffStart: 16,
+    damageFalloffEnd: 34,
+    damageFalloffMin: 0.7,
+    spinUpMs: 0,
+    recoilKick: 1.1,
+    moveSpeedMultiplier: 1,
+    automatic: false,
+    projectileKind: 'bullet',
+    explosionRadius: 0,
+    zoomFov: 0,
   },
   shotgun: {
     id: 'shotgun',
     name: 'Schrotflinte',
     damage: 16,
     fireRateMs: 750,
-    projectileSpeed: 26,
+    projectileSpeed: 32,
     spread: 0.14,
     projectilesPerShot: 5,
     magazineSize: 6,
     reloadTimeMs: 1800,
-    description: 'Nahkampf: 5 Projektile mit Streuung, langsam',
+    description: 'Nahkampf: 5 Schrote, ab 10 m bricht der Schaden ein',
+    gravityScale: 1.6,
+    acceleration: 0,
+    maxSpeed: 0,
+    damageFalloffStart: 10,
+    damageFalloffEnd: 22,
+    damageFalloffMin: 0.12,
+    spinUpMs: 0,
+    recoilKick: 3.4,
+    moveSpeedMultiplier: 1,
+    automatic: false,
+    projectileKind: 'pellet',
+    explosionRadius: 0,
+    zoomFov: 0,
   },
   blaster: {
     id: 'blaster',
@@ -66,11 +132,106 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
     magazineSize: 24,
     reloadTimeMs: 1000,
     description: 'Schnellfeuer: 24 Schuss, hohe Kadenz',
+    gravityScale: 0,
+    acceleration: 0,
+    maxSpeed: 0,
+    damageFalloffStart: 0,
+    damageFalloffEnd: 0,
+    damageFalloffMin: 1,
+    spinUpMs: 0,
+    recoilKick: 0.4,
+    moveSpeedMultiplier: 1.02,
+    automatic: true,
+    projectileKind: 'plasma',
+    explosionRadius: 0,
+    zoomFov: 0,
+  },
+  sniper: {
+    id: 'sniper',
+    name: 'Scharfschuetze',
+    damage: 85,
+    fireRateMs: 1500,
+    projectileSpeed: 170,
+    spread: 0.002,
+    projectilesPerShot: 1,
+    magazineSize: 5,
+    reloadTimeMs: 2400,
+    description: 'Praezision: 85 Schaden, starker Rueckstoss, Zoom mit Shift',
+    gravityScale: 0.5,
+    acceleration: 0,
+    maxSpeed: 170,
+    damageFalloffStart: 55,
+    damageFalloffEnd: 110,
+    damageFalloffMin: 0.85,
+    spinUpMs: 0,
+    recoilKick: 7,
+    moveSpeedMultiplier: 0.8,
+    automatic: false,
+    projectileKind: 'tracer',
+    explosionRadius: 0,
+    zoomFov: 28,
+  },
+  minigun: {
+    id: 'minigun',
+    name: 'Minigun',
+    damage: 8,
+    fireRateMs: 65,
+    projectileSpeed: 70,
+    spread: 0.055,
+    projectilesPerShot: 1,
+    magazineSize: 150,
+    reloadTimeMs: 3200,
+    description: 'Dauerfeuer: 450 ms Anlauf, dann 150 Schuss Trommelfeuer',
+    gravityScale: 0.15,
+    acceleration: 0,
+    maxSpeed: 70,
+    damageFalloffStart: 30,
+    damageFalloffEnd: 60,
+    damageFalloffMin: 0.55,
+    spinUpMs: 450,
+    recoilKick: 0.45,
+    moveSpeedMultiplier: 0.68,
+    automatic: true,
+    projectileKind: 'plasma',
+    explosionRadius: 0,
+    zoomFov: 0,
+  },
+  rocket: {
+    id: 'rocket',
+    name: 'Raketenwerfer',
+    damage: 75,
+    fireRateMs: 1500,
+    projectileSpeed: 18,
+    spread: 0.01,
+    projectilesPerShot: 1,
+    magazineSize: 3,
+    reloadTimeMs: 2600,
+    description: 'Startet langsam, zuendet durch, explodiert mit 4,5 m Radius',
+    gravityScale: 0.15,
+    acceleration: 42,
+    maxSpeed: 52,
+    damageFalloffStart: 0,
+    damageFalloffEnd: 0,
+    damageFalloffMin: 1,
+    spinUpMs: 0,
+    recoilKick: 6,
+    moveSpeedMultiplier: 0.72,
+    automatic: false,
+    projectileKind: 'rocket',
+    explosionRadius: 4.5,
+    zoomFov: 0,
   },
 };
 
-/** Tastenbelegung 1, 2, 3 und Mausrad-Reihenfolge */
-export const WEAPON_ORDER: readonly WeaponId[] = ['pistol', 'shotgun', 'blaster'];
+/** Tastenbelegung 1..6 und Mausrad-Reihenfolge */
+export const WEAPON_ORDER: readonly WeaponId[] = [
+  'pistol',
+  'shotgun',
+  'blaster',
+  'sniper',
+  'minigun',
+  'rocket',
+];
 
 export const DEFAULT_WEAPON_ID: WeaponId = 'pistol';
 
@@ -82,9 +243,29 @@ export function getWeaponStats(id: WeaponId): WeaponStats {
   return WEAPONS[id];
 }
 
-/** Nächste Waffe in der Reihenfolge (für Mausrad). */
+/** Naechste Waffe in der Reihenfolge (fuer Mausrad). */
 export function nextWeaponId(current: WeaponId, direction: 1 | -1 = 1): WeaponId {
   const index = WEAPON_ORDER.indexOf(current);
   const next = (index + direction + WEAPON_ORDER.length) % WEAPON_ORDER.length;
   return WEAPON_ORDER[next] ?? DEFAULT_WEAPON_ID;
+}
+
+/**
+ * Schadensmultiplikator nach Flugdistanz.
+ *
+ * Bis `start` voll, danach linear bis `end` auf `min`. Ist `end <= start`,
+ * gibt es keinen Abfall (Blaster, Rakete).
+ */
+export function damageFalloffFactor(
+  distance: number,
+  start: number,
+  end: number,
+  min: number
+): number {
+  if (end <= start) return 1;
+  if (!Number.isFinite(distance) || distance <= start) return 1;
+  if (distance >= end) return min;
+
+  const t = (distance - start) / (end - start);
+  return 1 + (min - 1) * t;
 }

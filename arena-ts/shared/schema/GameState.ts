@@ -7,19 +7,41 @@
 
 import { Schema, MapSchema, type } from '@colyseus/schema';
 
-/** Eine fliegende Energiekugel. Position und Richtung sind Einheitsvektoren. */
+/**
+ * Ein fliegendes Projektil mit eigener Ballistik.
+ *
+ * Geschwindigkeit statt Richtung: so koennen Schwekraft, Beschleunigung und
+ * Abbremsen pro Tick unabhaengig projektilweise gerechnet werden.
+ */
 export class Projectile extends Schema {
   @type('string') ownerId: string = '';
   @type('string') weaponId: string = '';
   @type('number') color: number = 0;
+  /** Basisschaden am Anfang der Flugbahn */
   @type('number') damage: number = 0;
-  @type('number') speed: number = 0;
   @type('number') x: number = 0;
   @type('number') y: number = 0;
   @type('number') z: number = 0;
-  @type('number') dx: number = 0;
-  @type('number') dy: number = 0;
-  @type('number') dz: number = 0;
+  /** Geschwindigkeit in Einheiten/s (nicht normiert) */
+  @type('number') vx: number = 0;
+  @type('number') vy: number = 0;
+  @type('number') vz: number = 0;
+  /** 'bullet' | 'pellet' | 'plasma' | 'tracer' | 'rocket' */
+  @type('string') kind: string = 'bullet';
+  /** Anteil der Erdanziehung auf dieses Projektil */
+  @type('number') gravityScale: number = 0;
+  /** Beschleunigung entlang der Flugrichtung in Einheiten/s² */
+  @type('number') acceleration: number = 0;
+  /** Hoechstgeschwindigkeit (0 = unbegrenzt) */
+  @type('number') maxSpeed: number = 0;
+  /** Schadensabfall: Beginn, Ende und Restmultiplikator in Metern */
+  @type('number') damageFalloffStart: number = 0;
+  @type('number') damageFalloffEnd: number = 0;
+  @type('number') damageFalloffMin: number = 1;
+  /** Zurueckgelegte Flugstrecke in Metern */
+  @type('number') distance: number = 0;
+  /** Explosionsradius in Metern (0 = keine Explosion) */
+  @type('number') explosionRadius: number = 0;
   /** Zeitstempel (ms), damit Clients die Restlaufzeit kennen */
   @type('number') bornAt: number = 0;
 }

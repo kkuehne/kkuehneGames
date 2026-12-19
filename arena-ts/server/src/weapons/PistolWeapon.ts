@@ -1,11 +1,12 @@
 import { applySpread } from '@arena/shared/utils/ArenaMath';
 import { WEAPONS } from '@arena/shared/weapons/WeaponTypes';
 
-import { BaseWeapon, type FireContext } from './BaseWeapon.ts';
+import { BaseWeapon, buildShot, type FireContext } from './BaseWeapon.ts';
 
 /**
  * Pistole - der Allrounder.
- * Ein praeziser Schuss, mittlere Feuerrate, mittlerer Schaden.
+ * Ein praeziser Schuss, mittlere Feuerrate, mittlerer Schaden. Leichter
+ * Geschossabfall auf weite Distanz.
  */
 export class PistolWeapon extends BaseWeapon {
   constructor() {
@@ -13,10 +14,6 @@ export class PistolWeapon extends BaseWeapon {
   }
 
   public override spawnProjectiles(context: FireContext): void {
-    context.spawn({
-      direction: applySpread(context.direction, this.stats.spread),
-      damage: this.stats.damage,
-      speed: this.stats.projectileSpeed,
-    });
+    context.spawn(buildShot(this.stats, applySpread(context.direction, this.stats.spread)));
   }
 }

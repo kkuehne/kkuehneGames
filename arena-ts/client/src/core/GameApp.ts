@@ -19,9 +19,11 @@ import {
   DEFAULT_WEAPON_ID,
   getWeaponStats,
   isWeaponId,
+  isProjectileKind,
   nextWeaponId,
   WEAPON_ORDER,
   type WeaponId,
+  type WeaponStats,
 } from '@arena/shared/weapons/WeaponTypes';
 import {
   DEFAULT_DIFFICULTY,
@@ -32,6 +34,7 @@ import {
 } from '@arena/shared/ai/BotDifficulty';
 
 import { PlayerEntity } from '../entities/PlayerEntity.ts';
+import { ProjectileEntity } from '../entities/ProjectileEntity.ts';
 import { Hud } from '../ui/Hud.ts';
 import { JoinOverlay } from '../ui/JoinOverlay.ts';
 import { ArenaBuilder } from '../world/ArenaBuilder.ts';
@@ -39,6 +42,7 @@ import { BuildController } from '../building/BuildController.ts';
 import { BuildPreview } from '../building/BuildPreview.ts';
 import { BuildingView } from '../building/BuildingView.ts';
 import { WeaponAttachment } from '../weapons/WeaponAttachment.ts';
+import { WeaponFeel } from '../weapons/WeaponFeel.ts';
 import { InputController } from './InputController.ts';
 import { NetworkManager } from './NetworkManager.ts';
 
@@ -56,7 +60,6 @@ interface Impact {
  * Lebenspunkte, Tod und Respawn ausschliesslich aus dem Serverzustand.
  */
 export class GameApp {
-  private static readonly PROJECTILE_GEOMETRY = new THREE.SphereGeometry(0.17, 10, 10);
   private static readonly IMPACT_LIFETIME = 0.42;
 
   private readonly hud = new Hud();
@@ -79,8 +82,14 @@ export class GameApp {
   private input: InputController | null = null;
 
   private readonly entities = new Map<string, PlayerEntity>();
-  private readonly projectiles = new Map<string, THREE.Mesh>();
+  private readonly projectiles = new Map<string, ProjectileEntity>();
   private readonly impacts: Impact[] = [];
+  /** Rueckstoss, Wackeln, Zoom */
+  private readonly feel = new WeaponFeel();
+  /** Drehwinkel und -tempo des Minigun-Laufbuendels */
+  private spinAngle = 0;
+  private spinSpeed = 0;
+  private scoped = false;
 
   private localEntity: PlayerEntity | null = null;
   private readonly position = new THREE.Vector3();
@@ -249,6 +258,23 @@ export class GameApp {
       this.hud.setStatus(`Bauen abgelehnt: ${message.reason}`);
     });
 
+    this.network.onExplosion((message) => {
+      const distance = Math.hypot(
+        message.x - this.position.x,
+        message.y - (this.position.y + PLAYER.eyeHeight),
+        message.z - this.position.z
+      );
+
+      this.feel.onExplosion(distance);
+      this.spawnImpact(new THREE.Vector3(message.x, message.y, message.z), 0xffa94d, 1.5, 0.6);
+      this.spawnImpact(
+        new THREE.Vector3(message.x, message.y + 0.4, message.z),
+        0xfbbf24,
+        0.9,
+        0.8
+      );
+    });
+
     this.network.onDifficultyChanged((message) => {
       this.hud.setDifficulty(message.name);
       this.hud.setStatus(`KI-Schwierigkeit: ${message.name}`);
@@ -320,9 +346,12 @@ export class GameApp {
     this.hud.setScoreboard(players, ownId);
     this.hud.setDifficulty(getBotDifficulty(this.currentDifficulty()).name);
     this.updateWeaponHud();
+    this.updateScope();
+    this.updateTrigger(delta);
+    this.feel.update(delta);
     this.updateBuilding(state);
     this.updateLocalMovement(delta);
-    this.updateProjectiles();
+    this.updateProjectiles(delta);
     this.updateCamera(delta);
     this.updateImpacts(delta);
     this.arena.update(performance.now() / 1000);
@@ -375,7 +404,8 @@ export class GameApp {
         const dirZ = movement.z / length;
         const cos = Math.cos(input.yaw);
         const sin = Math.sin(input.yaw);
-        const step = PLAYER.moveSpeed * delta;
+        // Schwere Waffen bremsen beim Laufen (Sniper 0.8x, Minigun 0.68x)
+        const step = PLAYER.moveSpeed * this.currentWeaponStats().moveSpeedMultiplier * delta;
 
         desiredX = (dirX * cos + dirZ * sin) * step;
         desiredZ = (-dirX * sin + dirZ * cos) * step;
@@ -422,6 +452,17 @@ export class GameApp {
     const input = this.input;
     if (!input) return;
 
+    // Zielfernrohr zieht das Blickfeld weich zusammen
+    const baseFov = this.firstPerson ? CAMERA.firstPerson.fov : CAMERA.fov;
+    const targetFov = this.scoped
+      ? Math.max(12, this.currentWeaponStats().zoomFov)
+      : baseFov;
+
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, delta * 14);
+      this.camera.updateProjectionMatrix();
+    }
+
     if (this.firstPerson) {
       // Auge des Spielers, Blick direkt ueber yaw/pitch
       this.camera.position.set(
@@ -430,9 +471,10 @@ export class GameApp {
         this.position.z
       );
       this.camera.rotation.order = 'YXZ';
-      this.camera.rotation.y = input.yaw;
-      this.camera.rotation.x = -input.pitch;
+      this.camera.rotation.y = input.yaw + this.feel.yawKick;
+      this.camera.rotation.x = -(input.pitch + this.feel.pitchKick);
       this.camera.rotation.z = 0;
+      this.feel.shakeOffset(this.camera.position);
       return;
     }
 
@@ -451,9 +493,10 @@ export class GameApp {
 
     this.camera.position.lerp(desired, 1 - Math.exp(-CAMERA.smoothing * delta));
     this.camera.lookAt(target);
+    this.feel.shakeOffset(this.camera.position);
   }
 
-  private updateProjectiles(): void {
+  private updateProjectiles(delta: number): void {
     const state = this.network?.state;
     if (!state || !state.projectiles) return;
 
@@ -462,25 +505,27 @@ export class GameApp {
     state.projectiles.forEach((projectile, key) => {
       seen.add(key);
 
-      let mesh = this.projectiles.get(key);
-      if (!mesh) {
-        const material = new THREE.MeshBasicMaterial({
-          color: projectile.color,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        });
-        mesh = new THREE.Mesh(GameApp.PROJECTILE_GEOMETRY, material);
-        this.scene.add(mesh);
-        this.projectiles.set(key, mesh);
+      let entity = this.projectiles.get(key);
+      if (!entity) {
+        const kind = isProjectileKind(projectile.kind) ? projectile.kind : 'bullet';
+        entity = new ProjectileEntity(this.scene, kind, projectile.color);
+        this.projectiles.set(key, entity);
       }
 
-      mesh.position.set(projectile.x, projectile.y, projectile.z);
+      entity.update(
+        delta,
+        projectile.x,
+        projectile.y,
+        projectile.z,
+        projectile.vx,
+        projectile.vy,
+        projectile.vz
+      );
     });
 
-    for (const [key, mesh] of this.projectiles) {
+    for (const [key, entity] of this.projectiles) {
       if (seen.has(key)) continue;
-      this.scene.remove(mesh);
-      (mesh.material as THREE.Material).dispose();
+      entity.dispose();
       this.projectiles.delete(key);
     }
   }
@@ -565,6 +610,7 @@ export class GameApp {
     const direction = aimPoint.sub(origin).normalize();
 
     network.sendShoot(origin, direction);
+    this.feel.onShot(stats.recoilKick);
     this.spawnImpact(
       origin.clone().add(direction.clone().multiplyScalar(0.7)),
       me.color
@@ -802,6 +848,61 @@ export class GameApp {
     this.viewWeapon.group.visible = this.firstPerson && me.alive;
   }
 
+  private currentWeaponId(): WeaponId {
+    const network = this.network;
+    const me = network?.state?.players.get(network.sessionId ?? '');
+    return me && isWeaponId(me.currentWeaponId) ? me.currentWeaponId : DEFAULT_WEAPON_ID;
+  }
+
+  private currentWeaponStats(): WeaponStats {
+    return getWeaponStats(this.currentWeaponId());
+  }
+
+  /**
+   * Dauerfeuer und Minigun-Anlauf.
+   *
+   * Bei automatischen Waffen wird im Feuerrhythmus geschossen, solange der
+   * Abzug gehalten ist. Das Laufbuendel dreht sichtbar hoch; wann wirklich ein
+   * Schuss faellt (Anlaufzeit, Munition, Feuerrate), entscheidet der Server.
+   */
+  private updateTrigger(delta: number): void {
+    const network = this.network;
+    const me = network?.state?.players.get(network.sessionId ?? '');
+    if (!me || !me.alive) return;
+
+    const stats = this.currentWeaponStats();
+    const holding = Boolean(this.input?.triggerHeld) && !this.buildController.active;
+
+    if (stats.spinUpMs > 0) {
+      const targetSpeed = holding ? 30 : 0;
+      this.spinSpeed += (targetSpeed - this.spinSpeed) * Math.min(1, delta * 9);
+    } else {
+      this.spinSpeed *= Math.exp(-10 * delta);
+      if (this.spinSpeed < 0.2) this.spinSpeed = 0;
+    }
+
+    this.spinAngle += this.spinSpeed * delta;
+    this.viewWeapon.setSpin(this.spinAngle);
+
+    if (!holding || !stats.automatic) return;
+    this.shoot();
+  }
+
+  /** Zielfernrohr nur mit Sniper, in der Egoperspektive und auf Shift. */
+  private updateScope(): void {
+    const network = this.network;
+    const me = network?.state?.players.get(network.sessionId ?? '');
+    const stats = this.currentWeaponStats();
+    const aiming = Boolean(this.input?.aiming) && !this.buildController.active;
+
+    const scoped = Boolean(me?.alive) && this.firstPerson && stats.zoomFov > 0 && aiming;
+    if (scoped === this.scoped) return;
+
+    this.scoped = scoped;
+    this.hud.setScope(scoped);
+    this.input?.setSensitivityScale(scoped ? 0.45 : 1);
+  }
+
   /** Schwierigkeit der KI durchschalten (Taste N). */
   private cycleDifficulty = (): void => {
     const next = nextDifficultyId(this.currentDifficulty());
@@ -816,6 +917,10 @@ export class GameApp {
   /** Perspektive wechseln (Taste V). */
   private toggleView = (): void => {
     this.firstPerson = !this.firstPerson;
+    this.scoped = false;
+    this.hud.setScope(false);
+    this.input?.setSensitivityScale(1);
+    this.feel.reset();
 
     if (this.firstPerson) {
       this.input?.setPitchLimits(CAMERA.firstPerson.pitchMin, CAMERA.firstPerson.pitchMax);
@@ -844,7 +949,12 @@ export class GameApp {
     this.hud.setHealth(PLAYER.maxHp);
   }
 
-  private spawnImpact(position: THREE.Vector3, color: number): void {
+  private spawnImpact(
+    position: THREE.Vector3,
+    color: number,
+    radius = 0.3,
+    maxLife = GameApp.IMPACT_LIFETIME
+  ): void {
     const material = new THREE.MeshBasicMaterial({
       color,
       transparent: true,
@@ -853,11 +963,11 @@ export class GameApp {
       depthWrite: false,
     });
 
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 10), material);
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 10, 10), material);
     mesh.position.copy(position);
     this.scene.add(mesh);
 
-    this.impacts.push({ mesh, life: 0, maxLife: GameApp.IMPACT_LIFETIME });
+    this.impacts.push({ mesh, life: 0, maxLife });
   }
 
   private handleResize = (): void => {
@@ -883,6 +993,10 @@ export class GameApp {
   private static resolveServerUrl(): string {
     const configured = import.meta.env.VITE_SERVER_URL as string | undefined;
     if (configured) return configured;
+
+    // Test- und Sonderbetrieb: ?server=ws://127.0.0.1:2568
+    const fromQuery = new URLSearchParams(window.location.search).get('server');
+    if (fromQuery && /^wss?:\/\//.test(fromQuery)) return fromQuery;
 
     const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
     return `${protocol}://${window.location.hostname}:${NETWORK.port}`;

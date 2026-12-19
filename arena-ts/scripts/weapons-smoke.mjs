@@ -1,0 +1,147 @@
+#!/usr/bin/env node
+/**
+ * Laufzeitpruefung fuer das neue Waffen-System gegen den echten Server.
+ *
+ * Deckt ab, was reine Rechentests nicht sehen:
+ * - Waffenwechsel auf Sniper, Minigun und Rakete kommt im Schema an
+ * - Sniper erzeugt ein Tracer-Projektil mit Geschossabfall
+ * - Minigun schiesst erst nach dem Anlauf (keine Munition vorher)
+ * - Rakete explodiert und der Server meldet die Druckwelle
+ *
+ * Aufruf bei laufendem Server: pnpm test:weapons
+ */
+
+import { Client } from 'colyseus.js';
+
+const PORT = Number(process.env.PORT ?? 2567);
+const ENDPOINT = `ws://127.0.0.1:${PORT}`;
+const ROOM = 'arena';
+
+const failures = [];
+const watchdog = setTimeout(() => {
+  console.error('Abbruch: Gesamtlaufzeit ueberschritten (60 s)');
+  process.exit(1);
+}, 60000);
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function check(label, condition, extra) {
+  console.log(`[${condition ? 'OK  ' : 'FAIL'}] ${label}${extra === undefined ? '' : ` -> ${extra}`}`);
+  if (!condition) failures.push(label);
+}
+
+async function waitFor(description, predicate, timeoutMs = 4000) {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    const value = await predicate();
+    if (value) return value;
+    await sleep(30);
+  }
+  throw new Error(`Timeout: ${description}`);
+}
+
+function shot(me, direction = { x: 0, y: 0, z: -1 }) {
+  return {
+    x: me.x,
+    y: me.y + 1.15,
+    z: me.z,
+    dx: direction.x,
+    dy: direction.y,
+    dz: direction.z,
+  };
+}
+
+async function main() {
+  const client = new Client(ENDPOINT);
+  const room = await client.create(ROOM, { name: 'Waffen-Pruefer', bots: 0 });
+
+  await waitFor('Zustand mit einem Spieler', () => room.state?.players?.size === 1);
+  const me = room.state.players.get(room.sessionId);
+
+  // --- Sniper -----------------------------------------------------------
+  room.send('switch-weapon', { weaponId: 'sniper' });
+  await waitFor('Sniper aktiv', () => me.currentWeaponId === 'sniper');
+  check('Sniper ist ausgeruestet', me.currentWeaponId === 'sniper', me.currentWeaponId);
+  check('Sniper hat fuenf Schuss', me.ammo === 5, String(me.ammo));
+
+  room.send('shoot', shot(me));
+  const tracer = await waitFor('Tracer-Projektil', () => {
+    const list = [...room.state.projectiles.values()];
+    return list.find((projectile) => projectile.kind === 'tracer') ?? null;
+  });
+
+  check('Sniper schiesst ein Tracer-Projektil', tracer.kind === 'tracer', tracer.kind);
+  check('Sniper-Projektil hat Geschossabfall', tracer.gravityScale > 0, String(tracer.gravityScale));
+  check('Sniper-Projektil ist sehr schnell', Math.hypot(tracer.vx, tracer.vy, tracer.vz) > 100,
+    Math.hypot(tracer.vx, tracer.vy, tracer.vz).toFixed(0));
+
+  // --- Minigun ----------------------------------------------------------
+  room.send('switch-weapon', { weaponId: 'minigun' });
+  await waitFor('Minigun aktiv', () => me.currentWeaponId === 'minigun');
+  check('Minigun ist ausgeruestet', me.currentWeaponId === 'minigun', me.currentWeaponId);
+  check('Minigun hat 150 Schuss', me.ammo === 150, String(me.ammo));
+
+  const ammoBeforeSpin = me.ammo;
+
+  // 300 ms Dauerfeuer-Anfragen: der Anlauf darf noch keine Munition kosten
+  for (let index = 0; index < 6; index += 1) {
+    room.send('shoot', shot(me));
+    await sleep(50);
+  }
+  check('waehrend des Anlaufs keine Munition verbraucht', me.ammo === ammoBeforeSpin,
+    `${ammoBeforeSpin} -> ${me.ammo}`);
+
+  // weitere 600 ms: jetzt muss sie schiessen
+  for (let index = 0; index < 12; index += 1) {
+    room.send('shoot', shot(me));
+    await sleep(50);
+  }
+  check('nach dem Anlauf schiesst die Minigun', me.ammo < ammoBeforeSpin,
+    `${ammoBeforeSpin} -> ${me.ammo}`);
+
+  // --- Rakete -----------------------------------------------------------
+  let explosion = null;
+  room.onMessage('explosion', (message) => {
+    explosion = message;
+  });
+
+  room.send('switch-weapon', { weaponId: 'rocket' });
+  await waitFor('Rakete aktiv', () => me.currentWeaponId === 'rocket');
+  check('Raketenwerfer ist ausgeruestet', me.currentWeaponId === 'rocket', me.currentWeaponId);
+  check('Raketenwerfer hat drei Schuss', me.ammo === 3, String(me.ammo));
+
+  // senkrecht auf den Boden: Explosion kommt sofort
+  room.send('shoot', shot(me, { x: 0, y: -1, z: 0 }));
+
+  const blast = await waitFor('Explosion', () => explosion, 3000).catch(() => null);
+  check('Rakete meldet eine Explosion', blast !== null);
+  check('Explosionsradius ist 4,5 m', blast !== null && Math.abs(blast.radius - 4.5) < 1e-6,
+    blast ? String(blast.radius) : '-');
+  check('Explosion traegt den Schuetzen', blast !== null && blast.byId === room.sessionId,
+    blast ? String(blast.byId) : '-');
+
+  // --- Zurueck auf Pistole ---------------------------------------------
+  room.send('switch-weapon', { weaponId: 'pistol' });
+  await waitFor('Pistole aktiv', () => me.currentWeaponId === 'pistol');
+  check('Wechsel zurueck funktioniert', me.currentWeaponId === 'pistol', me.currentWeaponId);
+
+  room.leave(true);
+
+  console.log('');
+  if (failures.length > 0) {
+    console.log(`FEHLGESCHLAGEN (${failures.length}):`);
+    for (const failure of failures) console.log(`  - ${failure}`);
+    clearTimeout(watchdog);
+    process.exit(1);
+  }
+
+  console.log('Waffen-System laeuft: Anlauf, Tracer, Rakete und Explosion belegt.');
+  clearTimeout(watchdog);
+  process.exit(0);
+}
+
+main().catch((error) => {
+  console.error('Testabbruch:', error?.message ?? error);
+  clearTimeout(watchdog);
+  process.exit(1);
+});

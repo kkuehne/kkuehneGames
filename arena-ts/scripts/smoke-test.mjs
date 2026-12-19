@@ -129,7 +129,15 @@ async function main() {
   check('Pistole erzeugt ein Projektil', pistolShots.length === 1, String(pistolShots.length));
   check('Pistole macht 25 Schaden', pistolShots[0]?.damage === 25, String(pistolShots[0]?.damage));
   check('Projektil kennt seine Waffe', pistolShots[0]?.weaponId === 'pistol', pistolShots[0]?.weaponId);
-  check('Projektil traegt eigene Geschwindigkeit', pistolShots[0]?.speed === 34, String(pistolShots[0]?.speed));
+  const pistolSpeed = pistolShots[0]
+    ? Math.hypot(pistolShots[0].vx, pistolShots[0].vy, pistolShots[0].vz)
+    : 0;
+  check('Projektil traegt eigene Geschwindigkeit', pistolSpeed > 45 && pistolSpeed < 60,
+    pistolSpeed.toFixed(1));
+  // Schema-Zahlen sind float32 - deshalb mit Toleranz pruefen
+  check('Pistolenkugel hat leichten Fall', Math.abs((pistolShots[0]?.gravityScale ?? 0) - 0.45) < 1e-3,
+    String(pistolShots[0]?.gravityScale));
+  check('Pistolenkugel ist ein Bullet', pistolShots[0]?.kind === 'bullet', String(pistolShots[0]?.kind));
 
   // Waffenwechsel: Schrotflinte
   roomA.send('switch-weapon', { weaponId: 'shotgun' });
@@ -150,8 +158,10 @@ async function main() {
   check('Schrotflinte erzeugt 5 Projektile', shotgunShots.length === 5, String(shotgunShots.length));
   check('jedes Schrotprojektil macht 16 Schaden', shotgunShots.every((shot) => shot.damage === 16),
     shotgunShots.map((shot) => shot.damage).join(','));
-  check('Streuung verteilt die Kugeln', new Set(shotgunShots.map((shot) => shot.dx.toFixed(3))).size > 1,
-    shotgunShots.map((shot) => shot.dx.toFixed(3)).join(' / '));
+  check('Streuung verteilt die Kugeln', new Set(shotgunShots.map((shot) => shot.vx.toFixed(3))).size > 1,
+    shotgunShots.map((shot) => shot.vx.toFixed(2)).join(' / '));
+  check('Schrot fliegt als Pellet mit Fall', shotgunShots.every((shot) => shot.kind === 'pellet' && shot.gravityScale > 0),
+    `${shotgunShots[0]?.kind} / ${shotgunShots[0]?.gravityScale}`);
   check('Munition nach Schrotschuss ist 5', roomA.state.players.get(roomA.sessionId).ammo === 5,
     String(roomA.state.players.get(roomA.sessionId).ammo));
 

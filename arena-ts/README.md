@@ -48,7 +48,9 @@ arena-ts/
 │       ├── index.ts            Colyseus-Server, bindet an 0.0.0.0:2567
 │       ├── rooms/GameRoom.ts   Spielregeln: Treffer, HP, Respawn, Waffen
 │       ├── schema/GameState.ts Re-Export der Schema-Klassen
-│       ├── weapons/            BaseWeapon + Pistol/Shotgun/Blaster + Inventory
+│       ├── weapons/            BaseWeapon + Pistol/Shotgun/Blaster/Sniper/
+│       │                       Minigun/Rocket + Inventory
+│       ├── projectiles/        ProjectilePhysics: Fall, Zuendung, Schadensabfall
 │       ├── building/           BuildingPiece + BuildingSystem
 │       └── ai/                 BotManager, BotController, BotBrain, BotPerception,
 │                               NavGrid, Pathfinder, BuildBlueprints
@@ -62,6 +64,8 @@ arena-ts/
 │       ├── entities/PlayerEntity.ts  Figur + Namensschild + Lebensbalken
 │       ├── entities/HealthBar3D.ts   wiederverwendbarer 3D-Lebensbalken
 │       ├── weapons/WeaponAttachment.ts 3D-Waffe je nach Waffe
+│       ├── weapons/WeaponFeel.ts        Rueckstoss, Kamerawackeln, Zoom
+│       ├── entities/ProjectileEntity.ts Projektil-Optik je Typ (Tracer, Rakete, Schrot)
 │       ├── building/BuildController.ts Modus, Bauteil, Drehung, Zielfeld
 │       ├── building/BuildPreview.ts    halbtransparente Vorschau
 │       ├── building/BuildingView.ts    platzierte Bauteile aus dem Zustand
@@ -93,9 +97,10 @@ arena-ts/
 | **Maus** | umsehen, Klick ins Bild fängt die Maus (Pointer Lock) |
 | **Linksklick** | schießen (im Baumodus: bauen) |
 | **Rechtsklick halten** | Schnellbau: Vorschau, Rad wechselt das Bauteil, R dreht, loslassen baut |
-| **1 / 2 / 3** | Pistole, Schrotflinte, Blaster (im Baumodus: Wand, Boden, Rampe) |
+| **1 – 6** | Pistole, Schrotflinte, Blaster, Sniper, Minigun, Rakete (im Baumodus: Wand, Boden, Rampe) |
 | **Mausrad** | Waffe durchschalten (im Baumodus oder bei Schnellbau: Bauteil) |
 | **R** | nachladen (im Baumodus oder bei Schnellbau: um 90° drehen) |
+| **Shift** | Zielfernrohr (nur Sniper, Egoperspektive) |
 | **B** / **Q** | Baumodus an/aus |
 | **Y / X / C** | Wand, Boden, Rampe direkt wählen |
 | **V** | Perspektive umschalten (First / Third Person) |
@@ -117,15 +122,36 @@ weiter nach oben und unten schauen (bis ±1,25 rad) als im Orbit der Außenansic
 
 Drei Waffen, definiert in `shared/weapons/WeaponTypes.ts` (`WeaponStats`):
 
-| Waffe | Schaden | Feuerrate | Tempo | Streuung | Projektile | Magazin | Nachladen |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| **Pistole** | 25 | 190 ms | 34 | 0,012 | 1 | 12 | 1200 ms |
-| **Schrotflinte** | 16 | 750 ms | 26 | 0,14 | **5** | 6 | 1800 ms |
-| **Blaster** | 10 | 90 ms | 46 | 0,035 | 1 | 24 | 1000 ms |
+| Waffe | Taste | Schaden | Feuerrate | Tempo | Magazin | Ballistik |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Pistole** | 1 | 25 | 190 ms | 55 | 12 | leichter Fall, Abfall ab 16 m |
+| **Schrotflinte** | 2 | 16 × 5 | 750 ms | 32 | 6 | starker Fall, ab 10 m bricht der Schaden ein |
+| **Blaster** | 3 | 10 | 90 ms | 46 | 24 | gerade, kein Abfall, Dauerfeuer |
+| **Scharfschütze** | 4 | 85 | 1500 ms | 170 | 5 | schnurgerade mit leichtem Fall, Zoom (Shift) |
+| **Minigun** | 5 | 8 | 65 ms | 70 | 150 | 450 ms Anlauf, Dauerfeuer |
+| **Raketenwerfer** | 6 | 75 + Splash | 1500 ms | 18 → 52 | 3 | zündet durch, explodiert mit 4,5 m Radius |
 
 Die Schrotflinte macht pro Kugel weniger Schaden, auf kurze Distanz zusammen aber
-80 (5 × 16) – dafür langsam und weit gestreut. Der Blaster ist das Gegenteil:
-viele schnelle, schwache Schüsse.
+80 (5 × 16) – ab 10 m verliert jedes Schrot linear bis 22 m auf 12 % (1,9 Schaden).
+Der Blaster ist das Gegenteil: viele schnelle, schwache Schüsse ohne Abfall.
+
+### Ballistik pro Projektil
+
+Jedes Projektil trägt seine eigenen Werte im Schema (`gravityScale`, `acceleration`,
+`maxSpeed`, `damageFalloffStart/End/Min`, `distance`, `kind`, `explosionRadius`).
+Der Server rechnet pro Tick und pro Projektil:
+
+1. **Beschleunigung** entlang der Flugrichtung (Rakete: 18 → 52 Einheiten/s).
+2. **Deckel** auf `maxSpeed`.
+3. **Schwerkraft** als `-9,81 × gravityScale` auf `vy` (Sniper 0,5 · Schrot 1,6 ·
+   Blaster 0).
+4. **Schadensabfall** über die zurückgelegte Strecke: linear von `start` bis `end`
+   auf `min`.
+
+Treffer laufen weiter über einen Raycast pro Tick (kein Tunneln), die Strecke bis
+zum Treffer zählt in den Abfall. Raketen lösen beim Aufschlag eine Druckwelle aus:
+am Zentrum 55 % des Basisschadens, linear auf 0 am Radiusrand, für Spieler **und**
+Bauteile. Clients bekommen dafür das Ereignis `explosion`.
 
 ### Server
 
@@ -133,8 +159,11 @@ viele schnelle, schwache Schüsse.
 BaseWeapon          tryFire() · reload() · update() · spawnProjectiles() [abstrakt]
 ├── PistolWeapon    ein präziser Schuss
 ├── ShotgunWeapon   5 Projektile mit weiter Streuung
-└── BlasterWeapon   ein sehr schnelles Projektil
-WeaponInventory     hält alle drei + activeWeaponId, switchTo() · reset()
+├── BlasterWeapon   ein sehr schnelles Projektil
+├── SniperWeapon    ein Schuss, hoher Rückstoß
+├── MinigunWeapon   450 ms Anlauf, dann Dauerfeuer
+└── RocketWeapon    langsamer Start, Explosion beim Aufschlag
+WeaponInventory     hält alle sechs + activeWeaponId, switchTo() · reset()
 ```
 
 Jeder Spieler hat im `GameRoom` eine `WeaponInventory`. Sie entscheidet über
@@ -144,18 +173,34 @@ Respawn (dort komplett: Waffe zurück auf Pistole, Munition voll).
 
 ### Schema
 
-`Player` trägt vier neue Felder, die automatisch zu allen Clients laufen:
+`Player` trägt vier Felder, die automatisch zu allen Clients laufen:
 `currentWeaponId`, `ammo`, `isReloading`, `reloadEndsAt`. Aus `reloadEndsAt`
 berechnet der Client seinen Fortschrittsbalken, ohne eigene Timer-Logik.
-`Projectile` trägt jetzt `damage`, `speed` und `weaponId` – deshalb kann jede
-Kugel anders fliegen und treffen.
+`Projectile` trägt Geschwindigkeit (`vx/vy/vz`), Ballistik, Flugstrecke, Optik-Typ
+und Explosionsradius – deshalb fliegt und trifft jede Kugel anders.
 
 ### Client
 
 `WeaponAttachment` baut die Modelle aus Primitiven und hängt sie an die
 `PlayerEntity` – Pistole mit kurzem Lauf, Schrotflinte mit zwei breiten Läufen,
-Blaster mit langem Rohr und leuchtender Spitze. `Hud` zeigt Name, Munition und
-einen Nachladebalken unten rechts.
+Blaster mit langem Rohr, Sniper mit Zielfernrohr, Minigun mit sechs drehenden
+Läufen, Raketenwerfer als dickes Rohr. `Hud` zeigt Name, Munition und einen
+Nachladebalken unten rechts.
+
+### Waffengefühl (Client)
+
+- **Rückstoß:** `WeaponFeel` legt pro Schuss einen Kick auf die Kamera
+  (`recoilKick` in Grad, Sniper 7°, Rakete 6°, Pistole 1,1°) und baut ihn
+  exponentiell ab. Die Maus-Eingabe bleibt unberührt.
+- **Kamerawackeln:** Explosionen im Radius von 28 m schütteln die Kamera, je näher
+  desto stärker.
+- **Lauftempo:** `moveSpeedMultiplier` bremst schwere Waffen (Sniper 0,8×,
+  Minigun 0,68×, Rakete 0,72×).
+- **Zielfernrohr:** Shift mit dem Scharfschützen zieht das FOV auf 28°, blendet
+  die Scope-Maske ein und senkt die Maus-Empfindlichkeit auf 45 %.
+- **Projektil-Optik:** `ProjectileEntity` zeichnet je Typ anders – weiße
+  Tracer mit Schweif (Sniper), dunkle Schrotkugeln, farbige Plasmaspur
+  (Blaster/Minigun), Rakete mit glühendem Heck und Rauchfahne.
 
 ## Bau-System
 
@@ -485,12 +530,14 @@ pnpm test:brain     # 22 Pruefungen: Sensorik, Zustaende, Waffenwahl, Pfade
 pnpm test:pathing   # 28 Pruefungen: NavGrid, A*, Umwege, zerstoerte Wand
 pnpm test:blueprint # 26 Pruefungen: Reihenfolge, 250-ms-Takt, Hochgrund
 pnpm test:follower  # 6 Pruefungen: Follower laeuft in echter Physik um die Kiste
+pnpm test:ballistics # 48 Pruefungen: Abfall, Schwerkraft, Zuendung, Anlauf, Explosion
 ```
 
 Navigation im echten Server (Server muss laufen):
 
 ```bash
 pnpm test:nav       # drei Bots, 20 s: Strecke, Stillstand, Arena-Grenze
+pnpm test:weapons   # Sniper-Tracer, Minigun-Anlauf, Raketenexplosion
 ```
 
 ## Hinweise

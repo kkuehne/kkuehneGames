@@ -53,6 +53,10 @@ export class InputController {
   private locked = false;
   /** Rechtsklick gehalten -> Schnellbau-Vorschau laeuft */
   private rightDown = false;
+  /** Linksklick gehalten -> Dauerfeuer moeglich */
+  private leftDown = false;
+  /** Maus-Empfindlichkeit (Zielfernrohr zoomt runter) */
+  private sensitivityScale = 1;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -72,6 +76,21 @@ export class InputController {
 
   public get pointerLocked(): boolean {
     return this.locked;
+  }
+
+  /** Abzug gehalten? Fuer Waffen mit Dauerfeuer und Minigun-Anlauf. */
+  public get triggerHeld(): boolean {
+    return this.leftDown;
+  }
+
+  /** Shift gehalten? Zielfernrohr beim Scharfschuetzen. */
+  public get aiming(): boolean {
+    return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+  }
+
+  /** Empfindlichkeit skalieren (1 = normal, 0.45 = Zielfernrohr). */
+  public setSensitivityScale(scale: number): void {
+    this.sensitivityScale = Math.max(0.1, Math.min(3, scale));
   }
 
   public get movement(): MovementInput {
@@ -179,19 +198,24 @@ export class InputController {
 
   private handleBlur = (): void => {
     this.keys.clear();
+    this.leftDown = false;
     this.cancelQuickBuild();
   };
 
   private handlePointerLockChange = (): void => {
     this.locked = document.pointerLockElement === this.canvas;
-    if (!this.locked) this.cancelQuickBuild();
+    if (!this.locked) {
+      this.leftDown = false;
+      this.cancelQuickBuild();
+    }
   };
 
   private handleMouseMove = (event: MouseEvent): void => {
     if (!this.locked) return;
 
-    this.yaw -= event.movementX * CAMERA.mouseSensitivity;
-    const nextPitch = this.pitch + event.movementY * CAMERA.mouseSensitivity * 0.8;
+    this.yaw -= event.movementX * CAMERA.mouseSensitivity * this.sensitivityScale;
+    const nextPitch =
+      this.pitch + event.movementY * CAMERA.mouseSensitivity * 0.8 * this.sensitivityScale;
     this.pitch = Math.min(this.pitchMax, Math.max(this.pitchMin, nextPitch));
   };
 
@@ -199,6 +223,7 @@ export class InputController {
     if (!this.locked) return;
 
     if (event.button === 0) {
+      this.leftDown = true;
       this.handlers.onPrimaryAction();
       return;
     }
@@ -212,9 +237,15 @@ export class InputController {
   };
 
   private handleMouseUp = (event: MouseEvent): void => {
-    if (event.button !== 2 || !this.rightDown) return;
-    this.rightDown = false;
-    this.handlers.onQuickBuildEnd();
+    if (event.button === 0) {
+      this.leftDown = false;
+      return;
+    }
+
+    if (event.button === 2 && this.rightDown) {
+      this.rightDown = false;
+      this.handlers.onQuickBuildEnd();
+    }
   };
 
   private cancelQuickBuild(): void {
