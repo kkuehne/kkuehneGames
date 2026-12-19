@@ -110,12 +110,26 @@ function stat(value, fallback = NaN) {
   check('Abfall ist monoton',
     damageFalloffFactor(12, 10, 22, 0.12) > damageFalloffFactor(18, 10, 22, 0.12));
 
-  check('Schrot: 16 m kosten mehr als die Haelfte des Schadens',
-    Math.abs(damageAtDistance(16, 16, 10, 22, 0.12) - 8.96) < 0.01,
-    damageAtDistance(16, 16, 10, 22, 0.12).toFixed(2));
-  check('Schrot: 22 m bringt nur noch 12 Prozent',
-    Math.abs(damageAtDistance(16, 22, 10, 22, 0.12) - 1.92) < 0.01,
-    damageAtDistance(16, 22, 10, 22, 0.12).toFixed(2));
+  // Schrot mit den echten Waffenwerten: eine Garbe = alle Pellets zusammen
+  const volley = (distance: number): number =>
+    WEAPONS.shotgun.projectilesPerShot *
+    damageAtDistance(
+      WEAPONS.shotgun.damage,
+      distance,
+      WEAPONS.shotgun.damageFalloffStart,
+      WEAPONS.shotgun.damageFalloffEnd,
+      WEAPONS.shotgun.damageFalloffMin
+    );
+
+  check('Schrot auf 4 m: Garbe macht ueber 100 Schaden', volley(4) > 100, volley(4).toFixed(1));
+  check('Schrot auf 4 m: volle 144 Schaden',
+    Math.abs(volley(4) - 144) < 1e-6, volley(4).toFixed(1));
+  check('Schrot auf 18 m: unter 25 Schaden', volley(18) < 25, volley(18).toFixed(1));
+  check('Schrot auf 16 m: nur noch 15 Prozent',
+    Math.abs(volley(16) - 144 * 0.15) < 1e-6, volley(16).toFixed(1));
+  check('Schrot faellt zwischen 5 und 16 m monoton',
+    volley(5) > volley(10) && volley(10) > volley(15),
+    `${volley(5).toFixed(1)} > ${volley(10).toFixed(1)} > ${volley(15).toFixed(1)}`);
   check('Pistole verliert nur wenig',
     damageAtDistance(25, 40, 16, 34, 0.7) === 25 * 0.7,
     damageAtDistance(25, 40, 16, 34, 0.7).toFixed(2));
@@ -260,7 +274,15 @@ function stat(value, fallback = NaN) {
   check('Rakete explodiert', rocket.explosionRadius > 0, String(rocket.explosionRadius));
 
   const shotgun: WeaponStats = WEAPONS.shotgun;
-  check('Schrot feuert acht Projektile', shotgun.projectilesPerShot === 8);
+  check('Schrot feuert zwoelf Projektile', shotgun.projectilesPerShot === 12,
+    String(shotgun.projectilesPerShot));
+  check('Schrot hat eine breite Garbe', shotgun.spread >= 0.08, String(shotgun.spread));
+  check('Schrot schiesst langsam (900 ms)', shotgun.fireRateMs === 900,
+    String(shotgun.fireRateMs));
+  check('Schrot macht den Traeger schneller', shotgun.moveSpeedMultiplier > 1,
+    String(shotgun.moveSpeedMultiplier));
+  check('Schrot-Garbe wiegt 144 Schaden', shotgun.damage * shotgun.projectilesPerShot === 144,
+    String(shotgun.damage * shotgun.projectilesPerShot));
   check('Schrot durchschlaegt eine Wand', shotgun.pierce === 1, String(shotgun.pierce));
   check('nur Schrot hat Durchschlag',
     WEAPON_ORDER.filter((id) => id !== 'shotgun').every((id) => WEAPONS[id].pierce === 0));
@@ -289,7 +311,7 @@ function stat(value, fallback = NaN) {
     dps(WEAPONS.blaster).toFixed(1));
   check('Minigun liegt bei etwa 108 DPS', Math.abs(dps(WEAPONS.minigun) - 107.7) < 1.5,
     dps(WEAPONS.minigun).toFixed(1));
-  check('Schrot bringt 120 DPS im Nahkampf', Math.abs(dps(WEAPONS.shotgun) - 120) < 1,
+  check('Schrot bringt 160 DPS im Nahkampf', Math.abs(dps(WEAPONS.shotgun) - 160) < 1,
     dps(WEAPONS.shotgun).toFixed(1));
   check('Sniper toetet mit einem Schuss', WEAPONS.sniper.damage >= 100,
     String(WEAPONS.sniper.damage));

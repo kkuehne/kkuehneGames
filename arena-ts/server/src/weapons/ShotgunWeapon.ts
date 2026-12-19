@@ -4,10 +4,13 @@ import { WEAPONS } from '@arena/shared/weapons/WeaponTypes';
 import { BaseWeapon, buildShot, type FireContext } from './BaseWeapon.ts';
 
 /**
- * Schrotflinte - Nahkampf.
- * Fuenf Schuhe mit breiter Streuung. Jedes einzelne macht weniger Schaden,
- * zusammen auf kurze Distanz dafuer deutlich mehr. Ab 10 m faellt der Schaden
- * pro Schrot massiv ab, ab 22 m bleibt fast nichts uebrig.
+ * Schrotflinte - kompromisslose Nahkampfwaffe.
+ *
+ * Zwoelf Schuhe pro Schuss mit 12 Schaden: eine volle Garbe macht 144 Schaden
+ * und toetet unter 5 m sofort. Dafuer faellt der Schaden steil ab (ab 5 m linear,
+ * ab 16 m nur noch 15 % = 1,8 pro Schuss) und die Feuerrate ist mit 900 ms
+ * traege. Der Traeger laeuft 6 % schneller, damit er den Nahkampf erzwingen kann.
+ * Jeder Schuh traegt `pierce = 1` und kommt durch eine Wand.
  */
 export class ShotgunWeapon extends BaseWeapon {
   constructor() {

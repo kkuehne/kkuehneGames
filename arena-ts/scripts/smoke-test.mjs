@@ -149,13 +149,13 @@ async function main() {
   roomA.send('shoot', { x: 0, y: 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
   await waitFor(
     'Schrotflinte verschiest alle Kugeln',
-    () => collectProjectiles(roomA.state).filter((shot) => shot.weaponId === 'shotgun').length >= 8,
+    () => collectProjectiles(roomA.state).filter((shot) => shot.weaponId === 'shotgun').length >= 12,
     2000
   );
 
   // Nur die Schrotkugeln zaehlen - die alte Pistolenkugel kann noch fliegen
   const shotgunShots = collectProjectiles(roomA.state).filter((shot) => shot.weaponId === 'shotgun');
-  check('Schrotflinte erzeugt 8 Projektile', shotgunShots.length === 8, String(shotgunShots.length));
+  check('Schrotflinte erzeugt 12 Projektile', shotgunShots.length === 12, String(shotgunShots.length));
   check('jedes Schrotprojektil macht 12 Schaden', shotgunShots.every((shot) => shot.damage === 12),
     shotgunShots.map((shot) => shot.damage).join(','));
   check('Streuung verteilt die Kugeln', new Set(shotgunShots.map((shot) => shot.vx.toFixed(3))).size > 1,
