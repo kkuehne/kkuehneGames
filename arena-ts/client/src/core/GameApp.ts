@@ -84,8 +84,6 @@ export class GameApp {
   private readonly buildingView: BuildingView;
   private readonly buildPreview: BuildPreview;
   private readonly buildController = new BuildController();
-  /** Rechtsklick gehalten: Vorschau laeuft, Loslassen baut */
-  private quickPreview = false;
   /** Rechtsklick waermt das Laufbuendel vor (Minigun) */
   private spinHeld = false;
 
@@ -199,11 +197,7 @@ export class GameApp {
       onBuildPiece: this.selectBuildPiece,
       onToggleBuild: this.toggleBuildMode,
       onCycleDifficulty: this.cycleDifficulty,
-      onQuickBuildStart: this.quickBuildStart,
-      onQuickBuildEnd: this.quickBuildEnd,
-      onQuickBuildCancel: this.quickBuildCancel,
-      onQuickBuildRotate: this.quickBuildRotate,
-      onQuickBuildCycle: this.quickBuildCycle,
+      onQuickBuild: this.quickBuild,
       onToggleView: this.toggleView,
     });
     this.input.setPitchLimits(CAMERA.firstPerson.pitchMin, CAMERA.firstPerson.pitchMax);
@@ -670,9 +664,7 @@ export class GameApp {
     this.syncPieceColliders(state);
 
     // Vorschau auch beim gehaltenen Rechtsklick (Schnellbau ohne Baumodus)
-    const previewing = this.buildController.active || this.quickPreview;
-
-    if (!previewing) {
+    if (!this.buildController.active) {
       this.buildPreview.setVisible(false);
       this.hud.setBuildMode(false, this.buildController.pieceName, this.buildController.rotationY);
       return;
@@ -683,11 +675,7 @@ export class GameApp {
     const valid = target.insideArena && !occupied;
 
     this.buildPreview.update(this.buildController.pieceType, target, valid);
-    this.hud.setBuildMode(
-      this.buildController.active,
-      this.buildController.pieceName,
-      this.buildController.rotationY
-    );
+    this.hud.setBuildMode(true, this.buildController.pieceName, this.buildController.rotationY);
   }
 
   /** Bauteile als echte Collider in die lokale Physik uebernehmen. */
@@ -721,15 +709,16 @@ export class GameApp {
     }
   }
 
-  private placeBuild = (): void => {
+  /** Baut das gewaehlte Teil vor der Figur. true = Auftrag ging an den Server. */
+  private placeBuild = (): boolean => {
     const network = this.network;
     const me = network?.state?.players.get(network.sessionId ?? '');
-    if (!network || !me || !me.alive) return;
+    if (!network || !me || !me.alive) return false;
 
     const target = this.buildController.computeTarget(this.position, this.input?.yaw ?? 0);
     if (!target.insideArena) {
-      this.hud.setStatus('Ausserhalb der Arena');
-      return;
+      this.hud.setStatus('Bauen nicht moeglich: ausserhalb der Arena');
+      return false;
     }
 
     network.sendBuild({
@@ -739,84 +728,29 @@ export class GameApp {
       gridZ: target.gridZ,
       rotationY: this.buildController.rotationY,
     });
+
+    return true;
   };
 
   /**
-   * Rechtsklick gedrueckt: Vorschau aufziehen, ohne den Baumodus zu wechseln.
-   * Im Baumodus dreht Rechtsklick das Bauteil - gebaut wird dort mit Linksklick.
+   * Rechtsklick: sofort das gewaehlte Bauteil setzen (ohne Baumodus).
+   * Bauteil und Drehung kommen aus dem Baumodus; Standard ist Wand, 0 Grad.
    */
-  private quickBuildStart = (): void => {
-    if (this.buildController.active) {
-      this.buildController.rotate();
-      this.hud.setBuildMode(true, this.buildController.pieceName, this.buildController.rotationY);
-      this.hud.setStatus(`Baumodus: ${this.buildController.pieceName} ${this.buildController.rotationY} Grad`);
-      return;
-    }
-
-    // Rechtsklick baut immer - unabhaengig von der Waffe. Zielfernrohr und
-    // Vorwaermen liegen auf Shift, damit Bauen nie blockiert wird.
-    this.quickPreview = true;
-    this.hud.setStatus(
-      `Schnellbau: ${this.buildController.pieceName} - Mausrad wechselt, R dreht, loslassen baut`
-    );
-  };
-
-  /** Rechtsklick losgelassen: jetzt wird gebaut. */
-  private quickBuildEnd = (): void => {
-    if (!this.quickPreview) return;
-    this.quickPreview = false;
-
+  private quickBuild = (): void => {
     const pieceName = this.buildController.pieceName;
-    this.placeBuild();
-    this.hud.setStatus(`Schnellbau: ${pieceName}`);
-  };
+    const sent = this.placeBuild();
 
-  /** Rechtsklick abgebrochen (Fokus/Pointer Lock weg): nichts bauen. */
-  private quickBuildCancel = (): void => {
-    if (this.quickPreview) {
-      this.quickPreview = false;
-      this.hud.setStatus('Schnellbau abgebrochen');
-    }
-  };
-
-  /** R waehrend gehaltenem Rechtsklick: drehen statt nachladen. */
-  private quickBuildRotate = (): void => {
-    if (!this.quickPreview) {
-      this.reload();
-      return;
-    }
-    this.buildController.rotate();
-    this.hud.setStatus(
-      `Schnellbau: ${this.buildController.pieceName} ${this.buildController.rotationY} Grad (R dreht weiter)`
-    );
-  };
-
-  /** Mausrad waehrend gehaltenem Rechtsklick: Bauteil wechseln. */
-  private quickBuildCycle = (direction: 1 | -1): void => {
-    if (!this.quickPreview) return;
-
-    const index = BUILD_ORDER.indexOf(this.buildController.pieceType);
-    const next = BUILD_ORDER[(index + direction + BUILD_ORDER.length) % BUILD_ORDER.length];
-    if (!next) return;
-
-    this.buildController.choose(next);
-    this.hud.setStatus(`Schnellbau: ${this.buildController.pieceName} - loslassen baut`);
+    // Bei Ablehnung steht die Begruendung schon in der Statuszeile
+    if (sent) this.hud.setStatus(`Schnellbau: ${pieceName}`);
   };
 
   private toggleBuildMode = (): void => {
-    this.quickPreview = false;
     const active = this.buildController.toggle();
     this.hud.setBuildMode(active, this.buildController.pieceName, this.buildController.rotationY);
     this.hud.setStatus(active ? `Baumodus: ${this.buildController.pieceName}` : 'Waffenmodus');
   };
 
   private selectBuildPiece = (type: BuildPieceType): void => {
-    if (this.quickPreview) {
-      this.buildController.choose(type);
-      this.hud.setStatus(`Schnellbau: ${this.buildController.pieceName} - loslassen baut`);
-      return;
-    }
-
     this.buildController.selectType(type);
     this.hud.setBuildMode(true, this.buildController.pieceName, this.buildController.rotationY);
     this.hud.setStatus(`Baumodus: ${this.buildController.pieceName}`);

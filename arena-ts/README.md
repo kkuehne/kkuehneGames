@@ -96,10 +96,10 @@ arena-ts/
 | **Leertaste** | springen, auch auf Kisten |
 | **Maus** | umsehen, Klick ins Bild fängt die Maus (Pointer Lock) |
 | **Linksklick** | schießen (im Baumodus: bauen) |
-| **Rechtsklick halten** | Schnellbau – immer, mit jeder Waffe (Vorschau, Rad wechselt, R dreht, loslassen baut) |
+| **Rechtsklick** | Schnellbau: setzt sofort das gewählte Bauteil (Standard Wand, zuletzt gewählte Drehung) |
 | **1 – 6** | Pistole, Schrotflinte, Blaster, Sniper, Minigun, Rakete (im Baumodus: Wand, Boden, Rampe) |
-| **Mausrad** | Waffe durchschalten (im Baumodus oder bei Schnellbau: Bauteil) |
-| **R** | nachladen (im Baumodus oder bei Schnellbau: um 90° drehen) |
+| **Mausrad** | Waffe durchschalten (im Baumodus: Bauteil) |
+| **R** | nachladen (im Baumodus: um 90° drehen) |
 | **Shift** | Zielfernrohr (Sniper) bzw. Vorwärmen (Minigun) |
 | **B** / **Q** | Baumodus an/aus |
 | **Y / X / C** | Wand, Boden, Rampe direkt wählen |
@@ -278,21 +278,18 @@ schaffen oder auf Kisten und Bauwerke zu kommen.
 | **Mausrad** | Bauteil durchschalten (im Waffenmodus: Waffe) |
 | **R** | Bauteil um 90° drehen (im Waffenmodus: nachladen) |
 | **Linksklick** | bauen (im Waffenmodus: schießen) |
-| **Rechtsklick halten** | Drehen (wie R); im Waffenmodus Schnellbau |
+| **Rechtsklick** | Drehen (wie R); im Waffenmodus Schnellbau |
 
 ### Schnellbau per Rechtsklick
 
-Rechtsklick **halten** zeigt immer die grün/rote Bauvorschau, ohne den Waffenmodus
-zu verlassen — auch mit Sniper oder Minigun. Zielfernrohr und Vorwärmen liegen auf
-**Shift**. Während der Vorschau:
+Ein **Rechtsklick setzt sofort** das gewählte Bauteil — ohne Baumodus, mit jeder
+Waffe (auch Sniper/Minigun; Zielfernrohr und Vorwärmen liegen auf **Shift**).
+Bauteil und Drehung stellst du im Baumodus ein (`B`, dann `1/2/3`, `Y/X/C`, `R`);
+der Schnellbau merkt sich die letzte Wahl.
 
-- **Mausrad** wechselt Wand → Boden → Rampe (im Waffenmodus sonst die Waffe)
-- **R** dreht um 90° (im Waffenmodus sonst nachladen)
-- **1/2/3** oder **Y/X/C** wählen ebenfalls ein Bauteil, ohne den Baumodus zu öffnen
-
-**Loslassen baut.** Geht dabei der Fokus oder der Pointer Lock verloren, wird die
-Vorschau verworfen und nichts gebaut — kein Fehlklick beim Alt-Tab. Im Baumodus
-dreht Rechtsklick stattdessen; gebaut wird dort mit Linksklick.
+Wird das Feld abgelehnt, steht der Grund in der Statuszeile („ausserhalb der
+Arena", „belegt", „limit"). Im Baumodus dreht Rechtsklick stattdessen; gebaut wird
+dort mit Linksklick.
 
 Das Zielfeld liegt 4,6 m vor der Figur, gerundet aufs Raster, auf der eigenen
 Fußhöhe. Der Blickwinkel nach oben/unten zählt bewusst nicht mit — sonst würde man
