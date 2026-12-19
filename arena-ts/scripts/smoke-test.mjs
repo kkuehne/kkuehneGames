@@ -75,8 +75,9 @@ async function main() {
   const clientA = new Client(ENDPOINT);
   const clientB = new Client(ENDPOINT);
 
-  const roomA = await clientA.joinOrCreate(ROOM, { name: 'Pruefer A' });
-  const roomB = await clientB.joinOrCreate(ROOM, { name: 'Pruefer B' });
+  // Eigener Raum ohne Bots: die uebrigen Pruefungen sollen deterministisch bleiben
+  const roomA = await clientA.create(ROOM, { name: 'Pruefer A', bots: 0 });
+  const roomB = await clientB.joinById(roomA.roomId, { name: 'Pruefer B' });
 
   check('beide Clients sind verbunden', roomA.roomId === roomB.roomId, roomA.roomId);
 
@@ -333,6 +334,98 @@ async function main() {
   check('nur noch ein Spieler nach Verlassen', roomA.state.players.size === 1, String(roomA.state.players.size));
 
   roomA.leave(true);
+
+  // --- KI-Bots ---
+  console.log('');
+  console.log('-- KI-Bots --');
+
+  const botRoom = await clientA.create(ROOM, { name: 'BotPruefer' });
+  await sleep(600);
+
+  const allBots = [];
+  botRoom.state.players.forEach((player) => {
+    if (player.isBot) allBots.push(player);
+  });
+
+  check('drei Bots spawnen', allBots.length === 3, String(allBots.length));
+  check('Bots sind rot', allBots.every((bot) => bot.color === 0xef4444),
+    allBots.map((bot) => bot.color.toString(16)).join(','));
+  check('Bots haben eigene Namen', allBots.every((bot) => bot.name.length > 3),
+    allBots.map((bot) => bot.name).join(', '));
+  check('Bots starten mit 100 HP', allBots.every((bot) => bot.hp === 100 && bot.alive),
+    allBots.map((bot) => bot.hp).join(','));
+  check('Bots tragen Waffen', allBots.every((bot) => typeof bot.currentWeaponId === 'string' && bot.ammo > 0),
+    allBots.map((bot) => `${bot.currentWeaponId}:${bot.ammo}`).join(', '));
+  check('Schwierigkeit steht im Zustand', botRoom.state.difficulty === 'normal', botRoom.state.difficulty);
+
+  // Schwierigkeit umschalten
+  const difficultyChange = once(botRoom, 'difficulty-changed', 2500).catch((error) => ({ error: error.message }));
+  botRoom.send('set-difficulty', { difficulty: 'hard' });
+  const changed = await difficultyChange;
+  check('Schwierigkeit laesst sich umschalten', changed.id === 'hard' && changed.name === 'Schwer', JSON.stringify(changed));
+
+  // der Zustand kommt als Patch etwas spaeter als die Nachricht
+  await waitFor('Schwierigkeit im Zustand', () => botRoom.state.difficulty === 'hard', 2500).catch(() => null);
+  check('neue Schwierigkeit im Zustand', botRoom.state.difficulty === 'hard', botRoom.state.difficulty);
+
+  // ungueltiger Wert wird ignoriert
+  botRoom.send('set-difficulty', { difficulty: 'unmoeglich' });
+  await sleep(400);
+  check('ungueltige Schwierigkeit wird abgelehnt', botRoom.state.difficulty === 'hard', botRoom.state.difficulty);
+
+  botRoom.send('set-difficulty', { difficulty: 'easy' });
+  await waitFor('leicht im Zustand', () => botRoom.state.difficulty === 'easy', 2500).catch(() => null);
+  check('auch leicht ist waehlbar', botRoom.state.difficulty === 'easy', botRoom.state.difficulty);
+
+  // Bewegen sie sich?
+  const startPositions = new Map();
+  allBots.forEach((bot) => startPositions.set(bot.id, { x: bot.x, z: bot.z }));
+  await sleep(1200);
+
+  let moved = 0;
+  botRoom.state.players.forEach((player) => {
+    if (!player.isBot) return;
+    const start = startPositions.get(player.id);
+    if (!start) return;
+    if (Math.hypot(player.x - start.x, player.z - start.z) > 0.5) moved += 1;
+  });
+  check('Bots bewegen sich durch die Arena', moved >= 2, `${moved} von 3`);
+
+  // Einen Bot erlegen: vier Pistolentreffer
+  const victim = [...botRoom.state.players.values()].find((player) => player.isBot);
+  const myScoreBefore = botRoom.state.players.get(botRoom.sessionId).score;
+
+  let hits = 0;
+  for (let attempt = 0; attempt < 24 && victim.hp > 0; attempt += 1) {
+    // direkt vor den Bot stellen und feuern
+    botRoom.send('state', { x: victim.x, y: 0, z: victim.z + 1.8, ry: 0 });
+    await sleep(60);
+    botRoom.send('shoot', { x: victim.x, y: 1.15, z: victim.z + 1.8, dx: 0, dy: 0, dz: -1 });
+    await sleep(240);
+    if (victim.hp < (hits === 0 ? 100 : 100 - hits * 25) + 1) hits += 1;
+
+    const me = botRoom.state.players.get(botRoom.sessionId);
+    if (me.ammo === 0) {
+      botRoom.send('reload', {});
+      await sleep(900);
+    }
+  }
+
+  check('Bot nimmt Schaden', victim.hp < 100, String(victim.hp));
+
+  await waitFor('Bot wird eliminiert', () => victim.alive === false, 6000).catch(() => null);
+  check('Bot wird bei 0 HP eliminiert', victim.alive === false && victim.hp === 0,
+    `${victim.hp} HP / alive=${victim.alive}`);
+
+  const meAfter = botRoom.state.players.get(botRoom.sessionId);
+  check('Treffer auf Bots geben Punkte', meAfter.score > myScoreBefore,
+    `${myScoreBefore} -> ${meAfter.score}`);
+
+  await waitFor('Bot wird wiederbelebt', () => victim.alive === true, 6000).catch(() => null);
+  check('Bot lebt nach drei Sekunden wieder', victim.alive === true && victim.hp === 100,
+    `${victim.hp} HP / alive=${victim.alive}`);
+
+  botRoom.leave(true);
 
   console.log('');
   if (failures.length > 0) {

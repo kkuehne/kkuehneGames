@@ -15,9 +15,15 @@ import {
 } from '@arena/shared/config/GameConfig';
 import { clamp, isInsideCrate, randomSpawn } from '@arena/shared/utils/ArenaMath';
 import { isWeaponId, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
+import {
+  DEFAULT_DIFFICULTY,
+  getBotDifficulty,
+  isBotDifficultyId,
+} from '@arena/shared/ai/BotDifficulty';
 
 import { BuildingPieceSchema, GameState, Player, Projectile } from '../schema/GameState.ts';
 import { BuildingSystem, type BuildRequest } from '../building/BuildingSystem.ts';
+import { BotManager } from '../ai/BotManager.ts';
 import { WeaponInventory, type ShotSpec } from '../weapons/WeaponInventory.ts';
 
 /** Was der Client an Position und Blickrichtung schickt. */
@@ -45,6 +51,15 @@ export interface SwitchWeaponMessage {
 
 export interface JoinOptions {
   name?: string;
+  /** Wie viele KI-Gegner der Raum erzeugen soll (Standard 3) */
+  bots?: number;
+  /** Schwierigkeit der KI: 'easy' | 'normal' | 'hard' */
+  difficulty?: string;
+}
+
+/** Nachricht zum Umschalten der Schwierigkeit */
+export interface SetDifficultyMessage {
+  difficulty: string;
 }
 
 const isFiniteNumber = (value: unknown): value is number =>
@@ -61,14 +76,22 @@ export class GameRoom extends Room<GameState> {
   private readonly crates: readonly CrateDefinition[] = CRATES;
   private readonly inventories = new Map<string, WeaponInventory>();
   private readonly building = new BuildingSystem();
+  private readonly bots = new BotManager();
   private nextProjectileId = 1;
   private joinedCount = 0;
 
-  public override onCreate(): void {
+  public override onCreate(options: JoinOptions = {}): void {
     this.setState(new GameState());
     this.maxClients = ROOM.maxClients;
     this.setPatchRate(1000 / ROOM.patchRateHz);
     this.setSimulationInterval((deltaMs) => this.simulate(deltaMs / 1000), 1000 / ROOM.simulationHz);
+
+    const botCount = typeof options.bots === 'number' ? options.bots : 3;
+    const difficulty = isBotDifficultyId(options.difficulty) ? options.difficulty : DEFAULT_DIFFICULTY;
+
+    this.bots.setDifficulty(difficulty);
+    this.state.difficulty = difficulty;
+    this.bots.spawnAll(this.state, botCount);
 
     this.onMessage('state', (client: Client, message: PlayerStateMessage) => {
       this.handleState(client, message);
@@ -88,6 +111,10 @@ export class GameRoom extends Room<GameState> {
 
     this.onMessage('build', (client: Client, message: BuildRequest) => {
       this.handleBuild(client, message);
+    });
+
+    this.onMessage('set-difficulty', (client: Client, message: SetDifficultyMessage) => {
+      this.handleSetDifficulty(client, message);
     });
   }
 
@@ -136,6 +163,7 @@ export class GameRoom extends Room<GameState> {
   public override onDispose(): void {
     this.inventories.clear();
     this.building.clear();
+    this.bots.removeAll(this.state);
     console.log('[GameRoom] Raum geschlossen');
   }
 
@@ -211,6 +239,22 @@ export class GameRoom extends Room<GameState> {
     this.syncWeaponState(player, inventory);
   }
 
+  /** Schwierigkeit der KI umstellen - gilt sofort fuer alle Bots. */
+  private handleSetDifficulty(client: Client, message: SetDifficultyMessage): void {
+    if (!this.state.players.has(client.sessionId)) return;
+    if (!message || !isBotDifficultyId(message.difficulty)) return;
+    if (!this.bots.setDifficulty(message.difficulty)) return;
+
+    this.state.difficulty = message.difficulty;
+    const preset = getBotDifficulty(message.difficulty);
+
+    this.broadcast('difficulty-changed', {
+      id: preset.id,
+      name: preset.name,
+      byId: client.sessionId,
+    });
+  }
+
   /** Baut ein Bauteil, wenn das Rasterfeld frei ist. */
   private handleBuild(client: Client, message: BuildRequest): void {
     const player = this.state.players.get(client.sessionId);
@@ -283,10 +327,15 @@ export class GameRoom extends Room<GameState> {
     player.reloadEndsAt = inventory.reloadFinishedAt;
   }
 
+  /** Waffeninventar eines Menschen oder Bots. */
+  private inventoryFor(playerId: string): WeaponInventory | undefined {
+    return this.inventories.get(playerId) ?? this.bots.getInventory(playerId);
+  }
+
   private spawnProjectile(ownerId: string, owner: Player, shot: ShotSpec): void {
     const projectile = new Projectile();
     projectile.ownerId = ownerId;
-    projectile.weaponId = this.inventories.get(ownerId)?.currentId ?? '';
+    projectile.weaponId = owner.currentWeaponId;
     projectile.color = owner.color;
     projectile.damage = shot.damage;
     projectile.speed = shot.speed;
@@ -345,8 +394,8 @@ export class GameRoom extends Room<GameState> {
     for (const key of finished) this.state.projectiles.delete(key);
 
     this.state.players.forEach((player) => {
-      const inventory = this.inventories.get(player.id);
-      if (inventory) {
+      const inventory = this.inventoryFor(player.id);
+      if (inventory && !player.isBot) {
         inventory.update(now);
         this.syncWeaponState(player, inventory);
       }
@@ -354,6 +403,13 @@ export class GameRoom extends Room<GameState> {
       if (player.alive) return;
       if (player.respawnAt === 0 || now < player.respawnAt) return;
       this.respawn(player);
+    });
+
+    // KI-Gegner bewegen sich nach den menschlichen Spielern
+    this.bots.update(now, deltaSeconds, {
+      state: this.state,
+      pieces: this.building.asPlacedPieces(),
+      spawnProjectile: (ownerId, owner, shot) => this.spawnProjectile(ownerId, owner, shot),
     });
   }
 
@@ -426,10 +482,14 @@ export class GameRoom extends Room<GameState> {
     player.alive = true;
     player.respawnAt = 0;
 
-    const inventory = this.inventories.get(player.id);
-    if (inventory) {
-      inventory.reset();
-      this.syncWeaponState(player, inventory);
+    if (this.bots.onRespawn(player.id)) {
+      // Bot: Waffe und Munition hat der BotManager zurueckgesetzt
+    } else {
+      const inventory = this.inventories.get(player.id);
+      if (inventory) {
+        inventory.reset();
+        this.syncWeaponState(player, inventory);
+      }
     }
 
     this.broadcast('player-respawned', {

@@ -37,6 +37,8 @@ export class Player extends Schema {
   @type('number') hp: number = 100;
   @type('number') score: number = 0;
   @type('boolean') alive: boolean = true;
+  /** true = KI-Gegner, false = menschlicher Spieler */
+  @type('boolean') isBot: boolean = false;
   /** Zeitstempel (ms), ab dem wiederbelebt wird; 0 = lebt */
   @type('number') respawnAt: number = 0;
 
@@ -71,4 +73,6 @@ export class GameState extends Schema {
   @type({ map: Player }) players = new MapSchema<Player>();
   @type({ map: Projectile }) projectiles = new MapSchema<Projectile>();
   @type({ map: BuildingPieceSchema }) buildings = new MapSchema<BuildingPieceSchema>();
+  /** Schwierigkeit der KI-Gegner: 'easy' | 'normal' | 'hard' */
+  @type('string') difficulty: string = 'normal';
 }

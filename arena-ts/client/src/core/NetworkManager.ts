@@ -1,6 +1,7 @@
 import { Client, type Room } from 'colyseus.js';
 
 import { NETWORK } from '@arena/shared/config/GameConfig';
+import type { BotDifficultyId } from '@arena/shared/ai/BotDifficulty';
 import type { BuildPieceType } from '@arena/shared/building/BuildingConfig';
 import type { GameState } from '@arena/shared/schema/GameState';
 import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
@@ -49,9 +50,10 @@ export class NetworkManager {
     this.client = new Client(serverUrl);
   }
 
-  public async connect(playerName?: string): Promise<Room<GameState>> {
+  public async connect(playerName?: string, difficulty?: BotDifficultyId): Promise<Room<GameState>> {
     const room = await this.client.joinOrCreate<GameState>(NETWORK.roomName, {
       name: playerName,
+      difficulty,
     });
     this.room = room;
     return room;
@@ -120,6 +122,17 @@ export class NetworkManager {
 
   public onBuildPlaced(callback: (message: { id: string; type: string }) => void): void {
     this.room?.onMessage<{ id: string; type: string }>('build-placed', callback);
+  }
+
+  /** Schwierigkeit der KI umschalten. */
+  public sendSetDifficulty(difficulty: BotDifficultyId): void {
+    this.room?.send('set-difficulty', { difficulty });
+  }
+
+  public onDifficultyChanged(
+    callback: (message: { id: string; name: string; byId: string }) => void
+  ): void {
+    this.room?.onMessage<{ id: string; name: string; byId: string }>('difficulty-changed', callback);
   }
 
   public onWeaponFired(callback: (message: WeaponFiredMessage) => void): void {

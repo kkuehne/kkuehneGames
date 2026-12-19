@@ -19,6 +19,8 @@ export interface InputHandlers {
   onBuildPiece: (type: BuildPieceType) => void;
   /** B oder Q: Baumodus umschalten */
   onToggleBuild: () => void;
+  /** N: Schwierigkeit der KI durchschalten */
+  onCycleDifficulty: () => void;
   /** V: Perspektive */
   onToggleView: () => void;
 }
@@ -133,6 +135,11 @@ export class InputController {
 
     if (event.code === 'KeyB' || event.code === 'KeyQ') {
       this.handlers.onToggleBuild();
+      return;
+    }
+
+    if (event.code === 'KeyN') {
+      this.handlers.onCycleDifficulty();
       return;
     }
 

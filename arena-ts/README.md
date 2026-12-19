@@ -40,6 +40,7 @@ arena-ts/
 │   ├── weapons/WeaponTypes.ts  WeaponStats + WEAPONS (pistol, shotgun, blaster)
 │   ├── building/BuildingConfig.ts  Raster, Bauteil-Typen, Einrasten
 │   ├── building/BuildingMath.ts    begehbare Flaechen, Wandkollision, Treffer
+│   ├── ai/BotDifficulty.ts     Schwierigkeitsstufen der KI
 │   └── utils/ArenaMath.ts      Kollisionen, Kisten, Startpunkte, Streuung
 ├── server/
 │   └── src/
@@ -47,7 +48,8 @@ arena-ts/
 │       ├── rooms/GameRoom.ts   Spielregeln: Treffer, HP, Respawn, Waffen
 │       ├── schema/GameState.ts Re-Export der Schema-Klassen
 │       ├── weapons/            BaseWeapon + Pistol/Shotgun/Blaster + Inventory
-│       └── building/           BuildingPiece + BuildingSystem
+│       ├── building/           BuildingPiece + BuildingSystem
+│       └── ai/                 BotManager + BotController
 ├── client/
 │   └── src/
 │       ├── main.ts             Einstiegspunkt
@@ -158,6 +160,7 @@ schaffen oder auf Kisten und Bauwerke zu kommen.
 | Taste | Wirkung |
 | --- | --- |
 | **B** oder **Q** | Baumodus an/aus |
+| **N** | Schwierigkeit der KI durchschalten |
 | **1 / 2 / 3** oder **Y / X / C** | Wand · Boden · Rampe |
 | **Mausrad** | Bauteil durchschalten (im Waffenmodus: Waffe) |
 | **R** | Bauteil um 90° drehen (im Waffenmodus: nachladen) |
@@ -217,6 +220,41 @@ einzeln X und Z – man bleibt also nicht hart an einer Kante hängen.
 
 Die Höhe wird ausserhalb der Grundfläche auf die Kante geklemmt und **nicht**
 fortgeschrieben – daneben steht man auf dem Boden, nicht auf der verlängerten Schräge.
+
+## KI-Gegner
+
+Drei Bots sind von Anfang an in der Arena: **Roter Wolf** (Pistole), **Rote Klaue**
+(Schrotflinte) und **Roter Schatten** (Blaster) – rote Figuren mit eigenen Namen,
+🤖 im Scoreboard.
+
+Sie wandern zufällig umher, weichen Kisten und Bauwerken aus, visieren den nächsten
+Spieler an (Menschen zuerst), halten Abstand, laufen dabei seitlich und schießen nur,
+wenn die Sichtlinie frei ist. Ein Bot ist ein echter Eintrag in `state.players`
+(`isBot = true`) – Schaden, Eliminierung, Respawn nach 3 Sekunden und Punkte laufen
+deshalb durch exakt dieselben Wege wie bei menschlichen Spielern.
+
+### Schwierigkeiten
+
+Umschalten mit **N** (gilt sofort für alle Bots) oder beim Beitritt über die URL:
+`http://localhost:5173/?difficulty=hard`.
+
+| Stufe | Reaktion | Zielfehler | Schussweite | Sicht | Tempo | Abstand |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Leicht** | 900 ms | 0,13 rad | 14 | 20 | 0,55× | 9 |
+| **Normal** | 450 ms | 0,055 rad | 20 | 26 | 0,72× | 7 |
+| **Schwer** | 200 ms | 0,02 rad | 26 | 32 | 0,92× | 5 |
+
+Die Werte stehen in `shared/ai/BotDifficulty.ts`; der Client zeigt die aktive Stufe im
+Scoreboard an. Ohne Reaktionszeit und Zielfehler wären die Bots unspielbar genau –
+mit den Standardwerten („Normal") überlebt man im freien Feld einige Sekunden statt
+gar nicht.
+
+### Warum Bots normale Spieler sind
+
+`BotManager` legt sie beim Start des Raums in `state.players` und ruft in jedem
+Simulationsschritt `BotController.update()` auf. Weil sie normale Schema-Einträge
+sind, braucht der Client keine Sonderbehandlung: Figur, Lebensbalken, Namensschild
+und Scoreboard funktionieren unverändert.
 
 ## Spielregeln
 
@@ -278,6 +316,11 @@ komplette Waffen-Reset beim Respawn.
 Für das Bau-System: Platzieren von Wand und Boden mit den richtigen HP, Ablehnung
 belegter Felder und Feldern ausserhalb der Arena, Zerstörung einer Wand nach vier
 Treffern (4 × 25 Schaden) sowie der Nachweis, dass der Boden daneben stehen bleibt.
+
+Für die KI: drei Bots mit roter Farbe, eigenen Namen, HP und Waffen, nachweisbare
+Bewegung, Schaden durch Spielertreffer, Eliminierung, Punkte und Wiederbelebung nach
+drei Sekunden. Dazu das Umschalten der Schwierigkeit – inklusive Ablehnung
+ingueltiger Werte.
 
 Typprüfung:
 

@@ -27,6 +27,13 @@ import {
   WEAPON_ORDER,
   type WeaponId,
 } from '@arena/shared/weapons/WeaponTypes';
+import {
+  DEFAULT_DIFFICULTY,
+  getBotDifficulty,
+  isBotDifficultyId,
+  nextDifficultyId,
+  type BotDifficultyId,
+} from '@arena/shared/ai/BotDifficulty';
 
 import { PlayerEntity } from '../entities/PlayerEntity.ts';
 import { Hud } from '../ui/Hud.ts';
@@ -145,6 +152,7 @@ export class GameApp {
       onCycle: this.cycleSelection,
       onBuildPiece: this.selectBuildPiece,
       onToggleBuild: this.toggleBuildMode,
+      onCycleDifficulty: this.cycleDifficulty,
       onToggleView: this.toggleView,
     });
     this.input.setPitchLimits(CAMERA.firstPerson.pitchMin, CAMERA.firstPerson.pitchMax);
@@ -156,7 +164,7 @@ export class GameApp {
     this.network = new NetworkManager(GameApp.resolveServerUrl());
 
     try {
-      await this.network.connect();
+      await this.network.connect(undefined, GameApp.resolveDifficulty());
     } catch (error) {
       console.error('Verbindung fehlgeschlagen:', error);
       this.hud.setConnected(false);
@@ -201,6 +209,11 @@ export class GameApp {
 
     this.network.onBuildRejected((message) => {
       this.hud.setStatus(`Bauen abgelehnt: ${message.reason}`);
+    });
+
+    this.network.onDifficultyChanged((message) => {
+      this.hud.setDifficulty(message.name);
+      this.hud.setStatus(`KI-Schwierigkeit: ${message.name}`);
     });
   }
 
@@ -255,6 +268,7 @@ export class GameApp {
     }
 
     this.hud.setScoreboard(players, ownId);
+    this.hud.setDifficulty(getBotDifficulty(this.currentDifficulty()).name);
     this.updateWeaponHud();
     this.updateBuilding(state);
     this.updateLocalMovement(delta);
@@ -685,6 +699,17 @@ export class GameApp {
     this.viewWeapon.group.visible = this.firstPerson && me.alive;
   }
 
+  /** Schwierigkeit der KI durchschalten (Taste N). */
+  private cycleDifficulty = (): void => {
+    const next = nextDifficultyId(this.currentDifficulty());
+    this.network?.sendSetDifficulty(next);
+  };
+
+  private currentDifficulty(): BotDifficultyId {
+    const value = this.network?.state?.difficulty;
+    return isBotDifficultyId(value) ? value : DEFAULT_DIFFICULTY;
+  }
+
   /** Perspektive wechseln (Taste V). */
   private toggleView = (): void => {
     this.firstPerson = !this.firstPerson;
@@ -732,6 +757,11 @@ export class GameApp {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
   };
+
+  private static resolveDifficulty(): BotDifficultyId {
+    const configured = new URLSearchParams(window.location.search).get('difficulty');
+    return isBotDifficultyId(configured) ? configured : DEFAULT_DIFFICULTY;
+  }
 
   private static resolveServerUrl(): string {
     const configured = import.meta.env.VITE_SERVER_URL as string | undefined;

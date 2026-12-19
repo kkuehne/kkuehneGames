@@ -89,6 +89,12 @@ canvas {
   color: #7dd3fc;
 }
 
+#scoreboard .difficulty {
+  margin: 0 0 8px;
+  font-size: 0.72rem;
+  color: #8ea6c9;
+}
+
 #info {
   left: 50%;
   bottom: 16px;
@@ -120,8 +126,7 @@ canvas {
   min-width: 190px;
 }
 
-#weaponName {
-  margin: 0;
+#weaponName {  margin: 0;
   font-size: 1rem;
   font-weight: 700;
   color: #e8eefc;

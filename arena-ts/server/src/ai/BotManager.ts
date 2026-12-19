@@ -1,0 +1,132 @@
+import { SPAWN_POINTS } from '@arena/shared/config/GameConfig';
+import {
+  DEFAULT_DIFFICULTY,
+  getBotDifficulty,
+  type BotDifficultyId,
+  type BotDifficultyPreset,
+} from '@arena/shared/ai/BotDifficulty';
+import type { PlacedPiece } from '@arena/shared/building/BuildingMath';
+import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
+
+import type { GameState, Player } from '../schema/GameState.ts';
+import type { ShotSpec } from '../weapons/BaseWeapon.ts';
+import type { WeaponInventory } from '../weapons/WeaponInventory.ts';
+import { BotController } from './BotController.ts';
+
+export interface BotSpawnConfig {
+  name: string;
+  weaponId: WeaponId;
+}
+
+const DEFAULT_BOTS: readonly BotSpawnConfig[] = [
+  { name: 'Roter Wolf', weaponId: 'pistol' },
+  { name: 'Rote Klaue', weaponId: 'shotgun' },
+  { name: 'Roter Schatten', weaponId: 'blaster' },
+];
+
+export interface BotWorldUpdate {
+  state: GameState;
+  pieces: readonly PlacedPiece[];
+  spawnProjectile: (ownerId: string, owner: Player, shot: ShotSpec) => void;
+}
+
+/**
+ * BotManager - haelt die KI-Gegner des Raums.
+ *
+ * Er legt die Bots als normale Spieler in den Zustand (deshalb sehen Clients sie
+ * wie Mitspieler) und ruft in jedem Simulationsschritt ihre Steuerung auf.
+ */
+export class BotManager {
+  private readonly bots = new Map<string, BotController>();
+  private readonly configs: readonly BotSpawnConfig[];
+  private difficultyId: BotDifficultyId;
+
+  constructor(
+    configs: readonly BotSpawnConfig[] = DEFAULT_BOTS,
+    difficulty: BotDifficultyId = DEFAULT_DIFFICULTY
+  ) {
+    this.configs = configs;
+    this.difficultyId = difficulty;
+  }
+
+  public get count(): number {
+    return this.bots.size;
+  }
+
+  public get difficulty(): BotDifficultyPreset {
+    return getBotDifficulty(this.difficultyId);
+  }
+
+  /** Schwierigkeit wechseln - gilt sofort fuer alle vorhandenen Bots. */
+  public setDifficulty(difficulty: BotDifficultyId): boolean {
+    if (difficulty === this.difficultyId) return false;
+
+    this.difficultyId = difficulty;
+    for (const bot of this.bots.values()) bot.setDifficulty(difficulty);
+    return true;
+  }
+
+  public get controllers(): BotController[] {
+    return [...this.bots.values()];
+  }
+
+  /** Erzeugt die Bots und traegt sie in den Zustand ein. */
+  public spawnAll(state: GameState, count = this.configs.length): void {
+    const wanted = Math.max(0, Math.floor(count));
+
+    for (let index = 0; index < wanted; index += 1) {
+      const id = `bot-${index + 1}`;
+      if (this.bots.has(id)) continue;
+
+      const config = this.configs[index % this.configs.length]!;
+      const spawn = SPAWN_POINTS[(index * 3 + 1) % SPAWN_POINTS.length] ?? SPAWN_POINTS[0]!;
+
+      const bot = new BotController({
+        id,
+        name: wanted > this.configs.length ? `${config.name} ${index + 1}` : config.name,
+        spawnX: spawn.x,
+        spawnZ: spawn.z,
+        weaponId: config.weaponId,
+        difficulty: this.difficultyId,
+      });
+
+      this.bots.set(id, bot);
+      state.players.set(id, bot.player);
+
+      console.log(`[BotManager] ${bot.player.name} betritt die Arena (${bot.weaponName})`);
+    }
+  }
+
+  public update(now: number, deltaSeconds: number, world: BotWorldUpdate): void {
+    for (const bot of this.bots.values()) {
+      bot.update(now, deltaSeconds, {
+        players: () => [...world.state.players.values()],
+        pieces: () => world.pieces,
+        spawnProjectile: world.spawnProjectile,
+      });
+    }
+  }
+
+  /** Munition und Waffe eines Bots (der Raum braucht sie beim Respawn). */
+  public getInventory(playerId: string): WeaponInventory | undefined {
+    return this.bots.get(playerId)?.inventory;
+  }
+
+  public getBot(playerId: string): BotController | undefined {
+    return this.bots.get(playerId);
+  }
+
+  /** Nach einem Respawn durch den Raum: Waffe und Munition zuruecksetzen. */
+  public onRespawn(playerId: string): boolean {
+    const bot = this.bots.get(playerId);
+    if (!bot) return false;
+
+    bot.resetAfterRespawn();
+    return true;
+  }
+
+  public removeAll(state: GameState): void {
+    for (const [id] of this.bots) state.players.delete(id);
+    this.bots.clear();
+  }
+}

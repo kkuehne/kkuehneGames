@@ -30,6 +30,8 @@ export class Hud {
   private readonly buildPanel: HTMLElement;
   private readonly buildPiece: HTMLElement;
   private readonly buildRotation: HTMLElement;
+  private readonly difficultyLine: HTMLElement;
+  private lastDifficulty = '';
 
   private lastScoreSignature = '';
   private lastHealth = -1;
@@ -56,6 +58,14 @@ export class Hud {
     this.buildPanel = Hud.require('buildPanel');
     this.buildPiece = Hud.require('buildPiece');
     this.buildRotation = Hud.require('buildRotation');
+    this.difficultyLine = Hud.require('difficultyLine');
+  }
+
+  /** Schwierigkeit der KI anzeigen. */
+  public setDifficulty(name: string): void {
+    if (name === this.lastDifficulty) return;
+    this.lastDifficulty = name;
+    this.difficultyLine.textContent = `KI: ${name}`;
   }
 
   /** Bau-Modus-Anzeige ein- und ausblenden. */
@@ -148,7 +158,8 @@ export class Hud {
 
         const name = document.createElement('span');
         name.className = 'name';
-        name.textContent = player.alive ? player.name : `${player.name} ✝`;
+        const label = player.isBot ? `🤖 ${player.name}` : player.name;
+        name.textContent = player.alive ? label : `${label} ✝`;
 
         const points = document.createElement('span');
         points.className = 'points';
