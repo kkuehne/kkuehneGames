@@ -49,6 +49,11 @@ export class BuildController {
     this.active = true;
   }
 
+  /** Bauteil waehlen, ohne den Baumodus einzuschalten (Schnellbau per Rechtsklick). */
+  public choose(type: BuildPieceType): void {
+    this.pieceType = type;
+  }
+
   public rotate(): void {
     this.rotationY = normalizeRotation(this.rotationY + 90);
   }

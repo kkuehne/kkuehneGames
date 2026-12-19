@@ -21,8 +21,16 @@ export interface InputHandlers {
   onToggleBuild: () => void;
   /** N: Schwierigkeit der KI durchschalten */
   onCycleDifficulty: () => void;
-  /** Rechtsklick: sofort das gewaehlte Bauteil setzen */
-  onQuickBuild: () => void;
+  /** Rechtsklick gedrueckt: Vorschau starten (Schnellbau ohne Baumodus) */
+  onQuickBuildStart: () => void;
+  /** Rechtsklick losgelassen: Vorschau beenden und bauen */
+  onQuickBuildEnd: () => void;
+  /** Rechtsklick abgebrochen (Fokus oder Pointer Lock weg) */
+  onQuickBuildCancel: () => void;
+  /** R waehrend Rechtsklick: Bauteil drehen */
+  onQuickBuildRotate: () => void;
+  /** Mausrad waehrend Rechtsklick: Bauteil wechseln */
+  onQuickBuildCycle: (direction: 1 | -1) => void;
   /** V: Perspektive */
   onToggleView: () => void;
 }
@@ -43,6 +51,8 @@ export class InputController {
 
   private readonly keys = new Set<string>();
   private locked = false;
+  /** Rechtsklick gehalten -> Schnellbau-Vorschau laeuft */
+  private rightDown = false;
   /** Linksklick gehalten -> Dauerfeuer moeglich */
   private leftDown = false;
   /** Maus-Empfindlichkeit (Zielfernrohr zoomt runter) */
@@ -59,6 +69,9 @@ export class InputController {
     document.addEventListener('mousemove', this.handleMouseMove);
     document.addEventListener('mousedown', this.handleMouseDown);
     window.addEventListener('mouseup', this.handleMouseUp);
+    // Fallback: manche Browser schlucken das mouseup der rechten Taste im
+    // Pointer Lock - dann baut der pointerup.
+    window.addEventListener('pointerup', this.handlePointerUp);
     this.canvas.addEventListener('click', this.requestLock);
     this.canvas.addEventListener('wheel', this.handleWheel, { passive: false });
     window.addEventListener('contextmenu', this.preventContextMenu);
@@ -118,6 +131,7 @@ export class InputController {
     document.removeEventListener('mousemove', this.handleMouseMove);
     document.removeEventListener('mousedown', this.handleMouseDown);
     window.removeEventListener('mouseup', this.handleMouseUp);
+    window.removeEventListener('pointerup', this.handlePointerUp);
     this.canvas.removeEventListener('click', this.requestLock);
     this.canvas.removeEventListener('wheel', this.handleWheel);
     window.removeEventListener('contextmenu', this.preventContextMenu);
@@ -137,7 +151,8 @@ export class InputController {
     }
 
     if (event.code === 'KeyR') {
-      this.handlers.onSecondaryAction();
+      if (this.rightDown) this.handlers.onQuickBuildRotate();
+      else this.handlers.onSecondaryAction();
       return;
     }
 
@@ -174,7 +189,11 @@ export class InputController {
   private handleWheel = (event: WheelEvent): void => {
     if (!this.locked) return;
     event.preventDefault();
-    this.handlers.onCycle(event.deltaY > 0 ? 1 : -1);
+    const direction = event.deltaY > 0 ? 1 : -1;
+
+    // Rechtsklick gehalten: Bauteil wechseln statt Waffe
+    if (this.rightDown) this.handlers.onQuickBuildCycle(direction);
+    else this.handlers.onCycle(direction);
   };
 
   private handleKeyUp = (event: KeyboardEvent): void => {
@@ -184,12 +203,14 @@ export class InputController {
   private handleBlur = (): void => {
     this.keys.clear();
     this.leftDown = false;
+    this.cancelQuickBuild();
   };
 
   private handlePointerLockChange = (): void => {
     this.locked = document.pointerLockElement === this.canvas;
     if (!this.locked) {
       this.leftDown = false;
+      this.cancelQuickBuild();
     }
   };
 
@@ -211,18 +232,37 @@ export class InputController {
       return;
     }
 
-    // Rechtsklick: sofort bauen (Bauteilwahl und Drehen im Baumodus)
+    // Rechtsklick gedrueckt: Vorschau aufziehen, loslassen baut
     if (event.button === 2) {
       event.preventDefault();
-      this.handlers.onQuickBuild();
+      this.rightDown = true;
+      this.handlers.onQuickBuildStart();
     }
   };
 
   private handleMouseUp = (event: MouseEvent): void => {
     if (event.button === 0) {
       this.leftDown = false;
+      return;
+    }
+
+    if (event.button === 2 && this.rightDown) {
+      this.rightDown = false;
+      this.handlers.onQuickBuildEnd();
     }
   };
+
+  private handlePointerUp = (event: PointerEvent): void => {
+    if (event.button !== 2 || !this.rightDown) return;
+    this.rightDown = false;
+    this.handlers.onQuickBuildEnd();
+  };
+
+  private cancelQuickBuild(): void {
+    if (!this.rightDown) return;
+    this.rightDown = false;
+    this.handlers.onQuickBuildCancel();
+  }
 
   private preventContextMenu = (event: MouseEvent): void => {
     event.preventDefault();
