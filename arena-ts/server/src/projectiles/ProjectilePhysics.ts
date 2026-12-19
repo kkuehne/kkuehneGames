@@ -134,6 +134,30 @@ export interface ShotTrace {
 /** Wie viel Energie ein Projektil pro durchschlagenem Bauteil behaelt. */
 export const PIERCE_RETENTION = 0.6;
 
+/** Achsenparallele Huelle eines Bauteils. */
+export interface BoundsLike {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  minZ: number;
+  maxZ: number;
+}
+
+/**
+ * Abstand eines Punktes zu einer Box (0 = Punkt liegt im Volumen).
+ *
+ * Fuer Explosionen zaehlt der naechste Punkt des Bauteils, nicht sein Mittel-
+ * punkt: eine 4 m breite Wand, deren Mitte 6 m entfernt ist, liegt mit ihrer
+ * Kante trotzdem in einem 4,5-m-Radius.
+ */
+export function distanceToBounds(bounds: BoundsLike, point: Vec3Like): number {
+  const dx = Math.max(bounds.minX - point.x, 0, point.x - bounds.maxX);
+  const dy = Math.max(bounds.minY - point.y, 0, point.y - bounds.maxY);
+  const dz = Math.max(bounds.minZ - point.z, 0, point.z - bounds.maxZ);
+  return Math.hypot(dx, dy, dz);
+}
+
 /**
  * Strahl mit Durchschlag.
  *

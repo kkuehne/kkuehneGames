@@ -9,7 +9,11 @@
 import { GRID_SIZE } from '../shared/building/BuildingConfig.ts';
 import { PLAYER } from '../shared/config/GameConfig.ts';
 import { PhysicsWorld } from '../shared/physics/PhysicsWorld.ts';
-import { explosionReaches, traceShot } from '../server/src/projectiles/ProjectilePhysics.ts';
+import {
+  distanceToBounds,
+  explosionReaches,
+  traceShot,
+} from '../server/src/projectiles/ProjectilePhysics.ts';
 
 const failures = [];
 
@@ -326,6 +330,65 @@ check('Rapier ist initialisiert', PhysicsWorld.isInitialized === true);
 
   check('Kiste stoppt auch mit Durchschlag', trace.hits.length === 1 && trace.stopped === true,
     `${trace.hits.length} / ${trace.hits[0]?.kind}`);
+
+  physics.dispose();
+}
+
+// --- Explosionsradius: naechster Punkt zaehlt ---------------------------
+{
+  // 4 m breite Wand, 0,3 m dick, 4 m hoch, Mittelpunkt im Ursprung
+  const wall = { minX: -2, maxX: 2, minY: 0, maxY: 4, minZ: -0.15, maxZ: 0.15 };
+
+  check('Punkt in der Wand: Abstand 0', distanceToBounds(wall, { x: 0, y: 2, z: 0 }) === 0);
+  check('Kante statt Mittelpunkt zaehlt',
+    Math.abs(distanceToBounds(wall, { x: 6, y: 2, z: 0 }) - 4) < 1e-9,
+    String(distanceToBounds(wall, { x: 6, y: 2, z: 0 })));
+  check('Bauteil mit Kante im 4,5-m-Radius wird erfasst',
+    distanceToBounds(wall, { x: 6, y: 2, z: 0 }) <= 4.5);
+  check('Bauteil ausserhalb bleibt stehen',
+    distanceToBounds(wall, { x: 8, y: 2, z: 0 }) > 4.5,
+    String(distanceToBounds(wall, { x: 8, y: 2, z: 0 })));
+  check('Hoehe zaehlt mit',
+    Math.abs(distanceToBounds(wall, { x: 0, y: 7, z: 0 }) - 3) < 1e-9,
+    String(distanceToBounds(wall, { x: 0, y: 7, z: 0 })));
+}
+
+// --- Zerstoerter Boden: Figur faellt sofort -----------------------------
+{
+  const physics = new PhysicsWorld();
+  physics.addArenaFloor();
+
+  const floorCollider = physics.addBuildingPiece('floor-1', {
+    type: 'floor',
+    gridX: 0,
+    gridY: 1,
+    gridZ: 0,
+    rotationY: 0,
+  });
+
+  const character = physics.createCharacter({ x: 0, z: 0, feetY: 4.35, ownerId: 'victim' });
+  const velocity = { y: 0, grounded: false };
+
+  for (let tick = 0; tick < 30; tick += 1) stepCharacter(physics, character, velocity, { x: 0, z: 0 });
+
+  const standing = physics.getCharacterPosition(character);
+  check('Figur steht auf dem gebauten Boden', Math.abs(standing.feetY - 4.3) < 0.12,
+    standing.feetY.toFixed(2));
+
+  // So entfernt der Raum den Collider bei einer Explosion
+  physics.removeCollider(floorCollider);
+  physics.step(DELTA);
+  velocity.grounded = false;
+
+  for (let tick = 0; tick < 90; tick += 1) stepCharacter(physics, character, velocity, { x: 0, z: 0 });
+
+  const fallen = physics.getCharacterPosition(character);
+  check('ohne Boden faellt die Figur herunter', fallen.feetY < 0.5, fallen.feetY.toFixed(2));
+  check('sie landet auf dem Arena-Boden', Math.abs(fallen.feetY) < 0.15, fallen.feetY.toFixed(2));
+
+  // eigene Kapsel ausblenden, sonst trifft der Strahl die stehende Figur
+  const ray = physics.raycast({ x: 0, y: 6, z: 0 }, { x: 0, y: -1, z: 0 }, 10, 'victim');
+  check('der Weg nach unten ist frei bis zum Arena-Boden', ray?.kind === 'arena', ray?.kind);
 
   physics.dispose();
 }

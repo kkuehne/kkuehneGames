@@ -28,6 +28,7 @@ import { BotManager } from '../ai/BotManager.ts';
 import { NavGrid } from '../ai/NavGrid.ts';
 import {
   advanceVelocity,
+  distanceToBounds,
   directionOf,
   explosionDamageAt,
   explosionReaches,
@@ -540,16 +541,32 @@ export class GameRoom extends Room<GameState> {
       return;
     }
 
-    this.state.buildings.delete(result.piece.id);
+    // damageById hat das Bauteil bereits aus dem BuildingSystem entfernt
+    this.removePieceEverywhere(result.piece.id, shooterId);
+  }
 
-    // Zerstoerte Wand oeffnet den Weg sofort wieder
-    this.nav.removePiece(result.piece.id);
+  /**
+   * Bauteil sofort entfernen - Schema, NavGrid und Rapier-Collider.
+   *
+   * Ohne den Collider fallen Figuren, die auf einem zerschossenen Boden oder
+   * einer Rampe standen, im naechsten Physikschritt herunter.
+   */
+  private destroyPieceById(pieceId: string, byId: string): void {
+    if (!this.building.remove(pieceId)) return;
+    this.removePieceEverywhere(pieceId, byId);
+  }
 
-    const collider = this.pieceColliders.get(result.piece.id);
+  private removePieceEverywhere(pieceId: string, byId: string): void {
+    this.state.buildings.delete(pieceId);
+
+    // Zerstoertes Bauteil oeffnet den Weg sofort wieder
+    this.nav.removePiece(pieceId);
+
+    const collider = this.pieceColliders.get(pieceId);
     if (collider && this.physics) this.physics.removeCollider(collider);
-    this.pieceColliders.delete(result.piece.id);
+    this.pieceColliders.delete(pieceId);
 
-    this.broadcast('build-destroyed', { id: result.piece.id, byId: shooterId });
+    this.broadcast('build-destroyed', { id: pieceId, byId });
   }
 
   /**
@@ -595,16 +612,13 @@ export class GameRoom extends Room<GameState> {
       this.applyDamage(player, byId, damage);
     });
 
+    // Gebaute Bauteile im Radius verschwinden sofort - Waende, Boeden, Rampen.
+    // Statische Arena-Kisten und der Boden sind keine Bauteile und bleiben stehen.
     for (const piece of this.building.all) {
       const bounds = pieceBounds(piece, piece.config);
-      const centerX = (bounds.minX + bounds.maxX) / 2;
-      const centerY = (bounds.minY + bounds.maxY) / 2;
-      const centerZ = (bounds.minZ + bounds.maxZ) / 2;
-      const reach = radius + 1.5;
-      const distance = Math.hypot(centerX - x, centerY - y, centerZ - z);
-      if (distance > reach) continue;
+      if (distanceToBounds(bounds, { x, y, z }) > radius) continue;
 
-      this.damagePieceById(piece.id, base * 0.8 * (1 - distance / reach), byId);
+      this.destroyPieceById(piece.id, byId);
     }
   }
 

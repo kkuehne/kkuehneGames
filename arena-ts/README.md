@@ -152,11 +152,18 @@ Der Server rechnet pro Tick und pro Projektil:
 
 Treffer laufen weiter über einen Raycast pro Tick (kein Tunneln), die Strecke bis
 zum Treffer zählt in den Abfall. Raketen lösen beim Aufschlag eine Druckwelle aus:
-am Zentrum 55 % des Basisschadens, linear auf 0 am Radiusrand, für Spieler **und**
-Bauteile. Clients bekommen dafür das Ereignis `explosion`. Vor dem Splash-Schaden
-prüft der Server per Raycast, ob eine Kiste, ein Bauteil oder ein anderer Körper
-zwischen Explosion und Ziel liegt — Deckung blockt die Druckwelle, die Wand selbst
-nimmt weiter Schaden.
+am Zentrum 55 % des Basisschadens, linear auf 0 am Radiusrand, für Spieler.
+Clients bekommen dafür das Ereignis `explosion`. Vor dem Splash-Schaden prüft der
+Server per Raycast, ob eine Kiste, ein Bauteil oder ein anderer Körper zwischen
+Explosion und Ziel liegt — Deckung blockt die Druckwelle.
+
+**Gebaute Bauteile im Radius verschwinden sofort.** Für sie zählt der *nächste
+Punkt* der Box, nicht der Mittelpunkt (`distanceToBounds`): eine 4 m breite Wand,
+deren Mitte 6 m entfernt ist, liegt mit ihrer Kante trotzdem im 4,5-m-Radius und
+wird zerstört. Wände, Böden und Rampen fallen dabei gemeinsam — inklusive
+Rapier-Collider. Wer auf einem zerstörten Boden oder einer Rampe stand, fällt im
+nächsten Physikschritt herunter. Die statischen Arena-Kisten und der Arena-Boden
+sind keine Bauteile und bleiben unzerstörbar.
 
 **Durchschlag:** Schrotkugeln tragen `pierce = 1`. Der Strahl läuft hinter dem
 getroffenen Bauteil weiter und verliert dabei 40 % Energie (`PIERCE_RETENTION`).
@@ -558,7 +565,7 @@ Rampen-Mathematik ohne Server und Browser:
 
 ```bash
 pnpm test:ramp      # 20 Pruefungen: Steigung, Drehung, Stufen, Kleben
-pnpm test:physics   # 28 Pruefungen: Rapier, Rampe, Raycasts, Splash-Deckung, Durchschlag
+pnpm test:physics   # 38 Pruefungen: Rapier, Raycasts, Splash-Deckung, Durchschlag, Explosionsradius
 pnpm test:brain     # 28 Pruefungen: Sensorik, Zustaende, Waffenwahl, Pfade, Bau-Budget
 pnpm test:pathing   # 28 Pruefungen: NavGrid, A*, Umwege, zerstoerte Wand
 pnpm test:blueprint # 26 Pruefungen: Reihenfolge, 250-ms-Takt, Hochgrund
@@ -570,7 +577,7 @@ Navigation im echten Server (Server muss laufen):
 
 ```bash
 pnpm test:nav       # drei Bots, 20 s: Strecke, Stillstand, Arena-Grenze
-pnpm test:weapons   # Sniper-Tracer, Minigun-Anlauf, Raketenexplosion
+pnpm test:weapons   # Sniper-Tracer, Minigun-Anlauf, Rakete zerstoert Bauteile im Radius
 ```
 
 ## Hinweise

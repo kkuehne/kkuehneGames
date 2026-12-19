@@ -145,8 +145,26 @@ async function main() {
   check('Raketenwerfer ist ausgeruestet', me.currentWeaponId === 'rocket', me.currentWeaponId);
   check('Raketenwerfer hat drei Schuss', me.ammo === 3, String(me.ammo));
 
-  // senkrecht auf den Boden: Explosion kommt sofort
-  room.send('shoot', shot(me, { x: 0, y: -1, z: 0 }));
+  // Zwei Waende: eine im Radius, eine ausserhalb
+  room.send('state', { x: 0, y: 0, z: 0, ry: 0 });
+  await sleep(250);
+  room.send('build', { type: 'wall', gridX: 0, gridY: 0, gridZ: -1, rotationY: 90 });
+  room.send('build', { type: 'wall', gridX: 0, gridY: 0, gridZ: -5, rotationY: 90 });
+
+  const wallIds = await waitFor(
+    'zwei Waende stehen',
+    () => (room.state.buildings.size === 2 ? [...room.state.buildings.keys()] : null),
+    3000
+  );
+
+  const nearWall = wallIds.find((id) => room.state.buildings.get(id).gridZ === -1);
+  const farWall = wallIds.find((id) => room.state.buildings.get(id).gridZ === -5);
+
+  const destroyedIds = [];
+  room.onMessage('build-destroyed', (message) => destroyedIds.push(message.id));
+
+  // Rakete geradeaus in die nahe Wand
+  room.send('shoot', shot(me));
 
   const blast = await waitFor('Explosion', () => explosion, 3000).catch(() => null);
   check('Rakete meldet eine Explosion', blast !== null);
@@ -154,6 +172,14 @@ async function main() {
     blast ? String(blast.radius) : '-');
   check('Explosion traegt den Schuetzen', blast !== null && blast.byId === room.sessionId,
     blast ? String(blast.byId) : '-');
+
+  await waitFor('nahe Wand verschwindet', () => !room.state.buildings.has(nearWall), 3000).catch(() => null);
+  check('Rakete zerstoert das Bauteil im Radius', !room.state.buildings.has(nearWall),
+    String(nearWall));
+  check('Zerstoerung wird als build-destroyed gemeldet', destroyedIds.includes(nearWall),
+    destroyedIds.join(','));
+  check('Bauteil ausserhalb des Radius bleibt stehen', room.state.buildings.has(farWall),
+    String(farWall));
 
   // --- Zurueck auf Pistole ---------------------------------------------
   room.send('switch-weapon', { weaponId: 'pistol' });
