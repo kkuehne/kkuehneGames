@@ -90,3 +90,44 @@ export function explosionDamageAt(baseDamage: number, distance: number, radius: 
   const falloff = 1 - distance / radius;
   return baseDamage * 0.55 * falloff;
 }
+
+/** Minimaler Ausschnitt der Physik, den die Sichtlinienpruefung braucht. */
+export interface RaycastSource {
+  raycast: (
+    origin: Vec3Like,
+    direction: Vec3Like,
+    maxToi: number,
+    ignoreOwnerId?: string | null
+  ) => unknown | null;
+}
+
+/**
+ * Erreicht die Druckwelle das Ziel oder steht Deckung dazwischen?
+ *
+ * Der Strahl startet leicht versetzt, damit er nicht in der Wand steckt, an der
+ * die Rakete detoniert ist. Jeder Treffer auf dem Weg - Kiste, Bauteil oder
+ * fremder Koerper - blockiert den Splash. Der eigene Koerper wird ignoriert.
+ */
+export function explosionReaches(
+  physics: RaycastSource | null,
+  from: Vec3Like,
+  target: Vec3Like,
+  ignoreOwnerId: string
+): boolean {
+  if (!physics) return true;
+
+  const delta = { x: target.x - from.x, y: target.y - from.y, z: target.z - from.z };
+  const length = Math.hypot(delta.x, delta.y, delta.z);
+  if (length < 0.2) return true;
+
+  const direction = { x: delta.x / length, y: delta.y / length, z: delta.z / length };
+  const offset = 0.35;
+  const start = {
+    x: from.x + direction.x * offset,
+    y: from.y + direction.y * offset,
+    z: from.z + direction.z * offset,
+  };
+
+  const maxToi = Math.max(0.05, length - offset - 0.35);
+  return physics.raycast(start, direction, maxToi, ignoreOwnerId) === null;
+}

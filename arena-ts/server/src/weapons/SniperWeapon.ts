@@ -4,11 +4,15 @@ import { WEAPONS } from '@arena/shared/weapons/WeaponTypes';
 import { BaseWeapon, buildShot, type FireContext } from './BaseWeapon.ts';
 
 /**
- * Scharfschuetze - ein Schuss, viel Wirkung.
+ * Scharfschuetze - ein Schuss, ein Abschuss.
  *
- * Sehr schnelles Geschoss mit leichtem Fall (gravityScale 0.5), kaum Streuung
- * und hoher Rueckstoss. Der Zoom laeuft im Client (Shift), der Server kennt nur
- * Schaden und Flugbahn.
+ * 105 Schaden toeten mit einem Treffer. Dafuer ist die Waffe nur im Zielfernrohr
+ * praezise: ohne Scope streut sie mit `hipfireSpread` (0,045 rad) und trifft auf
+ * 20 m nicht mehr zuverlaessig. Den Zoom-Zustand schickt der Client mit dem
+ * Schuss mit.
+ *
+ * Sehr schnelles Geschoss mit leichtem Fall, kaum Streuung im Scope und hoher
+ * Rueckstoss.
  */
 export class SniperWeapon extends BaseWeapon {
   constructor() {
@@ -16,6 +20,13 @@ export class SniperWeapon extends BaseWeapon {
   }
 
   public override spawnProjectiles(context: FireContext): void {
-    context.spawn(buildShot(this.stats, applySpread(context.direction, this.stats.spread)));
+    const scoped = context.zoom === true;
+    const spread = scoped
+      ? this.stats.spread
+      : this.stats.hipfireSpread > 0
+        ? this.stats.hipfireSpread
+        : this.stats.spread;
+
+    context.spawn(buildShot(this.stats, applySpread(context.direction, spread)));
   }
 }

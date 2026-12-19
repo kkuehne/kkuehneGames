@@ -9,6 +9,7 @@
 import { GRID_SIZE } from '../shared/building/BuildingConfig.ts';
 import { PLAYER } from '../shared/config/GameConfig.ts';
 import { PhysicsWorld } from '../shared/physics/PhysicsWorld.ts';
+import { explosionReaches } from '../server/src/projectiles/ProjectilePhysics.ts';
 
 const failures = [];
 
@@ -212,6 +213,40 @@ check('Rapier ist initialisiert', PhysicsWorld.isInitialized === true);
     JSON.stringify(otherHit));
 
   void character;
+  physics.dispose();
+}
+
+// --- Explosions-Sichtlinie ---------------------------------------------
+{
+  const physics = new PhysicsWorld();
+  physics.addArenaFloor();
+  physics.addBuildingPiece('wall-los', { type: 'wall', gridX: 0, gridY: 0, gridZ: 0, rotationY: 90 });
+
+  check('Splash hinter der Wand wird blockiert',
+    explosionReaches(physics, { x: -4, y: 1, z: 0 }, { x: 4, y: 1, z: 0 }, 'victim') === false);
+
+  check('Splash ohne Deckung kommt durch',
+    explosionReaches(physics, { x: -4, y: 1, z: 0 }, { x: -4, y: 1, z: 6 }, 'victim') === true);
+
+  physics.dispose();
+}
+
+{
+  const physics = new PhysicsWorld();
+  physics.addArenaFloor();
+
+  check('Splash auf freier Flaeche kommt durch',
+    explosionReaches(physics, { x: -4, y: 1, z: 0 }, { x: 4, y: 1, z: 0 }, 'victim') === true);
+
+  // Kiste 4 x 2 x 2 in der Mitte: flach blockt sie, in der Hoehe nicht
+  physics.addCrate({ x: 0, y: 1, z: 0, w: 4, h: 2, d: 2, color: 0 });
+
+  check('Kiste blockt den Splash',
+    explosionReaches(physics, { x: -4, y: 0.6, z: 0 }, { x: 4, y: 0.6, z: 0 }, 'victim') === false);
+
+  check('ueber der Kiste ist der Weg frei',
+    explosionReaches(physics, { x: -4, y: 3, z: 0 }, { x: 4, y: 3, z: 0 }, 'victim') === true);
+
   physics.dispose();
 }
 

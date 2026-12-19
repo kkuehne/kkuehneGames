@@ -75,6 +75,27 @@ async function main() {
   check('Sniper-Projektil ist sehr schnell', Math.hypot(tracer.vx, tracer.vy, tracer.vz) > 100,
     Math.hypot(tracer.vx, tracer.vy, tracer.vz).toFixed(0));
 
+  // Scope-Flag: mit zoom:true muss die Kugel fast exakt geradeaus fliegen
+  const lateral = [];
+
+  for (let index = 0; index < 3; index += 1) {
+    // Feuerrate der Sniper: 1450 ms Abstand zwischen den Schuessen
+    await sleep(1600);
+    await waitFor('Projektile geraeumt', () => room.state.projectiles.size === 0, 3000).catch(() => null);
+
+    room.send('shoot', { ...shot(me), zoom: true });
+    const scoped = await waitFor('Scoped-Projektil', () => {
+      const list = [...room.state.projectiles.values()];
+      return list.find((projectile) => projectile.kind === 'tracer') ?? null;
+    });
+
+    lateral.push(Math.abs(scoped.vx));
+  }
+
+  check('Scope-Schuss fliegt geradeaus (zoom erreicht den Server)',
+    lateral.every((value) => value < 1),
+    lateral.map((value) => value.toFixed(3)).join(' / '));
+
   // --- Minigun ----------------------------------------------------------
   room.send('switch-weapon', { weaponId: 'minigun' });
   await waitFor('Minigun aktiv', () => me.currentWeaponId === 'minigun');

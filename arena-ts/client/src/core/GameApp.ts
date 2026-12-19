@@ -609,7 +609,8 @@ export class GameApp {
     const aimPoint = this.camera.position.clone().add(cameraDirection.multiplyScalar(70));
     const direction = aimPoint.sub(origin).normalize();
 
-    network.sendShoot(origin, direction);
+    // Der Server entscheidet, ob die Sniper mit Hüftschuss-Streuung fliegt
+    network.sendShoot(origin, direction, this.scoped);
     this.feel.onShot(stats.recoilKick);
     this.spawnImpact(
       origin.clone().add(direction.clone().multiplyScalar(0.7)),

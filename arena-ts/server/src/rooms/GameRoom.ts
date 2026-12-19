@@ -31,6 +31,7 @@ import {
   damageAtDistance,
   directionOf,
   explosionDamageAt,
+  explosionReaches,
   speedOf,
 } from '../projectiles/ProjectilePhysics.ts';
 import { sanitizePlayerName } from '../schemas/Player.ts';
@@ -53,6 +54,8 @@ export interface ShootMessage {
   dx: number;
   dy: number;
   dz: number;
+  /** Zielfernrohr aktiv? Nur die Sniper unterscheidet Hüftschuss und Scope. */
+  zoom?: boolean;
 }
 
 /** Waffenwechsel per Taste 1/2/3 oder Mausrad. */
@@ -263,6 +266,7 @@ export class GameRoom extends Room<GameState> {
       direction,
       ownerId: client.sessionId,
       color: player.color,
+      zoom: message.zoom === true,
       spawn: (shot: ShotSpec) => this.spawnProjectile(client.sessionId, player, shot),
     });
 
@@ -566,11 +570,18 @@ export class GameRoom extends Room<GameState> {
     this.state.players.forEach((player) => {
       if (!player.alive) return;
 
+      const targetY = player.y + PLAYER.eyeHeight * 0.5;
       const distance = Math.hypot(
         player.x - x,
-        player.y + PLAYER.eyeHeight * 0.5 - y,
+        targetY - y,
         player.z - z
       );
+      if (distance > radius) return;
+
+      // Deckung schluckt die Druckwelle (die Wand selbst nimmt weiter Schaden)
+      const target = { x: player.x, y: targetY, z: player.z };
+      if (!explosionReaches(this.physics, { x, y, z }, target, player.id)) return;
+
       const damage = explosionDamageAt(base, distance, radius);
       if (damage < 1) return;
 
@@ -600,13 +611,13 @@ export class GameRoom extends Room<GameState> {
   }
 
   private applyDamage(victim: Player, shooterId: string, damage: number): void {
+    if (!victim.alive) return;
+
     victim.hp = Math.max(0, victim.hp - damage);
 
     if (victim.isBot) this.bots.notifyDamage(victim.id, Date.now());
 
     const shooter = this.state.players.get(shooterId);
-    // Eigenbeschuss (Rakete neben sich) gibt keine Punkte
-    if (shooter && shooter.id !== victim.id) shooter.score += 1;
 
     this.broadcast('player-hit', {
       id: victim.id,
@@ -615,10 +626,13 @@ export class GameRoom extends Room<GameState> {
       byName: shooter?.name ?? 'Unbekannt',
     });
 
-    if (victim.hp > 0 || !victim.alive) return;
+    if (victim.hp > 0) return;
 
     victim.alive = false;
     victim.respawnAt = Date.now() + RESPAWN.delayMs;
+
+    // Genau ein Punkt pro Elimination, nie fuer Eigenbeschuss
+    if (shooter && shooter.id !== victim.id) shooter.score += 1;
 
     this.broadcast('player-eliminated', {
       id: victim.id,

@@ -29,6 +29,8 @@ export interface WeaponStats {
   readonly projectileSpeed: number;
   /** Streuung als Radius im Bogenmass (0 = praezise) */
   readonly spread: number;
+  /** Streuung ohne Zielfernrohr (0 = gleiche Streuung wie mit Scope) */
+  readonly hipfireSpread: number;
   /** Wie viele Projektile pro Schuss entstehen */
   readonly projectilesPerShot: number;
   /** Schuesse pro Magazin */
@@ -74,14 +76,15 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
   pistol: {
     id: 'pistol',
     name: 'Pistole',
-    damage: 25,
-    fireRateMs: 190,
+    damage: 18,
+    fireRateMs: 220,
     projectileSpeed: 55,
     spread: 0.012,
+    hipfireSpread: 0,
     projectilesPerShot: 1,
     magazineSize: 12,
     reloadTimeMs: 1200,
-    description: 'Ausgewogen: 25 Schaden, praezise, 12 Schuss',
+    description: 'Ausgewogen: 18 Schaden, praezise, 12 Schuss',
     gravityScale: 0.45,
     acceleration: 0,
     maxSpeed: 0,
@@ -99,14 +102,15 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
   shotgun: {
     id: 'shotgun',
     name: 'Schrotflinte',
-    damage: 16,
-    fireRateMs: 750,
+    damage: 12,
+    fireRateMs: 800,
     projectileSpeed: 32,
     spread: 0.14,
-    projectilesPerShot: 5,
+    hipfireSpread: 0,
+    projectilesPerShot: 8,
     magazineSize: 6,
     reloadTimeMs: 1800,
-    description: 'Nahkampf: 5 Schrote, ab 10 m bricht der Schaden ein',
+    description: 'Nahkampf: 8 Schrote, nah toedlich, ab 10 m bricht der Schaden ein',
     gravityScale: 1.6,
     acceleration: 0,
     maxSpeed: 0,
@@ -124,10 +128,11 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
   blaster: {
     id: 'blaster',
     name: 'Blaster',
-    damage: 10,
-    fireRateMs: 90,
+    damage: 12,
+    fireRateMs: 100,
     projectileSpeed: 46,
     spread: 0.035,
+    hipfireSpread: 0,
     projectilesPerShot: 1,
     magazineSize: 24,
     reloadTimeMs: 1000,
@@ -149,14 +154,15 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
   sniper: {
     id: 'sniper',
     name: 'Scharfschuetze',
-    damage: 85,
-    fireRateMs: 1500,
+    damage: 105,
+    fireRateMs: 1450,
     projectileSpeed: 170,
-    spread: 0.002,
+    spread: 0.001,
+    hipfireSpread: 0.045,
     projectilesPerShot: 1,
     magazineSize: 5,
     reloadTimeMs: 2400,
-    description: 'Praezision: 85 Schaden, starker Rueckstoss, Zoom mit Shift',
+    description: 'One-Shot mit Scope (105), Hüftschuss streut, Zoom mit Shift',
     gravityScale: 0.5,
     acceleration: 0,
     maxSpeed: 170,
@@ -174,10 +180,11 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
   minigun: {
     id: 'minigun',
     name: 'Minigun',
-    damage: 8,
+    damage: 7,
     fireRateMs: 65,
     projectileSpeed: 70,
     spread: 0.055,
+    hipfireSpread: 0,
     projectilesPerShot: 1,
     magazineSize: 150,
     reloadTimeMs: 3200,
@@ -203,6 +210,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
     fireRateMs: 1500,
     projectileSpeed: 18,
     spread: 0.01,
+    hipfireSpread: 0,
     projectilesPerShot: 1,
     magazineSize: 3,
     reloadTimeMs: 2600,

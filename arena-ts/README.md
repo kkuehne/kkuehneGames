@@ -124,16 +124,18 @@ Drei Waffen, definiert in `shared/weapons/WeaponTypes.ts` (`WeaponStats`):
 
 | Waffe | Taste | Schaden | Feuerrate | Tempo | Magazin | Ballistik |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Pistole** | 1 | 25 | 190 ms | 55 | 12 | leichter Fall, Abfall ab 16 m |
-| **Schrotflinte** | 2 | 16 × 5 | 750 ms | 32 | 6 | starker Fall, ab 10 m bricht der Schaden ein |
-| **Blaster** | 3 | 10 | 90 ms | 46 | 24 | gerade, kein Abfall, Dauerfeuer |
-| **Scharfschütze** | 4 | 85 | 1500 ms | 170 | 5 | schnurgerade mit leichtem Fall, Zoom (Shift) |
-| **Minigun** | 5 | 8 | 65 ms | 70 | 150 | 450 ms Anlauf, Dauerfeuer |
+| **Pistole** | 1 | 18 | 220 ms | 55 | 12 | leichter Fall, Abfall ab 16 m · 82 DPS |
+| **Schrotflinte** | 2 | 12 × 8 | 800 ms | 32 | 6 | starker Fall, ab 10 m bricht der Schaden ein · 120 DPS nah |
+| **Blaster** | 3 | 12 | 100 ms | 46 | 24 | gerade, kein Abfall, Dauerfeuer · 120 DPS |
+| **Scharfschütze** | 4 | 105 | 1450 ms | 170 | 5 | One-Shot, nur im Scope präzise (Hüftschuss 0,045 rad) |
+| **Minigun** | 5 | 7 | 65 ms | 70 | 150 | 450 ms Anlauf, Dauerfeuer · 108 DPS |
 | **Raketenwerfer** | 6 | 75 + Splash | 1500 ms | 18 → 52 | 3 | zündet durch, explodiert mit 4,5 m Radius |
 
 Die Schrotflinte macht pro Kugel weniger Schaden, auf kurze Distanz zusammen aber
-80 (5 × 16) – ab 10 m verliert jedes Schrot linear bis 22 m auf 12 % (1,9 Schaden).
-Der Blaster ist das Gegenteil: viele schnelle, schwache Schüsse ohne Abfall.
+96 (8 × 12) – ab 10 m verliert jedes Schrot linear bis 22 m auf 12 % (1,4 Schaden).
+Der Blaster ist das Gegenteil: viele schnelle Schüsse ohne Abfall. Die Pistole ist
+bewusst die schwächste Waffe im Spiel (82 DPS), der Sniper tötet mit einem Treffer,
+ist ohne Zielfernrohr aber unbrauchbar gestreut.
 
 ### Ballistik pro Projektil
 
@@ -151,7 +153,14 @@ Der Server rechnet pro Tick und pro Projektil:
 Treffer laufen weiter über einen Raycast pro Tick (kein Tunneln), die Strecke bis
 zum Treffer zählt in den Abfall. Raketen lösen beim Aufschlag eine Druckwelle aus:
 am Zentrum 55 % des Basisschadens, linear auf 0 am Radiusrand, für Spieler **und**
-Bauteile. Clients bekommen dafür das Ereignis `explosion`.
+Bauteile. Clients bekommen dafür das Ereignis `explosion`. Vor dem Splash-Schaden
+prüft der Server per Raycast, ob eine Kiste, ein Bauteil oder ein anderer Körper
+zwischen Explosion und Ziel liegt — Deckung blockt die Druckwelle, die Wand selbst
+nimmt weiter Schaden.
+
+Punkte gibt es pro **Eliminierung genau einen** (nie für Eigenbeschuss). Der
+Client schickt beim Schuss `zoom: true/false` mit; nur die Sniper wertet das aus
+(`hipfireSpread` 0,045 ohne Scope gegen 0,001 im Scope).
 
 ### Server
 
@@ -455,7 +464,7 @@ und Scoreboard funktionieren unverändert.
 - Eliminierte sind eingefroren: kein Laufen, kein Schießen, nicht treffbar
 - Über jedem Mitspieler schwebt ein Lebensbalken (grün → gelb → rot)
 - Eigene HP groß oben links, mit Blitz und Wackeln beim Treffer
-- Ein Treffer = ein Punkt für den Schützen
+- Ein Abschuss = ein Punkt für den Schützen (Eigenbeschuss zählt nicht)
 
 ## Wer rechnet was
 
@@ -525,12 +534,12 @@ Rampen-Mathematik ohne Server und Browser:
 
 ```bash
 pnpm test:ramp      # 20 Pruefungen: Steigung, Drehung, Stufen, Kleben
-pnpm test:physics   # 15 Pruefungen: Rapier, Rampe, Wand, Fallen, Sprung, Raycasts
+pnpm test:physics   # 20 Pruefungen: Rapier, Rampe, Wand, Fallen, Sprung, Raycasts, Splash-Deckung
 pnpm test:brain     # 22 Pruefungen: Sensorik, Zustaende, Waffenwahl, Pfade
 pnpm test:pathing   # 28 Pruefungen: NavGrid, A*, Umwege, zerstoerte Wand
 pnpm test:blueprint # 26 Pruefungen: Reihenfolge, 250-ms-Takt, Hochgrund
 pnpm test:follower  # 6 Pruefungen: Follower laeuft in echter Physik um die Kiste
-pnpm test:ballistics # 48 Pruefungen: Abfall, Schwerkraft, Zuendung, Anlauf, Explosion
+pnpm test:ballistics # 58 Pruefungen: Abfall, Schwerkraft, Zuendung, DPS, Scope, Anlauf
 ```
 
 Navigation im echten Server (Server muss laufen):

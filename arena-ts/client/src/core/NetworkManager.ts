@@ -94,7 +94,8 @@ export class NetworkManager {
   /** Schuss mit Ursprung und Zielrichtung. */
   public sendShoot(
     origin: { x: number; y: number; z: number },
-    direction: { x: number; y: number; z: number }
+    direction: { x: number; y: number; z: number },
+    zoom = false
   ): void {
     this.room?.send('shoot', {
       x: origin.x,
@@ -103,6 +104,7 @@ export class NetworkManager {
       dx: direction.x,
       dy: direction.y,
       dz: direction.z,
+      zoom,
     });
   }
 

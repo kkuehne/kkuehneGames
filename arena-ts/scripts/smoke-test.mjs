@@ -127,7 +127,7 @@ async function main() {
 
   const pistolShots = collectProjectiles(roomA.state);
   check('Pistole erzeugt ein Projektil', pistolShots.length === 1, String(pistolShots.length));
-  check('Pistole macht 25 Schaden', pistolShots[0]?.damage === 25, String(pistolShots[0]?.damage));
+  check('Pistole macht 18 Schaden', pistolShots[0]?.damage === 18, String(pistolShots[0]?.damage));
   check('Projektil kennt seine Waffe', pistolShots[0]?.weaponId === 'pistol', pistolShots[0]?.weaponId);
   const pistolSpeed = pistolShots[0]
     ? Math.hypot(pistolShots[0].vx, pistolShots[0].vy, pistolShots[0].vz)
@@ -149,14 +149,14 @@ async function main() {
   roomA.send('shoot', { x: 0, y: 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
   await waitFor(
     'Schrotflinte verschiest alle Kugeln',
-    () => collectProjectiles(roomA.state).filter((shot) => shot.weaponId === 'shotgun').length >= 5,
+    () => collectProjectiles(roomA.state).filter((shot) => shot.weaponId === 'shotgun').length >= 8,
     2000
   );
 
   // Nur die Schrotkugeln zaehlen - die alte Pistolenkugel kann noch fliegen
   const shotgunShots = collectProjectiles(roomA.state).filter((shot) => shot.weaponId === 'shotgun');
-  check('Schrotflinte erzeugt 5 Projektile', shotgunShots.length === 5, String(shotgunShots.length));
-  check('jedes Schrotprojektil macht 16 Schaden', shotgunShots.every((shot) => shot.damage === 16),
+  check('Schrotflinte erzeugt 8 Projektile', shotgunShots.length === 8, String(shotgunShots.length));
+  check('jedes Schrotprojektil macht 12 Schaden', shotgunShots.every((shot) => shot.damage === 12),
     shotgunShots.map((shot) => shot.damage).join(','));
   check('Streuung verteilt die Kugeln', new Set(shotgunShots.map((shot) => shot.vx.toFixed(3))).size > 1,
     shotgunShots.map((shot) => shot.vx.toFixed(2)).join(' / '));
@@ -237,23 +237,23 @@ async function main() {
   check('Boden hat 80 HP', floorPiece?.hp === 80 && floorPiece?.maxHp === 80,
     floorPiece ? `${floorPiece.hp}/${floorPiece.maxHp}` : 'fehlt');
 
-  // Beschuss der Wand: 4 x 25 Schaden zerstoert sie
+  // Beschuss der Wand: 6 x 18 Schaden zerstoeren sie (108 > 100)
   console.log('');
   console.log('-- ProjekTile beschaedigen Bauteile --');
 
-  for (let shot = 0; shot < 4; shot += 1) {
+  for (let shot = 0; shot < 6; shot += 1) {
     await sleep(240);
     roomA.send('state', { x: 0, y: 0, z: 0, ry: 0 });
     roomA.send('shoot', { x: 0, y: 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
   }
 
-  await waitFor('Wand verschwindet nach vier Treffern', () => !findWall(roomA.state), 4000);
+  await waitFor('Wand verschwindet nach sechs Treffern', () => !findWall(roomA.state), 4000);
   check('Wand ist nach 100 Schaden zerstoert', !findWall(roomA.state));
   check('Boden bleibt stehen', collectBuildings(roomA.state).some((p) => p.type === 'floor'));
 
-  // --- Treffer mit 25 Schaden ---
+  // --- Treffer mit 18 Schaden ---
   console.log('');
-  console.log('-- Schuss zieht 25 Lebenspunkte --');
+  console.log('-- Schuss zieht 18 Lebenspunkte --');
 
   const hitPromise = once(roomA, 'player-hit');
 
@@ -266,13 +266,13 @@ async function main() {
 
   const hit = await hitPromise.catch((error) => ({ error: error.message }));
   check('Treffer wird gemeldet', !hit.error && hit.id === roomB.sessionId, JSON.stringify(hit));
-  check('Schaden betraegt 25', !hit.error && hit.hp === 75, String(hit.hp));
+  check('Schaden betraegt 18', !hit.error && hit.hp === 82, String(hit.hp));
 
-  await waitFor('HP 75 im Zustand', () => roomA.state.players.get(roomB.sessionId).hp === 75);
+  await waitFor('HP 82 im Zustand', () => roomA.state.players.get(roomB.sessionId).hp === 82);
 
   // --- Eliminierung ---
   console.log('');
-  console.log('-- Vier Treffer eliminieren --');
+  console.log('-- Sechs Treffer eliminieren --');
 
   const eliminatedPromise = once(roomA, 'player-eliminated');
 
@@ -280,7 +280,7 @@ async function main() {
   roomB.send('switch-weapon', { weaponId: 'shotgun' });
   await waitFor('B hat die Schrotflinte', () => roomB.state.players.get(roomB.sessionId).currentWeaponId === 'shotgun', 2000);
 
-  for (let shot = 0; shot < 3; shot += 1) {
+  for (let shot = 0; shot < 5; shot += 1) {
     await sleep(240);
     if (shot < 2) roomB.send('state', { x: 0, y: 0, z: -6, ry: 0 });
     roomA.send('shoot', { x: 0, y: 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
@@ -292,7 +292,7 @@ async function main() {
 
   await waitFor('B ist tot im Zustand', () => roomA.state.players.get(roomB.sessionId).alive === false);
   const deadPlayer = roomA.state.players.get(roomB.sessionId);
-  check('0 HP nach vier Treffern', deadPlayer.hp === 0, String(deadPlayer.hp));
+  check('0 HP nach sechs Treffern', deadPlayer.hp === 0, String(deadPlayer.hp));
   check('respawnAt ist gesetzt', deadPlayer.respawnAt > Date.now() - 1000, new Date(deadPlayer.respawnAt).toISOString());
 
   // --- Toter Spieler ist eingefroren ---
@@ -403,7 +403,7 @@ async function main() {
   });
   check('Bots bewegen sich durch die Arena', moved >= 2, `${moved} von 3`);
 
-  // Einen Bot erlegen: vier Pistolentreffer
+  // Einen Bot erlegen: sechs Pistolentreffer (18 Schaden)
   const victim = [...botRoom.state.players.values()].find((player) => player.isBot);
   const myScoreBefore = botRoom.state.players.get(botRoom.sessionId).score;
 
@@ -414,7 +414,7 @@ async function main() {
     await sleep(60);
     botRoom.send('shoot', { x: victim.x, y: 1.15, z: victim.z + 1.8, dx: 0, dy: 0, dz: -1 });
     await sleep(240);
-    if (victim.hp < (hits === 0 ? 100 : 100 - hits * 25) + 1) hits += 1;
+    if (victim.hp < (hits === 0 ? 100 : 100 - hits * 18) + 1) hits += 1;
 
     const me = botRoom.state.players.get(botRoom.sessionId);
     if (me.ammo === 0) {
@@ -430,7 +430,7 @@ async function main() {
     `${victim.hp} HP / alive=${victim.alive}`);
 
   const meAfter = botRoom.state.players.get(botRoom.sessionId);
-  check('Treffer auf Bots geben Punkte', meAfter.score > myScoreBefore,
+  check('Abschuss gibt genau einen Punkt', meAfter.score === myScoreBefore + 1,
     `${myScoreBefore} -> ${meAfter.score}`);
 
   await waitFor('Bot wird wiederbelebt', () => victim.alive === true, 6000).catch(() => null);

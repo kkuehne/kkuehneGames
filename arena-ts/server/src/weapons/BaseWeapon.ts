@@ -32,6 +32,8 @@ export interface FireContext {
   ownerId: string;
   color: number;
   weaponId: WeaponId;
+  /** Zielfernrohr aktiv? Nur die Sniper unterscheidet Hüftschuss und Scope. */
+  zoom?: boolean;
   /** Der Raum haengt das Projektil hier ein. */
   spawn: (shot: ShotSpec) => void;
 }

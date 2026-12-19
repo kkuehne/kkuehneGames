@@ -23,6 +23,7 @@ import {
   speedOf,
 } from '../server/src/projectiles/ProjectilePhysics.ts';
 import { MinigunWeapon } from '../server/src/weapons/MinigunWeapon.ts';
+import { SniperWeapon } from '../server/src/weapons/SniperWeapon.ts';
 import type { FireContext } from '../server/src/weapons/BaseWeapon.ts';
 
 const failures = [];
@@ -224,7 +225,7 @@ function stat(value, fallback = NaN) {
   check('Rakete explodiert', rocket.explosionRadius > 0, String(rocket.explosionRadius));
 
   const shotgun: WeaponStats = WEAPONS.shotgun;
-  check('Schrot feuert fuenf Projektile', shotgun.projectilesPerShot === 5);
+  check('Schrot feuert acht Projektile', shotgun.projectilesPerShot === 8);
   check('Schrot verliert massiv auf Distanz', shotgun.damageFalloffMin <= 0.15,
     String(shotgun.damageFalloffMin));
 
@@ -237,6 +238,64 @@ function stat(value, fallback = NaN) {
   check('Schadenswerte sind plausibel',
     stat(WEAPONS.sniper.damage) > stat(WEAPONS.pistol.damage) &&
       stat(WEAPONS.pistol.damage) > stat(WEAPONS.minigun.damage));
+}
+
+// --- Rollenverteilung / DPS ---------------------------------------------
+{
+  const dps = (weapon: WeaponStats): number =>
+    (weapon.damage * weapon.projectilesPerShot) / (weapon.fireRateMs / 1000);
+
+  check('Pistole liegt bei etwa 82 DPS', Math.abs(dps(WEAPONS.pistol) - 81.8) < 1.5,
+    dps(WEAPONS.pistol).toFixed(1));
+  check('Blaster liegt bei 120 DPS', Math.abs(dps(WEAPONS.blaster) - 120) < 1,
+    dps(WEAPONS.blaster).toFixed(1));
+  check('Minigun liegt bei etwa 108 DPS', Math.abs(dps(WEAPONS.minigun) - 107.7) < 1.5,
+    dps(WEAPONS.minigun).toFixed(1));
+  check('Schrot bringt 120 DPS im Nahkampf', Math.abs(dps(WEAPONS.shotgun) - 120) < 1,
+    dps(WEAPONS.shotgun).toFixed(1));
+  check('Sniper toetet mit einem Schuss', WEAPONS.sniper.damage >= 100,
+    String(WEAPONS.sniper.damage));
+  check('Sniper-Hüftschuss streut deutlich', WEAPONS.sniper.hipfireSpread >= 0.04,
+    String(WEAPONS.sniper.hipfireSpread));
+  check('Sniper im Scope fast gerade', WEAPONS.sniper.spread <= 0.002,
+    String(WEAPONS.sniper.spread));
+}
+
+// --- Sniper: Hüftschuss gegen Scope --------------------------------------
+{
+  const maxAngle = (zoom: boolean): number => {
+    let worst = 0;
+
+    for (let index = 0; index < 60; index += 1) {
+      const weapon = new SniperWeapon();
+      let direction = { x: 0, y: 0, z: -1 };
+
+      weapon.tryFire(0, {
+        origin: { x: 0, y: 1, z: 0 },
+        direction: { x: 0, y: 0, z: -1 },
+        ownerId: 'tester',
+        color: 0xffffff,
+        weaponId: 'sniper',
+        zoom,
+        spawn: (shot) => {
+          direction = shot.direction;
+        },
+      });
+
+      const angle = Math.acos(Math.min(1, Math.max(-1, -direction.z)));
+      if (angle > worst) worst = angle;
+    }
+
+    return worst;
+  };
+
+  const hipfire = maxAngle(false);
+  const scoped = maxAngle(true);
+
+  check('Hüftschuss streut messbar', hipfire > 0.02, hipfire.toFixed(3));
+  check('Scope bleibt eng', scoped < 0.004, scoped.toFixed(3));
+  check('Scope ist deutlich praeziser als Hüftschuss', scoped * 5 < hipfire,
+    `${scoped.toFixed(4)} < ${hipfire.toFixed(4)}`);
 }
 
 console.log('');
