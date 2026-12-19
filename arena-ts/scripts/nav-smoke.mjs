@@ -57,6 +57,7 @@ async function main() {
   check('drei Bots im Raum', bots.length === 3, String(bots.length));
 
   const tracks = new Map();
+  let maxBotPieces = 0;
   for (const bot of bots) {
     tracks.set(bot.id, {
       name: bot.name,
@@ -98,6 +99,14 @@ async function main() {
         track.maxStall = Math.max(track.maxStall, now - track.lastMoveAt);
       }
     }
+
+    // Bau-Deckel beobachten: kein Bot soll mehr als ein Bauwerk stehen haben
+    const perOwner = new Map();
+    room.state.buildings?.forEach((piece) => {
+      if (!piece.ownerId || !piece.ownerId.startsWith('bot-')) return;
+      perOwner.set(piece.ownerId, (perOwner.get(piece.ownerId) ?? 0) + 1);
+    });
+    for (const count of perOwner.values()) maxBotPieces = Math.max(maxBotPieces, count);
   }
 
   for (const track of tracks.values()) {
@@ -108,6 +117,9 @@ async function main() {
     check(`${track.name}: bleibt in der Arena`, track.outside === false,
       `max ${track.maxCoordinate.toFixed(1)} m vom Zentrum`);
   }
+
+  // Schwelle 2: ein Rest-Teil plus ein neuer Kasten (5) sind maximal 6
+  check('kein Bot stapelt Bauwerke', maxBotPieces <= 6, `${maxBotPieces} Teile`);
 
   room.leave(true);
 

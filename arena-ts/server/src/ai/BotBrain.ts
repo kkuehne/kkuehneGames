@@ -35,6 +35,8 @@ export interface BrainContext {
   eye: Vec3Like;
   /** Begehbares Raster; ohne Raster laufen die Bots wie frueher geradeaus. */
   nav?: NavGrid | null;
+  /** Wie viele Bauteile dieser Bot gerade in der Welt hat. */
+  ownedPieces?: number;
   /** Baut ein Bauteil im Rasterfeld; true wenn platziert */
   requestBuild: (
     type: BuildPieceType,
@@ -53,8 +55,12 @@ const BREACH_TIMEOUT_MS = 6000;
 const DEFEND_TIMEOUT_MS = 2500;
 const DEFEND_COOLDOWN_MS = 6000;
 const DEFEND_HP_THRESHOLD = 50;
-/** So viele schuetzende Kaesten baut ein Bot hoechstens pro Leben. */
-const MAX_DEFENSIVE_BUILDS = 2;
+/**
+ * Ab so vielen eigenen Bauteilen in der Welt beginnt ein Bot keinen neuen Kasten.
+ * Ein DEFENSIVE_BOX besteht aus fuenf Teilen - die Schwelle bedeutet praktisch
+ * "ein Bauwerk gleichzeitig", unabhaengig von Respawns.
+ */
+const MAX_OWNED_PIECES = 2;
 const FLANK_TIMEOUT_MS = 3500;
 
 /** Pfad gilt 1,5 s, danach neu rechnen (Welt kann sich geaendert haben). */
@@ -81,7 +87,6 @@ export class BotBrain {
   private stateSince = 0;
   private lastDefendAt = 0;
   private lastDamageAt = 0;
-  private defensiveBuilds = 0;
   private flankSide = 1;
   private flankPoint: Vec3Like | null = null;
   private nextJumpAt = 0;
@@ -104,11 +109,6 @@ export class BotBrain {
   /** Wird vom Raum aufgerufen, wenn der Bot getroffen wurde. */
   public notifyDamage(now: number): void {
     this.lastDamageAt = now;
-  }
-
-  /** Neues Leben: Bau-Budget wieder auffuellen (nach Respawn). */
-  public resetDefenseBudget(): void {
-    this.defensiveBuilds = 0;
   }
 
   /**
@@ -163,10 +163,10 @@ export class BotBrain {
     const recentlyDamaged = this.lastDamageAt > 0 && now - this.lastDamageAt < 1200;
     const cooldownReady =
       this.lastDefendAt === 0 || now - this.lastDefendAt > DEFEND_COOLDOWN_MS;
-    const budgetLeft = this.defensiveBuilds < MAX_DEFENSIVE_BUILDS;
+    const canBuild = (context.ownedPieces ?? 0) < MAX_OWNED_PIECES;
 
     const wantsDefend =
-      cooldownReady && budgetLeft && (bot.hp < DEFEND_HP_THRESHOLD || recentlyDamaged);
+      cooldownReady && canBuild && (bot.hp < DEFEND_HP_THRESHOLD || recentlyDamaged);
 
     if (wantsDefend) return 'DEFEND_BUILD';
 
@@ -345,11 +345,10 @@ export class BotBrain {
 
     if (
       !this.blueprint &&
-      this.defensiveBuilds < MAX_DEFENSIVE_BUILDS &&
+      (context.ownedPieces ?? 0) < MAX_OWNED_PIECES &&
       (this.lastDefendAt === 0 || now - this.lastDefendAt > DEFEND_COOLDOWN_MS)
     ) {
       this.blueprint = this.chooseBlueprint(context, toAttacker);
-      this.defensiveBuilds += 1;
     }
 
     if (this.blueprint) {

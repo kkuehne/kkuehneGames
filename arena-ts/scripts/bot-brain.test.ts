@@ -156,7 +156,7 @@ const context = (now) => ({
   physics3.dispose();
 }
 
-// --- Bau-Budget: hoechstens zwei Kaesten pro Leben ----------------------
+// --- Bau-Deckel: nur ein Bauwerk gleichzeitig ---------------------------
 {
   const physics7 = new PhysicsWorld();
   physics7.addArenaFloor();
@@ -168,6 +168,7 @@ const context = (now) => ({
   const farHuman = makePlayer('human-far-budget', 0, 12);
 
   let requests = 0;
+  let owned = 0;
   const ctx = (now) => ({
     now,
     deltaSeconds: 1 / 60,
@@ -175,6 +176,7 @@ const context = (now) => ({
     target: farHuman,
     perception: perception7,
     eye: { x: hurtBot.x, y: hurtBot.y + PLAYER.eyeHeight, z: hurtBot.z },
+    ownedPieces: owned,
     requestBuild: () => {
       requests += 1;
       return true;
@@ -186,21 +188,24 @@ const context = (now) => ({
   for (let t = 250; t <= 1000; t += 250) brain7.think(ctx(t));
   check('erste Box ist nach fuenf Schritten fertig', requests === 5, String(requests));
 
-  // zweite Box nach dem Cooldown
+  // Box steht: fuenf eigene Bauteile in der Welt
+  owned = 5;
   brain7.think(ctx(7100));
   for (let t = 7350; t <= 8100; t += 250) brain7.think(ctx(t));
-  check('zweite Box wird noch gebaut', requests === 10, String(requests));
+  check('kein zweites Bauwerk, solange das erste steht', requests === 5, String(requests));
+  check('Bot kaempft statt zu bauen', brain7.state !== 'DEFEND_BUILD', brain7.state);
 
-  // dritte Box: Budget erschoepft, Bot kaempft statt zu bauen
+  // nur noch ein Rest-Teil: unter der Schwelle, also wieder erlaubt
+  owned = 1;
   brain7.think(ctx(15000));
-  for (let t = 15250; t <= 17000; t += 250) brain7.think(ctx(t));
-  check('kein dritter Kasten pro Leben', requests === 10, String(requests));
-  check('Bot bleibt kampfbereit statt zu bauen', brain7.state !== 'DEFEND_BUILD', brain7.state);
+  check('mit einem Rest-Teil wird wieder gebaut', requests === 6, String(requests));
+  for (let t = 15250; t <= 16000; t += 250) brain7.think(ctx(t));
+  check('zweites Bauwerk laeuft durch', requests === 10, String(requests));
 
-  // nach dem Respawn ist wieder Budget da
-  brain7.resetDefenseBudget();
-  brain7.think(ctx(21000));
-  check('nach Respawn wird wieder gebaut', requests === 11, String(requests));
+  // komplett zerstoert: naechstes Bauwerk erlaubt
+  owned = 0;
+  brain7.think(ctx(23000));
+  check('nach Zerstoerung wird wieder gebaut', requests === 11, String(requests));
 
   physics7.dispose();
 }

@@ -438,9 +438,12 @@ belegte Felder werden übersprungen. Der Bauauftrag trägt jetzt den Bauteil-Typ
 mit (vorher konnte der Bot nur Wände bauen). Der Architekt erkennt sich am Namen
 (`/architekt/i`) – deshalb baut nur er den Hochgrund.
 
-Damit die Arena nicht zuwächst, hat jeder Bot **zwei Defensiv-Kästen pro Leben**
-(`MAX_DEFENSIVE_BUILDS`); nach dem Respawn ist das Budget wieder voll. Ein
-laufender Kasten wird nie mitten in der Sequenz abgebrochen.
+Damit die Arena nicht zuwächst, beginnt ein Bot keinen neuen Kasten, solange er
+**zwei oder mehr eigene Bauteile** in der Welt hat (`MAX_OWNED_PIECES`). Ein
+DEFENSIVE_BOX besteht aus fünf Teilen – praktisch steht also **ein Bauwerk pro
+Bot**, unabhängig von Respawns (maximal sechs Teile, wenn ein Rest-Teil stehen
+bleibt). Erst wenn es zerlegt ist, darf er neu bauen. Ein laufender Kasten wird
+nie mitten in der Sequenz abgebrochen.
 
 ### Menschliches Zielen
 
@@ -573,7 +576,7 @@ Rampen-Mathematik ohne Server und Browser:
 ```bash
 pnpm test:ramp      # 20 Pruefungen: Steigung, Drehung, Stufen, Kleben
 pnpm test:physics   # 38 Pruefungen: Rapier, Raycasts, Splash-Deckung, Durchschlag, Explosionsradius
-pnpm test:brain     # 32 Pruefungen: Sensorik, Zustaende, Waffenwahl, Pfade, Bau-Budget, Schrot-Delay
+pnpm test:brain     # 33 Pruefungen: Sensorik, Zustaende, Waffenwahl, Pfade, Bau-Deckel, Schrot-Delay
 pnpm test:pathing   # 28 Pruefungen: NavGrid, A*, Umwege, zerstoerte Wand
 pnpm test:blueprint # 26 Pruefungen: Reihenfolge, 250-ms-Takt, Hochgrund
 pnpm test:follower  # 6 Pruefungen: Follower laeuft in echter Physik um die Kiste

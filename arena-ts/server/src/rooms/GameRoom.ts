@@ -97,6 +97,8 @@ export class GameRoom extends Room<GameState> {
   private physics: PhysicsWorld | null = null;
   private readonly characterHandles = new Map<string, CharacterHandle>();
   private readonly pieceColliders = new Map<string, ReturnType<PhysicsWorld['addBuildingPiece']>>();
+  /** Wie viele Bauteile jeder Besitzer gerade in der Welt hat (Bot-Bau-Deckel) */
+  private readonly pieceCountByOwner = new Map<string, number>();
   private nextProjectileId = 1;
   private joinedCount = 0;
 
@@ -217,6 +219,7 @@ export class GameRoom extends Room<GameState> {
     this.characterHandles.clear();
     this.pieceColliders.clear();
     this.nav.clear();
+    this.pieceCountByOwner.clear();
     this.physics?.dispose();
     this.physics = null;
     console.log('[GameRoom] Raum geschlossen');
@@ -356,6 +359,7 @@ export class GameRoom extends Room<GameState> {
 
     // Wand blockiert ab sofort die Wegfindung (Boeden/Rampen nicht)
     this.nav.addPiece(data.id, data);
+    this.pieceCountByOwner.set(data.ownerId, (this.pieceCountByOwner.get(data.ownerId) ?? 0) + 1);
 
     // Bauteil als echte 3D-Box in die Physik (Rampen korrekt gedreht)
     const collider = this.physics?.addBuildingPiece(data.id, result.piece);
@@ -520,6 +524,7 @@ export class GameRoom extends Room<GameState> {
       state: this.state,
       physics,
       nav: this.nav,
+      ownedPieces: (botId) => this.pieceCountByOwner.get(botId) ?? 0,
       spawnProjectile: (ownerId, owner, shot) => this.spawnProjectile(ownerId, owner, shot),
       requestBuild: (botId, type, gridX, gridY, gridZ, rotationY) =>
         this.placePiece(botId, { type, gridX, gridY, gridZ, rotationY }) === null,
@@ -557,7 +562,14 @@ export class GameRoom extends Room<GameState> {
   }
 
   private removePieceEverywhere(pieceId: string, byId: string): void {
+    const ownerId = this.state.buildings.get(pieceId)?.ownerId;
     this.state.buildings.delete(pieceId);
+
+    if (ownerId) {
+      const rest = (this.pieceCountByOwner.get(ownerId) ?? 0) - 1;
+      if (rest > 0) this.pieceCountByOwner.set(ownerId, rest);
+      else this.pieceCountByOwner.delete(ownerId);
+    }
 
     // Zerstoertes Bauteil oeffnet den Weg sofort wieder
     this.nav.removePiece(pieceId);

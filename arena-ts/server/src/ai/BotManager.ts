@@ -31,6 +31,8 @@ export interface BotWorldUpdate {
   physics: PhysicsWorld | null;
   /** Begehbares Raster fuer A*-Wegfindung */
   nav?: NavGrid | null;
+  /** Wie viele Bauteile ein Bot gerade in der Welt hat (Bau-Deckel) */
+  ownedPieces?: (botId: string) => number;
   spawnProjectile: (ownerId: string, owner: Player, shot: ShotSpec) => void;
   /** Bot baut ein Bauteil (ueber das BuildingSystem des Raums) */
   requestBuild: (
@@ -116,6 +118,7 @@ export class BotManager {
         players: () => [...world.state.players.values()],
         physics: world.physics,
         nav: world.nav ?? null,
+        ownedPieces: world.ownedPieces ?? (() => 0),
         spawnProjectile: world.spawnProjectile,
         requestBuild: world.requestBuild,
       });

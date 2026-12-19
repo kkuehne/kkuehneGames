@@ -22,6 +22,8 @@ export interface BotWorld {
   physics: PhysicsWorld | null;
   /** Begehbares Raster fuer die Wegfindung (fehlt = Bots laufen geradeaus) */
   nav?: NavGrid | null;
+  /** Wie viele Bauteile dieser Bot gerade in der Welt hat (Bau-Deckel) */
+  ownedPieces?: (botId: string) => number;
   spawnProjectile: (ownerId: string, owner: Player, shot: ShotSpec) => void;
   requestBuild: (
     botId: string,
@@ -140,7 +142,6 @@ export class BotController {
     this.pathIndex = 0;
     this.stuckTicks = 0;
     this.brain.invalidatePath();
-    this.brain.resetDefenseBudget();
     this.syncWeaponSchema();
   }
 
@@ -196,6 +197,7 @@ export class BotController {
       perception: this.perception,
       eye,
       nav: world.nav ?? null,
+      ownedPieces: world.ownedPieces?.(this.player.id) ?? 0,
       requestBuild: (type, gridX, gridY, gridZ, rotationY) =>
         world.requestBuild(this.player.id, type, gridX, gridY, gridZ, rotationY),
     });
