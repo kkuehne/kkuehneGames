@@ -8,7 +8,9 @@
     "./config/GameConfig": "./config/GameConfig.ts",
     "./schema/GameState": "./schema/GameState.ts",
     "./utils/ArenaMath": "./utils/ArenaMath.ts",
-    "./weapons/WeaponTypes": "./weapons/WeaponTypes.ts"
+    "./weapons/WeaponTypes": "./weapons/WeaponTypes.ts",
+    "./building/BuildingConfig": "./building/BuildingConfig.ts",
+    "./building/BuildingMath": "./building/BuildingMath.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

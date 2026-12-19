@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 /**
  * Rauchtest fuer den Colyseus-Server.
  *
@@ -46,6 +46,16 @@ function collectProjectiles(state) {
   const list = [];
   state.projectiles.forEach((projectile) => list.push(projectile));
   return list;
+}
+
+function collectBuildings(state) {
+  const list = [];
+  state.buildings.forEach((piece) => list.push(piece));
+  return list;
+}
+
+function findWall(state) {
+  return collectBuildings(state).find((piece) => piece.type === 'wall');
 }
 
 function once(room, type, timeoutMs = 5000) {
@@ -178,6 +188,57 @@ async function main() {
     return me.currentWeaponId === 'pistol' && me.ammo === 12 && me.isReloading === false;
   }, 4000);
   check('zurueck auf Pistole mit 12 Schuss', roomA.state.players.get(roomA.sessionId).ammo === 12);
+
+  // --- Bau-System ---
+  console.log('');
+  console.log('-- Bau-System --');
+
+  roomB.send('state', { x: 24, y: 0, z: 24, ry: 0 });
+  roomA.send('state', { x: 0, y: 0, z: 0, ry: 0 });
+  await sleep(250);
+
+  roomA.send('build', { type: 'wall', gridX: 0, gridY: 0, gridZ: -1, rotationY: 0 });
+  await waitFor('Wand erscheint', () => roomA.state.buildings.size === 1, 2500);
+
+  const wallPiece = findWall(roomA.state);
+  check('Wand hat 100 HP', wallPiece?.hp === 100 && wallPiece?.maxHp === 100,
+    wallPiece ? `${wallPiece.hp}/${wallPiece.maxHp}` : 'fehlt');
+  check('Bauteil kennt seinen Besitzer', wallPiece?.ownerId === roomA.sessionId, wallPiece?.ownerId);
+  check('Bauteil sitzt im richtigen Raster', wallPiece?.gridZ === -1 && wallPiece?.gridX === 0,
+    wallPiece ? `${wallPiece.gridX}/${wallPiece.gridY}/${wallPiece.gridZ}` : 'fehlt');
+
+  // belegtes Feld
+  const occupiedPromise = once(roomA, 'build-rejected', 2500).catch((error) => ({ error: error.message }));
+  roomA.send('build', { type: 'floor', gridX: 0, gridY: 0, gridZ: -1, rotationY: 0 });
+  const occupied = await occupiedPromise;
+  check('belegtes Feld wird abgelehnt', occupied.reason === 'belegt', JSON.stringify(occupied));
+
+  // ausserhalb der Arena
+  const outsidePromise = once(roomA, 'build-rejected', 2500).catch((error) => ({ error: error.message }));
+  roomA.send('build', { type: 'wall', gridX: 99, gridY: 0, gridZ: 0, rotationY: 0 });
+  const outside = await outsidePromise;
+  check('Feld ausserhalb der Arena wird abgelehnt', outside.reason === 'ausserhalb', JSON.stringify(outside));
+
+  // Boden daneben
+  roomA.send('build', { type: 'floor', gridX: 1, gridY: 0, gridZ: -1, rotationY: 0 });
+  await waitFor('Boden erscheint', () => collectBuildings(roomA.state).some((p) => p.type === 'floor'), 2500);
+  const floorPiece = collectBuildings(roomA.state).find((p) => p.type === 'floor');
+  check('Boden hat 80 HP', floorPiece?.hp === 80 && floorPiece?.maxHp === 80,
+    floorPiece ? `${floorPiece.hp}/${floorPiece.maxHp}` : 'fehlt');
+
+  // Beschuss der Wand: 4 x 25 Schaden zerstoert sie
+  console.log('');
+  console.log('-- ProjekTile beschaedigen Bauteile --');
+
+  for (let shot = 0; shot < 4; shot += 1) {
+    await sleep(240);
+    roomA.send('state', { x: 0, y: 0, z: 0, ry: 0 });
+    roomA.send('shoot', { x: 0, y: 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
+  }
+
+  await waitFor('Wand verschwindet nach vier Treffern', () => !findWall(roomA.state), 4000);
+  check('Wand ist nach 100 Schaden zerstoert', !findWall(roomA.state));
+  check('Boden bleibt stehen', collectBuildings(roomA.state).some((p) => p.type === 'floor'));
 
   // --- Treffer mit 25 Schaden ---
   console.log('');

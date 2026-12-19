@@ -1,0 +1,80 @@
+import {
+  getPieceConfig,
+  normalizeRotation,
+  type BuildPieceConfig,
+  type BuildPieceType,
+} from '@arena/shared/building/BuildingConfig';
+import type { PlacedPiece } from '@arena/shared/building/BuildingMath';
+
+/**
+ * BuildingPiece - ein platziertes Bauteil auf dem Server.
+ *
+ * Haelt Rasterposition, Drehung und Lebenspunkte. Die Schema-Darstellung fuer die
+ * Clients entsteht in toSchemaData(); das eigentliche Schema-Objekt erzeugt der
+ * Raum, damit es direkt in die MapSchema gehaengt werden kann.
+ */
+export class BuildingPiece implements PlacedPiece {
+  public readonly id: string;
+  public readonly type: BuildPieceType;
+  public readonly gridX: number;
+  public readonly gridY: number;
+  public readonly gridZ: number;
+  public readonly rotationY: number;
+  public readonly ownerId: string;
+
+  public readonly config: BuildPieceConfig;
+  public readonly maxHp: number;
+
+  private currentHp: number;
+
+  constructor(params: {
+    id: string;
+    type: BuildPieceType;
+    gridX: number;
+    gridY: number;
+    gridZ: number;
+    rotationY: number;
+    ownerId: string;
+  }) {
+    this.id = params.id;
+    this.type = params.type;
+    this.gridX = params.gridX;
+    this.gridY = params.gridY;
+    this.gridZ = params.gridZ;
+    this.rotationY = normalizeRotation(params.rotationY);
+    this.ownerId = params.ownerId;
+
+    this.config = getPieceConfig(params.type);
+    this.maxHp = this.config.maxHp;
+    this.currentHp = this.config.maxHp;
+  }
+
+  public get hp(): number {
+    return this.currentHp;
+  }
+
+  public get destroyed(): boolean {
+    return this.currentHp <= 0;
+  }
+
+  /** Schaden anwenden. Gibt zurueck, ob das Bauteil dadurch zerstoert wurde. */
+  public damage(amount: number): boolean {
+    if (this.currentHp <= 0) return false;
+    this.currentHp = Math.max(0, this.currentHp - Math.max(0, amount));
+    return this.currentHp === 0;
+  }
+
+  public toSchemaData() {
+    return {
+      id: this.id,
+      type: this.type,
+      gridX: this.gridX,
+      gridY: this.gridY,
+      gridZ: this.gridZ,
+      rotationY: this.rotationY,
+      hp: this.currentHp,
+      maxHp: this.maxHp,
+      ownerId: this.ownerId,
+    };
+  }
+}

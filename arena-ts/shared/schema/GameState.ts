@@ -51,8 +51,24 @@ export class Player extends Schema {
   @type('number') reloadEndsAt: number = 0;
 }
 
+/** Ein platziertes Bauteil im Raster. */
+export class BuildingPieceSchema extends Schema {
+  @type('string') id: string = '';
+  /** 'wall' | 'floor' | 'ramp' */
+  @type('string') type: string = 'wall';
+  @type('number') gridX: number = 0;
+  @type('number') gridY: number = 0;
+  @type('number') gridZ: number = 0;
+  /** 0, 90, 180 oder 270 */
+  @type('number') rotationY: number = 0;
+  @type('number') hp: number = 100;
+  @type('number') maxHp: number = 100;
+  @type('string') ownerId: string = '';
+}
+
 /** Kompletter Raumzustand. */
 export class GameState extends Schema {
   @type({ map: Player }) players = new MapSchema<Player>();
   @type({ map: Projectile }) projectiles = new MapSchema<Projectile>();
+  @type({ map: BuildingPieceSchema }) buildings = new MapSchema<BuildingPieceSchema>();
 }

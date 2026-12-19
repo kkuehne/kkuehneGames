@@ -16,7 +16,8 @@ import {
 import { clamp, isInsideCrate, randomSpawn } from '@arena/shared/utils/ArenaMath';
 import { isWeaponId, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
 
-import { GameState, Player, Projectile } from '../schema/GameState.ts';
+import { BuildingPieceSchema, GameState, Player, Projectile } from '../schema/GameState.ts';
+import { BuildingSystem, type BuildRequest } from '../building/BuildingSystem.ts';
 import { WeaponInventory, type ShotSpec } from '../weapons/WeaponInventory.ts';
 
 /** Was der Client an Position und Blickrichtung schickt. */
@@ -59,6 +60,7 @@ const isFiniteNumber = (value: unknown): value is number =>
 export class GameRoom extends Room<GameState> {
   private readonly crates: readonly CrateDefinition[] = CRATES;
   private readonly inventories = new Map<string, WeaponInventory>();
+  private readonly building = new BuildingSystem();
   private nextProjectileId = 1;
   private joinedCount = 0;
 
@@ -82,6 +84,10 @@ export class GameRoom extends Room<GameState> {
 
     this.onMessage('reload', (client: Client) => {
       this.handleReload(client);
+    });
+
+    this.onMessage('build', (client: Client, message: BuildRequest) => {
+      this.handleBuild(client, message);
     });
   }
 
@@ -129,6 +135,7 @@ export class GameRoom extends Room<GameState> {
 
   public override onDispose(): void {
     this.inventories.clear();
+    this.building.clear();
     console.log('[GameRoom] Raum geschlossen');
   }
 
@@ -204,8 +211,63 @@ export class GameRoom extends Room<GameState> {
     this.syncWeaponState(player, inventory);
   }
 
-  private handleReload(client: Client): void {
+  /** Baut ein Bauteil, wenn das Rasterfeld frei ist. */
+  private handleBuild(client: Client, message: BuildRequest): void {
     const player = this.state.players.get(client.sessionId);
+    if (!player || !player.alive) return;
+    if (!message) return;
+
+    const result = this.building.place(client.sessionId, message);
+
+    if (!result.ok || !result.piece) {
+      const socket = this.clients.getById(client.sessionId);
+      socket?.send('build-rejected', { reason: result.reason ?? 'ungueltig' });
+      return;
+    }
+
+    const data = result.piece.toSchemaData();
+
+    const schema = new BuildingPieceSchema();
+    schema.id = data.id;
+    schema.type = data.type;
+    schema.gridX = data.gridX;
+    schema.gridY = data.gridY;
+    schema.gridZ = data.gridZ;
+    schema.rotationY = data.rotationY;
+    schema.hp = data.hp;
+    schema.maxHp = data.maxHp;
+    schema.ownerId = data.ownerId;
+    this.state.buildings.set(data.id, schema);
+
+    this.broadcast('build-placed', data);
+  }
+
+  /** Projektil gegen Bauteil: Schaden anwenden, bei 0 HP entfernen. */
+  private damageBuildingAt(projectile: Projectile): boolean {
+    const result = this.building.damageAtPoint(
+      projectile.x,
+      projectile.y,
+      projectile.z,
+      projectile.damage
+    );
+
+    if (!result.damaged || !result.piece) return false;
+
+    if (result.destroyed) {
+      this.state.buildings.delete(result.piece.id);
+      this.broadcast('build-destroyed', {
+        id: result.piece.id,
+        byId: projectile.ownerId,
+      });
+      return true;
+    }
+
+    const schema = this.state.buildings.get(result.piece.id);
+    if (schema) schema.hp = result.piece.hp;
+    return true;
+  }
+
+  private handleReload(client: Client): void {    const player = this.state.players.get(client.sessionId);
     const inventory = this.inventories.get(client.sessionId);
     if (!player || !inventory || !player.alive) return;
 
@@ -258,7 +320,17 @@ export class GameRoom extends Room<GameState> {
       projectile.y += projectile.dy * step;
       projectile.z += projectile.dz * step;
 
-      if (this.projectileLeftArena(projectile) || this.projectileHitCrate(projectile)) {
+      if (this.projectileLeftArena(projectile)) {
+        finished.push(key);
+        return;
+      }
+
+      if (this.projectileHitCrate(projectile)) {
+        finished.push(key);
+        return;
+      }
+
+      if (this.damageBuildingAt(projectile)) {
         finished.push(key);
         return;
       }

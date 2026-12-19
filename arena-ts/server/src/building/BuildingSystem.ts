@@ -1,0 +1,139 @@
+import {
+  MAX_PIECES,
+  cellKey,
+  getPieceConfig,
+  isBuildPieceType,
+  isGridInsideArena,
+  normalizeRotation,
+  type BuildPieceType,
+} from '@arena/shared/building/BuildingConfig';
+import { pointInsidePiece } from '@arena/shared/building/BuildingMath';
+
+import { BuildingPiece } from './BuildingPiece.ts';
+
+export interface BuildRequest {
+  type: BuildPieceType;
+  gridX: number;
+  gridY: number;
+  gridZ: number;
+  rotationY?: number;
+}
+
+export type BuildRejection =
+  | 'unbekannter-typ'
+  | 'ausserhalb'
+  | 'belegt'
+  | 'limit'
+  | 'ungueltig';
+
+export interface BuildResult {
+  ok: boolean;
+  piece?: BuildingPiece;
+  reason?: BuildRejection;
+}
+
+export interface DamageResult {
+  damaged: boolean;
+  destroyed: boolean;
+  piece?: BuildingPiece;
+}
+
+/**
+ * BuildingSystem - verwaltet alle Bauteile eines Raums.
+ *
+ * Ein Feld darf genau ein Bauteil tragen. Der Schluessel dafuer ist die
+ * Rasterzelle; damit ist die Pruefung "ist frei?" ein Map-Lookup.
+ */
+export class BuildingSystem {
+  private readonly pieces = new Map<string, BuildingPiece>();
+  private readonly occupancy = new Map<string, string>();
+  private nextId = 1;
+
+  public get count(): number {
+    return this.pieces.size;
+  }
+
+  public get all(): BuildingPiece[] {
+    return [...this.pieces.values()];
+  }
+
+  public getById(id: string): BuildingPiece | undefined {
+    return this.pieces.get(id);
+  }
+
+  public isFree(gridX: number, gridY: number, gridZ: number): boolean {
+    return !this.occupancy.has(cellKey(gridX, gridY, gridZ));
+  }
+
+  /** Baut ein Bauteil, wenn Raster frei und innerhalb der Arena. */
+  public place(ownerId: string, request: BuildRequest): BuildResult {
+    if (!request || !isBuildPieceType(request.type)) return { ok: false, reason: 'unbekannter-typ' };
+    if (this.pieces.size >= MAX_PIECES) return { ok: false, reason: 'limit' };
+
+    const gridX = Math.round(Number(request.gridX));
+    const gridY = Math.round(Number(request.gridY));
+    const gridZ = Math.round(Number(request.gridZ));
+
+    if (!Number.isFinite(gridX) || !Number.isFinite(gridY) || !Number.isFinite(gridZ)) {
+      return { ok: false, reason: 'ungueltig' };
+    }
+
+    if (!isGridInsideArena(gridX, gridY, gridZ)) return { ok: false, reason: 'ausserhalb' };
+    if (!this.isFree(gridX, gridY, gridZ)) return { ok: false, reason: 'belegt' };
+
+    const piece = new BuildingPiece({
+      id: `p${this.nextId++}`,
+      type: request.type,
+      gridX,
+      gridY,
+      gridZ,
+      rotationY: normalizeRotation(Number(request.rotationY ?? 0)),
+      ownerId,
+    });
+
+    this.pieces.set(piece.id, piece);
+    this.occupancy.set(cellKey(gridX, gridY, gridZ), piece.id);
+
+    return { ok: true, piece };
+  }
+
+  /** Schaden an dem Bauteil, das diesen Punkt enthaelt. */
+  public damageAtPoint(x: number, y: number, z: number, amount: number): DamageResult {
+    for (const piece of this.pieces.values()) {
+      if (!pointInsidePiece(piece, getPieceConfig(piece.type), x, y, z)) continue;
+
+      const destroyed = piece.damage(amount);
+      if (destroyed) this.remove(piece.id);
+
+      return { damaged: true, destroyed, piece };
+    }
+
+    return { damaged: false, destroyed: false };
+  }
+
+  public remove(id: string): BuildingPiece | undefined {
+    const piece = this.pieces.get(id);
+    if (!piece) return undefined;
+
+    this.pieces.delete(id);
+    this.occupancy.delete(cellKey(piece.gridX, piece.gridY, piece.gridZ));
+    return piece;
+  }
+
+  public clear(): void {
+    this.pieces.clear();
+    this.occupancy.clear();
+    this.nextId = 1;
+  }
+
+  /** Alle Bauteile als schlanke Objekte (fuer die Kollision im Raum). */
+  public asPlacedPieces() {
+    return this.all.map((piece) => ({
+      type: piece.type,
+      gridX: piece.gridX,
+      gridY: piece.gridY,
+      gridZ: piece.gridZ,
+      rotationY: piece.rotationY,
+    }));
+  }
+}

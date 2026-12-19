@@ -1,7 +1,17 @@
 import * as THREE from 'three';
 
 import { CAMERA, CRATES, NETWORK, PLAYER, PROJECTILE } from '@arena/shared/config/GameConfig';
+import {
+  BUILD_ORDER,
+  getPieceConfig,
+  type BuildPieceType,
+} from '@arena/shared/building/BuildingConfig';
+import {
+  piecesGroundHeight,
+  resolvePieceCollisions,
+} from '@arena/shared/building/BuildingMath';
 import type { Player } from '@arena/shared/schema/GameState';
+import type { GameState } from '@arena/shared/schema/GameState';
 import {
   clampToArena,
   groundHeightAt,
@@ -12,12 +22,16 @@ import {
   getWeaponStats,
   isWeaponId,
   nextWeaponId,
+  WEAPON_ORDER,
   type WeaponId,
 } from '@arena/shared/weapons/WeaponTypes';
 
 import { PlayerEntity } from '../entities/PlayerEntity.ts';
 import { Hud } from '../ui/Hud.ts';
 import { ArenaBuilder } from '../world/ArenaBuilder.ts';
+import { BuildController } from '../building/BuildController.ts';
+import { BuildPreview } from '../building/BuildPreview.ts';
+import { BuildingView } from '../building/BuildingView.ts';
 import { WeaponAttachment } from '../weapons/WeaponAttachment.ts';
 import { InputController } from './InputController.ts';
 import { NetworkManager } from './NetworkManager.ts';
@@ -48,6 +62,10 @@ export class GameApp {
   /** Waffe in der Egoperspektive (haengt an der Kamera) */
   private readonly viewWeapon: WeaponAttachment;
   private firstPerson = true;
+
+  private readonly buildingView: BuildingView;
+  private readonly buildPreview: BuildPreview;
+  private readonly buildController = new BuildController();
 
   private network: NetworkManager | null = null;
   private input: InputController | null = null;
@@ -98,16 +116,21 @@ export class GameApp {
     this.viewWeapon.group.rotation.set(0.02, 0.06, 0);
     this.viewWeapon.group.scale.setScalar(0.85);
     this.camera.add(this.viewWeapon.group);
+
+    this.buildingView = new BuildingView(this.scene);
+    this.buildPreview = new BuildPreview(this.scene);
   }
 
   public async start(): Promise<void> {
     this.arena.build();
 
     this.input = new InputController(this.renderer.domElement, {
-      onShoot: this.shoot,
-      onReload: this.reload,
-      onSwitchWeapon: this.switchWeapon,
-      onCycleWeapon: this.cycleWeapon,
+      onPrimaryAction: this.primaryAction,
+      onSecondaryAction: this.secondaryAction,
+      onSlot: this.selectSlot,
+      onCycle: this.cycleSelection,
+      onBuildPiece: this.selectBuildPiece,
+      onToggleBuild: this.toggleBuildMode,
       onToggleView: this.toggleView,
     });
     this.input.setPitchLimits(CAMERA.firstPerson.pitchMin, CAMERA.firstPerson.pitchMax);
@@ -160,6 +183,10 @@ export class GameApp {
       this.hud.setConnected(false);
       this.hud.setStatus('Verbindung getrennt');
       this.hud.showOverlay('Verbindung getrennt', 'Seite neu laden zum Weiterspielen');
+    });
+
+    this.network.onBuildRejected((message) => {
+      this.hud.setStatus(`Bauen abgelehnt: ${message.reason}`);
     });
   }
 
@@ -215,6 +242,7 @@ export class GameApp {
 
     this.hud.setScoreboard(players, ownId);
     this.updateWeaponHud();
+    this.updateBuilding(state);
     this.updateLocalMovement(delta);
     this.updateProjectiles();
     this.updateCamera(delta);
@@ -283,7 +311,15 @@ export class GameApp {
       clampToArena(this.position, PLAYER.radius);
       resolveCrateCollisions(this.position, CRATES, PLAYER.radius);
 
-      const ground = groundHeightAt(this.position.x, this.position.z, CRATES);
+      const pieces = this.buildingView.placedPieces();
+      resolvePieceCollisions(this.position, pieces, getPieceConfig, PLAYER.radius);
+
+      // Boden: Kisten und Bauwerke (Böden, Rampen) - die hoehere Flaeche gewinnt
+      const ground = Math.max(
+        groundHeightAt(this.position.x, this.position.z, CRATES),
+        piecesGroundHeight(pieces, this.position.x, this.position.z)
+      );
+
       if (this.position.y <= ground) {
         this.position.y = ground;
         this.velocityY = 0;
@@ -455,6 +491,97 @@ export class GameApp {
 
   private switchWeapon = (weaponId: WeaponId): void => {
     this.network?.sendSwitchWeapon(weaponId);
+  };
+
+  // --- Bau-System ---------------------------------------------------------
+  private updateBuilding(state: GameState): void {
+    this.buildingView.sync(state.buildings);
+    this.buildingView.refreshCollisionCache(state.buildings);
+
+    if (!this.buildController.active) {
+      this.buildPreview.setVisible(false);
+      this.hud.setBuildMode(false, this.buildController.pieceName, this.buildController.rotationY);
+      return;
+    }
+
+    const target = this.buildController.computeTarget(this.position, this.input?.yaw ?? 0);
+    const occupied = this.buildingView.isCellOccupied(target.gridX, target.gridY, target.gridZ);
+    const valid = target.insideArena && !occupied;
+
+    this.buildPreview.update(this.buildController.pieceType, target, valid);
+    this.hud.setBuildMode(true, this.buildController.pieceName, this.buildController.rotationY);
+  }
+
+  private placeBuild = (): void => {
+    const network = this.network;
+    const me = network?.state?.players.get(network.sessionId ?? '');
+    if (!network || !me || !me.alive) return;
+
+    const target = this.buildController.computeTarget(this.position, this.input?.yaw ?? 0);
+    if (!target.insideArena) {
+      this.hud.setStatus('Ausserhalb der Arena');
+      return;
+    }
+
+    network.sendBuild({
+      type: this.buildController.pieceType,
+      gridX: target.gridX,
+      gridY: target.gridY,
+      gridZ: target.gridZ,
+      rotationY: this.buildController.rotationY,
+    });
+  };
+
+  private toggleBuildMode = (): void => {
+    const active = this.buildController.toggle();
+    this.hud.setBuildMode(active, this.buildController.pieceName, this.buildController.rotationY);
+    this.hud.setStatus(active ? `Baumodus: ${this.buildController.pieceName}` : 'Waffenmodus');
+  };
+
+  private selectBuildPiece = (type: BuildPieceType): void => {
+    this.buildController.selectType(type);
+    this.hud.setBuildMode(true, this.buildController.pieceName, this.buildController.rotationY);
+    this.hud.setStatus(`Baumodus: ${this.buildController.pieceName}`);
+  };
+
+  // --- Eingaben (je nach Modus) ------------------------------------------
+  private primaryAction = (): void => {
+    if (this.buildController.active) {
+      this.placeBuild();
+      return;
+    }
+    this.shoot();
+  };
+
+  private secondaryAction = (): void => {
+    if (this.buildController.active) {
+      this.buildController.rotate();
+      this.hud.setBuildMode(true, this.buildController.pieceName, this.buildController.rotationY);
+      return;
+    }
+    this.reload();
+  };
+
+  private selectSlot = (index: number): void => {
+    if (this.buildController.active) {
+      const type = BUILD_ORDER[index];
+      if (type) this.selectBuildPiece(type);
+      return;
+    }
+
+    const weaponId = WEAPON_ORDER[index];
+    if (weaponId) this.switchWeapon(weaponId);
+  };
+
+  private cycleSelection = (direction: 1 | -1): void => {
+    if (this.buildController.active) {
+      const index = BUILD_ORDER.indexOf(this.buildController.pieceType);
+      const next = BUILD_ORDER[(index + direction + BUILD_ORDER.length) % BUILD_ORDER.length];
+      if (next) this.selectBuildPiece(next);
+      return;
+    }
+
+    this.cycleWeapon(direction);
   };
 
   private cycleWeapon = (direction: 1 | -1): void => {

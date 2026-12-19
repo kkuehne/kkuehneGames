@@ -1,6 +1,7 @@
 import { Client, type Room } from 'colyseus.js';
 
 import { NETWORK } from '@arena/shared/config/GameConfig';
+import type { BuildPieceType } from '@arena/shared/building/BuildingConfig';
 import type { GameState } from '@arena/shared/schema/GameState';
 import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
 
@@ -100,6 +101,25 @@ export class NetworkManager {
   /** Nachladen (Taste R). */
   public sendReload(): void {
     this.room?.send('reload', {});
+  }
+
+  /** Bauteil platzieren. Der Server prueft Raster und Limit. */
+  public sendBuild(request: {
+    type: BuildPieceType;
+    gridX: number;
+    gridY: number;
+    gridZ: number;
+    rotationY: number;
+  }): void {
+    this.room?.send('build', request);
+  }
+
+  public onBuildRejected(callback: (message: { reason: string }) => void): void {
+    this.room?.onMessage<{ reason: string }>('build-rejected', callback);
+  }
+
+  public onBuildPlaced(callback: (message: { id: string; type: string }) => void): void {
+    this.room?.onMessage<{ id: string; type: string }>('build-placed', callback);
   }
 
   public onWeaponFired(callback: (message: WeaponFiredMessage) => void): void {

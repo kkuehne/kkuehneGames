@@ -6,4 +6,4 @@
  * nach aussen schickt.
  */
 
-export { GameState, Player, Projectile } from '@arena/shared/schema/GameState';
+export { GameState, Player, Projectile, BuildingPieceSchema } from '@arena/shared/schema/GameState';

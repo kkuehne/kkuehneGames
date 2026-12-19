@@ -38,13 +38,16 @@ arena-ts/
 │   ├── config/GameConfig.ts    alle Zahlen: Speed, Schaden, Respawn, Kisten
 │   ├── schema/GameState.ts     Colyseus-Schema: GameState, Player, Projectile
 │   ├── weapons/WeaponTypes.ts  WeaponStats + WEAPONS (pistol, shotgun, blaster)
+│   ├── building/BuildingConfig.ts  Raster, Bauteil-Typen, Einrasten
+│   ├── building/BuildingMath.ts    begehbare Flaechen, Wandkollision, Treffer
 │   └── utils/ArenaMath.ts      Kollisionen, Kisten, Startpunkte, Streuung
 ├── server/
 │   └── src/
 │       ├── index.ts            Colyseus-Server, bindet an 0.0.0.0:2567
 │       ├── rooms/GameRoom.ts   Spielregeln: Treffer, HP, Respawn, Waffen
 │       ├── schema/GameState.ts Re-Export der Schema-Klassen
-│       └── weapons/            BaseWeapon + Pistol/Shotgun/Blaster + Inventory
+│       ├── weapons/            BaseWeapon + Pistol/Shotgun/Blaster + Inventory
+│       └── building/           BuildingPiece + BuildingSystem
 ├── client/
 │   └── src/
 │       ├── main.ts             Einstiegspunkt
@@ -55,7 +58,10 @@ arena-ts/
 │       ├── entities/PlayerEntity.ts  Figur + Namensschild + Lebensbalken
 │       ├── entities/HealthBar3D.ts   wiederverwendbarer 3D-Lebensbalken
 │       ├── weapons/WeaponAttachment.ts 3D-Waffe je nach Waffe
-│       └── ui/Hud.ts           HP, Punkte, Waffe/Munition, Todes-Overlay
+│       ├── building/BuildController.ts Modus, Bauteil, Drehung, Zielfeld
+│       ├── building/BuildPreview.ts    halbtransparente Vorschau
+│       ├── building/BuildingView.ts    platzierte Bauteile aus dem Zustand
+│       └── ui/Hud.ts           HP, Punkte, Waffe/Munition, Baumodus, Todes-Overlay
 └── scripts/smoke-test.mjs      automatischer Test mit zwei echten Clients
 ```
 
@@ -144,6 +150,49 @@ Kugel anders fliegen und treffen.
 Blaster mit langem Rohr und leuchtender Spitze. `Hud` zeigt Name, Munition und
 einen Nachladebalken unten rechts.
 
+## Bau-System
+
+Wie in Fortnite: Wände, Böden und Rampen aus dem Stand bauen, um Deckung zu
+schaffen oder auf Kisten und Bauwerke zu kommen.
+
+| Taste | Wirkung |
+| --- | --- |
+| **B** oder **Q** | Baumodus an/aus |
+| **1 / 2 / 3** oder **Y / X / C** | Wand · Boden · Rampe |
+| **Mausrad** | Bauteil durchschalten (im Waffenmodus: Waffe) |
+| **R** | Bauteil um 90° drehen (im Waffenmodus: nachladen) |
+| **Linksklick** | bauen (im Waffenmodus: schießen) |
+
+| Bauteil | HP | Form |
+| --- | --- | --- |
+| **Wand** | 100 | 4 × 4, 0,3 dick, blockiert Bewegung |
+| **Boden** | 80 | 4 × 4, begehbar |
+| **Rampe** | 100 | 45°-Schräge über ein Feld, begehbar |
+
+### Raster
+
+`GRID_SIZE = 4`. Waagerecht rasten Bauteile auf den **Rasterlinien** ein (Feld `g`
+liegt bei `g × 4`), damit ein Teil genau dort steht, wohin man zielt. Senkrecht wird
+in Stufen geschichtet: Feld 0 = 0 bis 4, Feld 1 = 4 bis 8. Pro Feld ist **ein**
+Bauteil erlaubt; der Server lehnt belegte Felder mit `belegt` ab, ebenso Felder
+ausserhalb der Arena (`ausserhalb`) und mehr als 240 Teile (`limit`).
+
+### Server
+
+`BuildingPiece` haelt Rasterposition, Drehung und HP. `BuildingSystem` verwaltet
+alle Teile: `place()` prueft das Feld, `damageAtPoint()` wendet Projektil-Schaden an
+und entfernt das Teil bei 0 HP. Die Client-Darstellung laeuft als
+`MapSchema<BuildingPieceSchema>` im `GameState` – neue und zerstoerte Teile kommen
+somit ohne Zusatznachricht bei allen an.
+
+### Client
+
+- `BuildController` – Modus, Bauteil, Drehung, Zielfeld vor der Figur
+- `BuildPreview` – halbtransparentes Modell, grün wenn frei, rot wenn belegt
+- `BuildingView` – Modelle der platzierten Teile, faerbt sie nach HP ein
+- Physik: `piecesGroundHeight()` liefert die begehbare Flaeche (Böden und Rampen –
+  so klettert man die Rampe hoch), `resolvePieceCollisions()` schiebt aus Wänden heraus
+
 ## Spielregeln
 
 - 100 HP, ein Treffer kostet 25 HP (vier Treffer eliminieren)
@@ -200,6 +249,10 @@ Für das Waffen-System kommen dazu: Startwaffe und Munition, Schaden und
 Geschwindigkeit im Projektil, Waffenwechsel, 5 Schrotkugeln mit Streuung,
 Nachladen (Start, Dauer, volle Munition), Feuerraten-Bremse des Blasters und der
 komplette Waffen-Reset beim Respawn.
+
+Für das Bau-System: Platzieren von Wand und Boden mit den richtigen HP, Ablehnung
+belegter Felder und Feldern ausserhalb der Arena, Zerstörung einer Wand nach vier
+Treffern (4 × 25 Schaden) sowie der Nachweis, dass der Boden daneben stehen bleibt.
 
 Typprüfung:
 

@@ -27,6 +27,9 @@ export class Hud {
   private readonly ammoCurrent: HTMLElement;
   private readonly ammoMax: HTMLElement;
   private readonly reloadFill: HTMLElement;
+  private readonly buildPanel: HTMLElement;
+  private readonly buildPiece: HTMLElement;
+  private readonly buildRotation: HTMLElement;
 
   private lastScoreSignature = '';
   private lastHealth = -1;
@@ -50,6 +53,18 @@ export class Hud {
     this.ammoCurrent = Hud.require('ammoCurrent');
     this.ammoMax = Hud.require('ammoMax');
     this.reloadFill = Hud.require('reloadFill');
+    this.buildPanel = Hud.require('buildPanel');
+    this.buildPiece = Hud.require('buildPiece');
+    this.buildRotation = Hud.require('buildRotation');
+  }
+
+  /** Bau-Modus-Anzeige ein- und ausblenden. */
+  public setBuildMode(active: boolean, pieceName: string, rotationY: number): void {
+    this.buildPanel.classList.toggle('hidden', !active);
+    if (!active) return;
+
+    this.buildPiece.textContent = pieceName;
+    this.buildRotation.textContent = `Drehung ${rotationY}°`;
   }
 
   /** Waffenname, Munition und Nachladefortschritt anzeigen. */

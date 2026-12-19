@@ -1,5 +1,5 @@
 import { CAMERA } from '@arena/shared/config/GameConfig';
-import { WEAPON_ORDER, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
+import type { BuildPieceType } from '@arena/shared/building/BuildingConfig';
 
 export interface MovementInput {
   x: number;
@@ -7,10 +7,19 @@ export interface MovementInput {
 }
 
 export interface InputHandlers {
-  onShoot: () => void;
-  onSwitchWeapon: (weaponId: WeaponId) => void;
-  onCycleWeapon: (direction: 1 | -1) => void;
-  onReload: () => void;
+  /** Linksklick: schiessen oder bauen (entscheidet GameApp) */
+  onPrimaryAction: () => void;
+  /** R: nachladen oder drehen */
+  onSecondaryAction: () => void;
+  /** Tasten 1..9: Waffe oder Bauteil */
+  onSlot: (index: number) => void;
+  /** Mausrad */
+  onCycle: (direction: 1 | -1) => void;
+  /** Y/X/C: direkt ein Bauteil waehlen */
+  onBuildPiece: (type: BuildPieceType) => void;
+  /** B oder Q: Baumodus umschalten */
+  onToggleBuild: () => void;
+  /** V: Perspektive */
   onToggleView: () => void;
 }
 
@@ -95,17 +104,35 @@ export class InputController {
 
     if (event.repeat) return;
 
-    // Waffenwechsel mit 1, 2, 3
+    // Waffenwechsel mit 1, 2, 3 - im Baumodus waehlt dieselbe Taste das Bauteil
     const digit = /^Digit([1-9])$/.exec(event.code);
     if (digit) {
-      const index = Number(digit[1]) - 1;
-      const weaponId = WEAPON_ORDER[index];
-      if (weaponId) this.handlers.onSwitchWeapon(weaponId);
+      this.handlers.onSlot(Number(digit[1]) - 1);
       return;
     }
 
     if (event.code === 'KeyR') {
-      this.handlers.onReload();
+      this.handlers.onSecondaryAction();
+      return;
+    }
+
+    if (event.code === 'KeyY') {
+      this.handlers.onBuildPiece('wall');
+      return;
+    }
+
+    if (event.code === 'KeyX') {
+      this.handlers.onBuildPiece('floor');
+      return;
+    }
+
+    if (event.code === 'KeyC') {
+      this.handlers.onBuildPiece('ramp');
+      return;
+    }
+
+    if (event.code === 'KeyB' || event.code === 'KeyQ') {
+      this.handlers.onToggleBuild();
       return;
     }
 
@@ -117,7 +144,7 @@ export class InputController {
   private handleWheel = (event: WheelEvent): void => {
     if (!this.locked) return;
     event.preventDefault();
-    this.handlers.onCycleWeapon(event.deltaY > 0 ? 1 : -1);
+    this.handlers.onCycle(event.deltaY > 0 ? 1 : -1);
   };
 
   private handleKeyUp = (event: KeyboardEvent): void => {
@@ -142,7 +169,7 @@ export class InputController {
 
   private handleMouseDown = (event: MouseEvent): void => {
     if (event.button !== 0 || !this.locked) return;
-    this.handlers.onShoot();
+    this.handlers.onPrimaryAction();
   };
 
   private preventContextMenu = (event: MouseEvent): void => {
