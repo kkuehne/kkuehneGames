@@ -11,6 +11,7 @@ export interface InputHandlers {
   onSwitchWeapon: (weaponId: WeaponId) => void;
   onCycleWeapon: (direction: 1 | -1) => void;
   onReload: () => void;
+  onToggleView: () => void;
 }
 
 /**
@@ -21,7 +22,11 @@ export interface InputHandlers {
  */
 export class InputController {
   public yaw = 0;
-  public pitch = 0.16;
+  public pitch = 0;
+
+  /** Blickbereich, wird je nach Perspektive gesetzt */
+  public pitchMin: number = CAMERA.pitchMin;
+  public pitchMax: number = CAMERA.pitchMax;
 
   private readonly keys = new Set<string>();
   private locked = false;
@@ -65,6 +70,13 @@ export class InputController {
     this.canvas.requestPointerLock();
   };
 
+  /** Grenzen fuer den Blickwinkel setzen (First/Third Person unterscheiden sich). */
+  public setPitchLimits(min: number, max: number): void {
+    this.pitchMin = min;
+    this.pitchMax = max;
+    this.pitch = Math.min(max, Math.max(min, this.pitch));
+  }
+
   public dispose(): void {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
@@ -94,6 +106,11 @@ export class InputController {
 
     if (event.code === 'KeyR') {
       this.handlers.onReload();
+      return;
+    }
+
+    if (event.code === 'KeyV') {
+      this.handlers.onToggleView();
     }
   };
 
@@ -120,7 +137,7 @@ export class InputController {
 
     this.yaw -= event.movementX * CAMERA.mouseSensitivity;
     const nextPitch = this.pitch + event.movementY * CAMERA.mouseSensitivity * 0.8;
-    this.pitch = Math.min(CAMERA.pitchMax, Math.max(CAMERA.pitchMin, nextPitch));
+    this.pitch = Math.min(this.pitchMax, Math.max(this.pitchMin, nextPitch));
   };
 
   private handleMouseDown = (event: MouseEvent): void => {

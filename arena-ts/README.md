@@ -63,13 +63,12 @@ arena-ts/
 
 | Klasse | Verantwortung | Kennt keine |
 | --- | --- | --- |
-| `GameApp` | Schleife, Kamera, eigene Bewegung, Entities zusammenhalten | Colyseus-Details |
-| `NetworkManager` | Verbindung, `state`/`shoot`/`switch-weapon`/`reload` senden, Ereignisse | Three.js |
+| `GameApp` | Schleife, Kamera, eigene Bewegung, Entities zusammenhalten | Colyseus-Details || `NetworkManager` | Verbindung, `state`/`shoot`/`switch-weapon`/`reload` senden, Ereignisse | Three.js |
 | `InputController` | Tastatur, Maus, Pointer Lock, Waffenwechsel-Tasten | Spielregeln |
 | `ArenaBuilder` | Boden, Gitter, Rand, Licht, Kisten | Netzwerk |
 | `PlayerEntity` | Figur, Farbe, Name, Lebensbalken, Waffe, Interpolation | Netzwerk |
 | `HealthBar3D` | Sprite mit Canvas-Textur, Farbe nach HP-Anteil | alles andere |
-| `WeaponAttachment` | 3D-Waffenmodell, tauscht sich beim Waffenwechsel | Netzwerk, Munition |
+| `WeaponAttachment` | 3D-Waffenmodell, tauscht sich beim Waffenwechsel (Körper **und** View-Modell) | Netzwerk, Munition |
 | `Hud` | DOM über der Szene: HP, Punkte, Waffe, Munition, Tod | Three.js |
 | `GameRoom` | Treffer, Schaden, Tod, Respawn, Projektile, Waffenanbindung | Darstellung |
 | `BaseWeapon` | Feuerrate, Munition, Nachladen; `spawnProjectiles()` ist abstrakt | Colyseus |
@@ -86,7 +85,20 @@ arena-ts/
 | **1 / 2 / 3** | Pistole, Schrotflinte, Blaster |
 | **Mausrad** | Waffe durchschalten |
 | **R** | nachladen |
+| **V** | Perspektive umschalten (First / Third Person) |
 | **ESC** | Maus freigeben |
+
+## Perspektive
+
+Standard ist die **Egoperspektive**: Die Kamera sitzt auf Augenhöhe (1,6 Einheiten)
+und schaut genau in Blickrichtung (FOV 80°). Der eigene Körper wird ausgeblendet,
+die Waffe hängt als View-Modell unten rechts an der Kamera — man sieht also, was man
+in der Hand hält.
+
+Mit **V** schaltet man auf die **Third-Person-Ansicht** um: Kamera 6,2 Einheiten
+hinter der Figur, FOV 72°, der eigene Körper und die getragene Waffe werden sichtbar.
+Der Blickbereich unterscheidet sich bewusst — in der Egoansicht darf man deutlich
+weiter nach oben und unten schauen (bis ±1,25 rad) als im Orbit der Außenansicht.
 
 ## Waffen-System
 
@@ -167,7 +179,7 @@ Alles Zentrale steht in `shared/config/GameConfig.ts`:
 | `PLAYER` | 100 HP, Tempo, Sprungkraft, Schwerkraft, Radius |
 | `PROJECTILE` | Tempo, **25 Schaden**, Lebensdauer, 190 ms Feuerrate |
 | `RESPAWN` | **3000 ms** |
-| `CAMERA` | Abstand, FOV, Maus-Empfindlichkeit |
+| `CAMERA` | First Person (Auge 1,6 · FOV 80 · Blick ±1,25) und Third Person (Abstand 6,2 · FOV 72) |
 | `CRATES` | Kistenlayout, deterministisch erzeugt |
 
 Server und Client importieren dieselbe Datei – eine Änderung wirkt überall.

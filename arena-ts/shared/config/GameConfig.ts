@@ -73,15 +73,23 @@ export const RESPAWN = {
   delayMs: 3000,
 } as const;
 
-/** Kamera (Third Person) */
+/** Kamera (First Person als Standard, Third Person umschaltbar) */
 export const CAMERA = {
   distance: 6.2,
   targetHeight: 1.35,
   fov: 72,
   mouseSensitivity: 0.0022,
+  /** Grenzen fuer die Third-Person-Kamera (Orbit) */
   pitchMin: -0.45,
   pitchMax: 0.85,
   smoothing: 16,
+  /** First Person: Auge, Blickbereich, FOV */
+  firstPerson: {
+    eyeHeight: 1.6,
+    pitchMin: -1.25,
+    pitchMax: 1.25,
+    fov: 80,
+  },
 } as const;
 
 /** Raum-Timing */

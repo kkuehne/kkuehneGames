@@ -18,6 +18,7 @@ import {
 import { PlayerEntity } from '../entities/PlayerEntity.ts';
 import { Hud } from '../ui/Hud.ts';
 import { ArenaBuilder } from '../world/ArenaBuilder.ts';
+import { WeaponAttachment } from '../weapons/WeaponAttachment.ts';
 import { InputController } from './InputController.ts';
 import { NetworkManager } from './NetworkManager.ts';
 
@@ -44,6 +45,9 @@ export class GameApp {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly arena: ArenaBuilder;
   private readonly clock = new THREE.Clock();
+  /** Waffe in der Egoperspektive (haengt an der Kamera) */
+  private readonly viewWeapon: WeaponAttachment;
+  private firstPerson = true;
 
   private network: NetworkManager | null = null;
   private input: InputController | null = null;
@@ -83,6 +87,17 @@ export class GameApp {
     window.addEventListener('resize', this.handleResize);
 
     this.arena = new ArenaBuilder(this.scene);
+
+    // Kamera in die Szene, damit die View-Waffe als Kind mitgerendert wird
+    this.camera.fov = CAMERA.firstPerson.fov;
+    this.camera.updateProjectionMatrix();
+    this.scene.add(this.camera);
+
+    this.viewWeapon = new WeaponAttachment();
+    this.viewWeapon.group.position.set(0.3, -0.28, -0.7);
+    this.viewWeapon.group.rotation.set(0.02, 0.06, 0);
+    this.viewWeapon.group.scale.setScalar(0.85);
+    this.camera.add(this.viewWeapon.group);
   }
 
   public async start(): Promise<void> {
@@ -93,7 +108,9 @@ export class GameApp {
       onReload: this.reload,
       onSwitchWeapon: this.switchWeapon,
       onCycleWeapon: this.cycleWeapon,
+      onToggleView: this.toggleView,
     });
+    this.input.setPitchLimits(CAMERA.firstPerson.pitchMin, CAMERA.firstPerson.pitchMax);
     this.hud.onOverlayClick(() => this.input?.requestLock());
     this.hud.setHealth(PLAYER.maxHp);
 
@@ -115,7 +132,7 @@ export class GameApp {
     }
 
     this.hud.setConnected(true);
-    this.hud.setStatus('bereit');
+    this.hud.setStatus('bereit · First Person (V wechselt)');
 
     this.network.onHit((message) => {
       if (message.id !== this.network?.sessionId) return;
@@ -214,6 +231,9 @@ export class GameApp {
     entity.setAlive(player.alive);
     this.hud.setHealth(player.hp);
 
+    // In der Egoperspektive sieht man den eigenen Koerper nicht
+    entity.group.visible = player.alive && !this.firstPerson;
+
     if (!wasAlive && player.alive) {
       this.applyRespawn(player.x, player.z);
     }
@@ -280,6 +300,20 @@ export class GameApp {
     const input = this.input;
     if (!input) return;
 
+    if (this.firstPerson) {
+      // Auge des Spielers, Blick direkt ueber yaw/pitch
+      this.camera.position.set(
+        this.position.x,
+        this.position.y + CAMERA.firstPerson.eyeHeight,
+        this.position.z
+      );
+      this.camera.rotation.order = 'YXZ';
+      this.camera.rotation.y = input.yaw;
+      this.camera.rotation.x = -input.pitch;
+      this.camera.rotation.z = 0;
+      return;
+    }
+
     const target = new THREE.Vector3(
       this.position.x,
       this.position.y + CAMERA.targetHeight,
@@ -289,7 +323,7 @@ export class GameApp {
     const horizontal = CAMERA.distance * Math.cos(input.pitch);
     const desired = new THREE.Vector3(
       target.x + Math.sin(input.yaw) * horizontal,
-      target.y + 1.1 + CAMERA.distance * Math.sin(input.pitch),
+      Math.max(0.6, target.y + 1.1 + CAMERA.distance * Math.sin(input.pitch)),
       target.z + Math.cos(input.yaw) * horizontal
     );
 
@@ -402,7 +436,7 @@ export class GameApp {
 
     const origin = new THREE.Vector3(
       this.position.x,
-      this.position.y + PLAYER.eyeHeight,
+      this.position.y + (this.firstPerson ? CAMERA.firstPerson.eyeHeight : PLAYER.eyeHeight),
       this.position.z
     );
     const aimPoint = this.camera.position.clone().add(cameraDirection.multiplyScalar(70));
@@ -446,7 +480,29 @@ export class GameApp {
       reloadEndsAt: me.reloadEndsAt,
       reloadDurationMs: stats.reloadTimeMs,
     });
+
+    // View-Waffe nur in der Egoperspektive
+    this.viewWeapon.setWeapon(weaponId);
+    this.viewWeapon.setColor(me.color);
+    this.viewWeapon.group.visible = this.firstPerson && me.alive;
   }
+
+  /** Perspektive wechseln (Taste V). */
+  private toggleView = (): void => {
+    this.firstPerson = !this.firstPerson;
+
+    if (this.firstPerson) {
+      this.input?.setPitchLimits(CAMERA.firstPerson.pitchMin, CAMERA.firstPerson.pitchMax);
+      this.camera.fov = CAMERA.firstPerson.fov;
+      this.hud.setStatus('First Person');
+    } else {
+      this.input?.setPitchLimits(CAMERA.pitchMin, CAMERA.pitchMax);
+      this.camera.fov = CAMERA.fov;
+      this.hud.setStatus('Third Person');
+    }
+
+    this.camera.updateProjectionMatrix();
+  };
 
   private applyRespawn(x: number, z: number): void {
     this.position.set(x, 0, z);
