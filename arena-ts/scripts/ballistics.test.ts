@@ -209,6 +209,40 @@ function stat(value, fallback = NaN) {
   check('und schiesst nach erneutem Anlauf', weapon.tryFire(1360, context) === true);
 }
 
+// --- Minigun: Vorwaermen per Rechtsklick --------------------------------
+{
+  const weapon = new MinigunWeapon();
+  const shots: number[] = [];
+
+  const context: FireContext = {
+    origin: { x: 0, y: 1, z: 0 },
+    direction: { x: 0, y: 0, z: -1 },
+    ownerId: 'tester',
+    color: 0xffffff,
+    weaponId: 'minigun',
+    spawn: () => shots.push(1),
+  };
+
+  weapon.setSpinHeld(true, 0);
+  check('Vorwaermen startet den Anlauf', weapon.spinRatio(200) > 0.4,
+    weapon.spinRatio(200).toFixed(2));
+  check('Vorwaermen schiesst nicht', shots.length === 0, String(shots.length));
+  check('Vorwaermen kostet keine Munition', weapon.ammo === WEAPONS.minigun.magazineSize,
+    String(weapon.ammo));
+
+  weapon.update(300);
+  check('Anlauf bleibt ohne Abzug bestehen', weapon.spinRatio(300) > 0.6,
+    weapon.spinRatio(300).toFixed(2));
+
+  check('nach 450 ms faellt der erste Schuss', weapon.tryFire(460, context) === true);
+  check('genau ein Schuss aus dem Vorwaermen', shots.length === 1, String(shots.length));
+
+  weapon.setSpinHeld(false, 500);
+  weapon.update(900);
+  check('nach dem Loslassen faellt der Anlauf zurueck', weapon.spinRatio(900) === 0,
+    weapon.spinRatio(900).toFixed(2));
+}
+
 // --- Waffen mit Sonderrolle ---------------------------------------------
 {
   const sniper: WeaponStats = WEAPONS.sniper;

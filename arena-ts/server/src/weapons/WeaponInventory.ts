@@ -70,6 +70,11 @@ export class WeaponInventory {
     return this.current.reload(now);
   }
 
+  /** Vorwaermen ohne Schuss (Minigun per Rechtsklick). */
+  public setSpinHeld(held: boolean, now: number): void {
+    this.current.setSpinHeld(held, now);
+  }
+
   /** Zyklisch aufrufen, damit Nachladevorgaenge abschliessen. */
   public update(now: number): void {
     for (const weapon of this.weapons.values()) weapon.update(now);

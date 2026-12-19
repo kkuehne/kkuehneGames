@@ -18,6 +18,8 @@ export class MinigunWeapon extends BaseWeapon {
   private spinning = false;
   /** null = kein Anlauf. 0 waere ein gueltiger Zeitstempel, deshalb null. */
   private spinStartedAt: number | null = null;
+  /** Rechtsklick-Vorwaermen aktiv (ohne Schuss) */
+  private spinHeld = false;
 
   constructor() {
     super(WEAPONS.minigun);
@@ -46,10 +48,26 @@ export class MinigunWeapon extends BaseWeapon {
     return super.tryFire(now, context);
   }
 
+  /**
+   * Vorwaermen per Rechtsklick: startet den Anlauf, ohne Munition zu kosten.
+   * Der Anlauf bleibt bestehen, bis der Abzug laenger als SPIN_DECAY_MS liegt.
+   */
+  public override setSpinHeld(held: boolean, now: number): void {
+    this.spinHeld = held;
+    if (!held) return;
+
+    if (!this.spinning) {
+      this.spinning = true;
+      this.spinStartedAt = now;
+    }
+
+    this.lastAttemptAt = now;
+  }
+
   public override update(now: number): void {
     super.update(now);
 
-    if (this.spinning && now - this.lastAttemptAt > SPIN_DECAY_MS) this.resetSpin();
+    if (this.spinning && !this.spinHeld && now - this.lastAttemptAt > SPIN_DECAY_MS) this.resetSpin();
   }
 
   public override reset(): void {
@@ -68,5 +86,6 @@ export class MinigunWeapon extends BaseWeapon {
   private resetSpin(): void {
     this.spinning = false;
     this.spinStartedAt = null;
+    this.spinHeld = false;
   }
 }

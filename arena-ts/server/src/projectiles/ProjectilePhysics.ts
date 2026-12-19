@@ -97,7 +97,7 @@ export interface RaycastSource {
     origin: Vec3Like,
     direction: Vec3Like,
     maxToi: number,
-    ignoreOwnerId?: string | null
+    ignoreOwnerId?: string
   ) => unknown | null;
 }
 

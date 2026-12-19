@@ -27,14 +27,12 @@
         <p id="weaponName">Pistole</p>
         <p class="ammo"><strong id="ammoCurrent">12</strong><span id="ammoMax"> / 12</span></p>
         <div id="reloadBar"><div id="reloadFill"></div></div>
-        <p id="weaponHint" class="weapon-hint">1–6 oder Mausrad · R nachladen · Shift Zoom</p>
       </section>
 
       <section id="buildPanel" class="panel hidden">
         <h2>Baumodus</h2>
         <p id="buildPiece">Wand</p>
         <p class="weapon-hint" id="buildRotation">Drehung 0°</p>
-        <p class="weapon-hint">1/2/3 oder Y/X/C wählen · R drehen · Klick bauen · B beenden</p>
       </section>
 
       <section id="killfeed" class="panel">
@@ -42,15 +40,8 @@
         <ul id="kills"></ul>
       </section>
 
-      <section id="info" class="panel">
-        <p><strong>WASD</strong> laufen · <strong>Leertaste</strong> springen</p>
-        <p><strong>Maus</strong> umsehen · <strong>Linksklick</strong> schießen</p>
-        <p><strong>1–6</strong> Waffe · <strong>R</strong> nachladen · <strong>Shift</strong> Zoom (Sniper)</p>
-        <p><strong>V</strong> Perspektive · <strong>Linksklick halten</strong> Dauerfeuer</p>
-        <p><strong>B</strong> Baumodus · <strong>Rechtsklick halten</strong> Schnellbau (Rad = Bauteil, R = drehen)</p>
-        <p><strong>N</strong> KI-Stufe · <strong>Y/X/C</strong> Wand/Boden/Rampe</p>
-        <p><strong>ESC</strong> Maus freigeben</p>
-      </section>
+      <!-- Kontextabhaengige Aktionsleiste, wird von Hud.setActions() gefuellt -->
+      <div id="actionBar" class="action-bar"></div>
 
       <section id="vitals" class="panel">
         <span id="connection" class="dot offline"></span>

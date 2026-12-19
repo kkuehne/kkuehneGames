@@ -205,20 +205,59 @@ canvas {
   font-size: 0.82rem;
 }
 
-#info {
+/* Kontextabhaengige Aktionsleiste am unteren Rand */
+.action-bar {
+  position: absolute;
   left: 50%;
-  bottom: 16px;
+  bottom: 18px;
   transform: translateX(-50%);
-  color: #a9bbd6;
-  text-align: center;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 10px;
+  max-width: min(780px, calc(100% - 470px));
+  padding: 8px 13px;
+  border-radius: 14px;
+  background: rgba(8, 15, 27, 0.8);
+  border: 1px solid rgba(90, 130, 190, 0.3);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
-#info p {
-  margin: 0;
+.action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
+  color: #c7d5ea;
+  white-space: nowrap;
 }
 
-#info strong {
-  color: #e8eefc;
+.action kbd {
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #0b1220;
+  background: linear-gradient(180deg, #e7f0ff, #b6cbea);
+  border-radius: 6px;
+  padding: 2px 7px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 2px 4px rgba(0, 0, 0, 0.35);
+}
+
+/* Aktuell gewaehltes Bauteil bzw. aktive Aktion */
+.action.active {
+  color: #eaf6ff;
+}
+
+.action.active kbd {
+  color: #04121f;
+  background: linear-gradient(180deg, #7dd3fc, #38bdf8);
+  box-shadow:
+    0 0 0 1px rgba(125, 211, 252, 0.8),
+    0 0 14px rgba(56, 189, 248, 0.65);
 }
 
 #vitals {

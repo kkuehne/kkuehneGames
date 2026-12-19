@@ -35,7 +35,7 @@ import {
 
 import { PlayerEntity } from '../entities/PlayerEntity.ts';
 import { ProjectileEntity } from '../entities/ProjectileEntity.ts';
-import { Hud } from '../ui/Hud.ts';
+import { Hud, type ActionHint } from '../ui/Hud.ts';
 import { JoinOverlay } from '../ui/JoinOverlay.ts';
 import { ArenaBuilder } from '../world/ArenaBuilder.ts';
 import { BuildController } from '../building/BuildController.ts';
@@ -77,6 +77,10 @@ export class GameApp {
   private readonly buildController = new BuildController();
   /** Rechtsklick gehalten: Vorschau laeuft, Loslassen baut */
   private quickPreview = false;
+  /** Rechtsklick haelt das Zielfernrohr (Sniper) */
+  private aimHeld = false;
+  /** Rechtsklick waermt das Laufbuendel vor (Minigun) */
+  private spinHeld = false;
 
   private network: NetworkManager | null = null;
   private input: InputController | null = null;
@@ -347,6 +351,7 @@ export class GameApp {
     this.hud.setDifficulty(getBotDifficulty(this.currentDifficulty()).name);
     this.updateWeaponHud();
     this.updateScope();
+    this.updateActionBar();
     this.updateTrigger(delta);
     this.feel.update(delta);
     this.updateBuilding(state);
@@ -716,6 +721,23 @@ export class GameApp {
       return;
     }
 
+    const stats = this.currentWeaponStats();
+
+    // Sniper: Rechtsklick haelt das Zielfernrohr
+    if (stats.zoomFov > 0) {
+      this.aimHeld = true;
+      this.hud.setStatus(`${stats.name}: Zielfernrohr`);
+      return;
+    }
+
+    // Minigun: Rechtsklick waermt das Laufbuendel vor, ohne zu schiessen
+    if (stats.spinUpMs > 0) {
+      this.spinHeld = true;
+      this.network?.sendSpin(true);
+      this.hud.setStatus(`${stats.name}: Lauf dreht vor`);
+      return;
+    }
+
     this.quickPreview = true;
     this.hud.setStatus(
       `Schnellbau: ${this.buildController.pieceName} - Mausrad wechselt, R dreht, loslassen baut`
@@ -724,6 +746,17 @@ export class GameApp {
 
   /** Rechtsklick losgelassen: jetzt wird gebaut. */
   private quickBuildEnd = (): void => {
+    if (this.aimHeld) {
+      this.aimHeld = false;
+      return;
+    }
+
+    if (this.spinHeld) {
+      this.spinHeld = false;
+      this.network?.sendSpin(false);
+      return;
+    }
+
     if (!this.quickPreview) return;
     this.quickPreview = false;
 
@@ -734,14 +767,25 @@ export class GameApp {
 
   /** Rechtsklick abgebrochen (Fokus/Pointer Lock weg): nichts bauen. */
   private quickBuildCancel = (): void => {
-    if (!this.quickPreview) return;
-    this.quickPreview = false;
-    this.hud.setStatus('Schnellbau abgebrochen');
+    if (this.spinHeld) {
+      this.spinHeld = false;
+      this.network?.sendSpin(false);
+    }
+
+    this.aimHeld = false;
+
+    if (this.quickPreview) {
+      this.quickPreview = false;
+      this.hud.setStatus('Schnellbau abgebrochen');
+    }
   };
 
   /** R waehrend gehaltenem Rechtsklick: drehen statt nachladen. */
   private quickBuildRotate = (): void => {
-    if (!this.quickPreview) return;
+    if (!this.quickPreview) {
+      this.reload();
+      return;
+    }
     this.buildController.rotate();
     this.hud.setStatus(
       `Schnellbau: ${this.buildController.pieceName} ${this.buildController.rotationY} Grad (R dreht weiter)`
@@ -869,15 +913,28 @@ export class GameApp {
   private updateTrigger(delta: number): void {
     const network = this.network;
     const me = network?.state?.players.get(network.sessionId ?? '');
-    if (!me || !me.alive) return;
+    if (!me || !me.alive) {
+      if (this.spinHeld) {
+        this.spinHeld = false;
+        network?.sendSpin(false);
+      }
+      return;
+    }
 
     const stats = this.currentWeaponStats();
-    const holding = Boolean(this.input?.triggerHeld) && !this.buildController.active;
+    const trigger = Boolean(this.input?.triggerHeld) && !this.buildController.active;
+    const spinning = trigger || this.spinHeld;
 
     if (stats.spinUpMs > 0) {
-      const targetSpeed = holding ? 30 : 0;
+      const targetSpeed = spinning ? 30 : 0;
       this.spinSpeed += (targetSpeed - this.spinSpeed) * Math.min(1, delta * 9);
     } else {
+      // Waffe gewechselt, waehrend vorgewaermt wurde
+      if (this.spinHeld) {
+        this.spinHeld = false;
+        network?.sendSpin(false);
+      }
+
       this.spinSpeed *= Math.exp(-10 * delta);
       if (this.spinSpeed < 0.2) this.spinSpeed = 0;
     }
@@ -885,7 +942,7 @@ export class GameApp {
     this.spinAngle += this.spinSpeed * delta;
     this.viewWeapon.setSpin(this.spinAngle);
 
-    if (!holding || !stats.automatic) return;
+    if (!trigger || !stats.automatic) return;
     this.shoot();
   }
 
@@ -894,14 +951,60 @@ export class GameApp {
     const network = this.network;
     const me = network?.state?.players.get(network.sessionId ?? '');
     const stats = this.currentWeaponStats();
-    const aiming = Boolean(this.input?.aiming) && !this.buildController.active;
+    // Rechtsklick haelt das Scope, Shift bleibt als Alternative
+    const aiming = (this.aimHeld || Boolean(this.input?.aiming)) && !this.buildController.active;
 
-    const scoped = Boolean(me?.alive) && this.firstPerson && stats.zoomFov > 0 && aiming;
+    // Auch in der Aussenansicht, damit die Aktionsleiste nicht luegt
+    const scoped = Boolean(me?.alive) && stats.zoomFov > 0 && aiming;
     if (scoped === this.scoped) return;
 
     this.scoped = scoped;
     this.hud.setScope(scoped);
     this.input?.setSensitivityScale(scoped ? 0.45 : 1);
+  }
+
+  /**
+   * Aktionsleiste unten: zeigt die Tasten, die im aktuellen Zustand gelten.
+   * Waffenmodus und Baumodus haben bewusst unterschiedliche Belegungen.
+   */
+  private updateActionBar(): void {
+    const network = this.network;
+    const me = network?.state?.players.get(network.sessionId ?? '');
+    if (!me) return;
+
+    if (this.buildController.active) {
+      const current = this.buildController.pieceType;
+
+      this.hud.setActions([
+        { keys: ['1', 'Y'], label: 'Wand', active: current === 'wall' },
+        { keys: ['2', 'X'], label: 'Boden', active: current === 'floor' },
+        { keys: ['3', 'C'], label: 'Rampe', active: current === 'ramp' },
+        { keys: ['Rechtsklick', 'R'], label: 'Drehen' },
+        { keys: ['Linksklick'], label: 'Bauen' },
+        { keys: ['B'], label: 'Zurück zu Waffen' },
+      ]);
+      return;
+    }
+
+    const stats = this.currentWeaponStats();
+    const hints: ActionHint[] = [
+      { keys: ['WASD'], label: 'Laufen' },
+      { keys: ['Leertaste'], label: 'Springen' },
+      { keys: ['1–6'], label: 'Waffe' },
+      { keys: ['R'], label: 'Nachladen' },
+      { keys: ['V'], label: 'Perspektive' },
+      { keys: ['B'], label: 'Baumodus' },
+    ];
+
+    if (stats.zoomFov > 0) {
+      hints.push({ keys: ['Rechtsklick'], label: 'Zielfernrohr', active: this.scoped });
+    }
+
+    if (stats.spinUpMs > 0) {
+      hints.push({ keys: ['Rechtsklick'], label: 'Vorwärmen', active: this.spinHeld });
+    }
+
+    this.hud.setActions(hints);
   }
 
   /** Schwierigkeit der KI durchschalten (Taste N). */

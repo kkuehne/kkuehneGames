@@ -120,6 +120,20 @@ async function main() {
   check('nach dem Anlauf schiesst die Minigun', me.ammo < ammoBeforeSpin,
     `${ammoBeforeSpin} -> ${me.ammo}`);
 
+  // Rechtsklick-Vorwaermen: ohne Schuss den Anlauf aufbauen
+  await sleep(400);
+  const ammoBeforeWarm = me.ammo;
+  room.send('spin', { held: true });
+  await sleep(520);
+  check('Vorwaermen allein kostet keine Munition', me.ammo === ammoBeforeWarm,
+    `${ammoBeforeWarm} -> ${me.ammo}`);
+
+  room.send('shoot', shot(me));
+  await sleep(200);
+  check('vorgewaermt schiesst die Minigun sofort', me.ammo === ammoBeforeWarm - 1,
+    `${ammoBeforeWarm} -> ${me.ammo}`);
+  room.send('spin', { held: false });
+
   // --- Rakete -----------------------------------------------------------
   let explosion = null;
   room.onMessage('explosion', (message) => {

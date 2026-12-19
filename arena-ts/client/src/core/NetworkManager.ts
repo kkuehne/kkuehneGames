@@ -122,6 +122,11 @@ export class NetworkManager {
     this.room?.send('reload', {});
   }
 
+  /** Minigun vorwaermen, ohne zu schiessen (Rechtsklick). */
+  public sendSpin(held: boolean): void {
+    this.room?.send('spin', { held });
+  }
+
   /** Bauteil platzieren. Der Server prueft Raster und Limit. */
   public sendBuild(request: {
     type: BuildPieceType;

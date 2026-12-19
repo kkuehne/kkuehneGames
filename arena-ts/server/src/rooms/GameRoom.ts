@@ -137,6 +137,13 @@ export class GameRoom extends Room<GameState> {
       this.handleReload(client);
     });
 
+    // Minigun vorwaermen (Rechtsklick), ohne einen Schuss auszuloesen
+    this.onMessage('spin', (client: Client, message: { held?: boolean }) => {
+      const inventory = this.inventories.get(client.sessionId);
+      if (!inventory) return;
+      inventory.setSpinHeld(message?.held === true, Date.now());
+    });
+
     this.onMessage('build', (client: Client, message: BuildRequest) => {
       this.handleBuild(client, message);
     });

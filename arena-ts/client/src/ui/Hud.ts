@@ -3,6 +3,15 @@ import type { Player } from '@arena/shared/schema/GameState';
 
 import { HealthBar3D } from '../entities/HealthBar3D.ts';
 
+/** Ein Eintrag der kontextabhaengigen Aktionsleiste. */
+export interface ActionHint {
+  /** Tasten, die als Kbd-Chips dargestellt werden */
+  keys: string[];
+  label: string;
+  /** true = gerade gewaehlt/aktiv (Bauteil, Zielfernrohr, Vorwaermen) */
+  active?: boolean;
+}
+
 /**
  * Hud - alles, was als DOM ueber der 3D-Szene liegt.
  *
@@ -33,6 +42,7 @@ export class Hud {
   private readonly difficultyLine: HTMLElement;
   private readonly killsList: HTMLElement;
   private readonly scopeOverlay: HTMLElement;
+  private readonly actionBar: HTMLElement;
   private readonly kills: Array<{ killer: string; victim: string; bot: boolean }> = [];
   private killsSignature = '';
   private lastDifficulty = '';
@@ -41,6 +51,7 @@ export class Hud {
   private lastHealth = -1;
   private lastWeaponSignature = '';
   private scopeActive = false;
+  private lastActionSignature = '';
 
   constructor() {
     this.healthPanel = Hud.require('healthPanel');
@@ -66,6 +77,7 @@ export class Hud {
     this.difficultyLine = Hud.require('difficultyLine');
     this.killsList = Hud.require('kills');
     this.scopeOverlay = Hud.require('scope');
+    this.actionBar = Hud.require('actionBar');
   }
 
   /** Eintrag im Abschuss-Feed (neueste oben, maximal fuenf). */
@@ -117,6 +129,38 @@ export class Hud {
     if (active === this.scopeActive) return;
     this.scopeActive = active;
     this.scopeOverlay.classList.toggle('hidden', !active);
+  }
+
+  /**
+   * Aktionsleiste unten: zeigt je nach Modus die belegten Tasten.
+   * Baut das DOM nur neu, wenn sich wirklich etwas geaendert hat.
+   */
+  public setActions(hints: ActionHint[]): void {
+    const signature = hints
+      .map((hint) => `${hint.keys.join('+')}|${hint.label}|${hint.active ? 1 : 0}`)
+      .join(';');
+    if (signature === this.lastActionSignature) return;
+    this.lastActionSignature = signature;
+
+    this.actionBar.replaceChildren(
+      ...hints.map((hint) => {
+        const item = document.createElement('span');
+        item.className = 'action';
+        if (hint.active) item.classList.add('active');
+
+        for (const key of hint.keys) {
+          const chip = document.createElement('kbd');
+          chip.textContent = key;
+          item.append(chip);
+        }
+
+        const label = document.createElement('span');
+        label.textContent = hint.label;
+        item.append(label);
+
+        return item;
+      })
+    );
   }
 
   /** Waffenname, Munition und Nachladefortschritt anzeigen. */

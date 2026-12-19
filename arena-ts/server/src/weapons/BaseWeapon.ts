@@ -147,6 +147,12 @@ export abstract class BaseWeapon {
     this.finishReloadIfDue(now);
   }
 
+  /**
+   * Vorwaermen ohne Schuss (Minigun per Rechtsklick). Standard: nichts.
+   * Waffen mit Anlaufzeit ueberschreiben das.
+   */
+  public setSpinHeld(_held: boolean, _now: number): void {}
+
   /** Abstrakt: hier entstehen die konkreten Projektile. */
   public abstract spawnProjectiles(context: FireContext): void;
 

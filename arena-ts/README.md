@@ -96,11 +96,11 @@ arena-ts/
 | **Leertaste** | springen, auch auf Kisten |
 | **Maus** | umsehen, Klick ins Bild fängt die Maus (Pointer Lock) |
 | **Linksklick** | schießen (im Baumodus: bauen) |
-| **Rechtsklick halten** | Schnellbau: Vorschau, Rad wechselt das Bauteil, R dreht, loslassen baut |
+| **Rechtsklick halten** | Sniper: Zielfernrohr · Minigun: Vorwärmen · sonst Schnellbau (Vorschau, Rad wechselt, R dreht, loslassen baut) |
 | **1 – 6** | Pistole, Schrotflinte, Blaster, Sniper, Minigun, Rakete (im Baumodus: Wand, Boden, Rampe) |
 | **Mausrad** | Waffe durchschalten (im Baumodus oder bei Schnellbau: Bauteil) |
 | **R** | nachladen (im Baumodus oder bei Schnellbau: um 90° drehen) |
-| **Shift** | Zielfernrohr (nur Sniper, Egoperspektive) |
+| **Shift** | Zielfernrohr als Alternative zu Rechtsklick (nur Sniper) |
 | **B** / **Q** | Baumodus an/aus |
 | **Y / X / C** | Wand, Boden, Rampe direkt wählen |
 | **V** | Perspektive umschalten (First / Third Person) |
@@ -196,6 +196,20 @@ Blaster mit langem Rohr, Sniper mit Zielfernrohr, Minigun mit sechs drehenden
 Läufen, Raketenwerfer als dickes Rohr. `Hud` zeigt Name, Munition und einen
 Nachladebalken unten rechts.
 
+### Aktionsleiste
+
+Unten in der Mitte steht eine kontextabhängige Leiste (`Hud.setActions()`), die
+mit dem Zustand umschaltet statt feste Tastenlisten zu zeigen:
+
+| Modus | Einträge |
+| --- | --- |
+| **Waffen** | WASD · Leertaste · 1–6 · R · V · B, dazu bei Sniper „Rechtsklick Zielfernrohr" und bei Minigun „Rechtsklick Vorwärmen" |
+| **Bauen** | 1/Y Wand · 2/X Boden · 3/C Rampe (aktives Teil leuchtet) · Rechtsklick/R Drehen · Linksklick Bauen · B zurück |
+
+`Hud` baut das DOM nur neu, wenn sich die Belegung wirklich ändert (Signatur-
+Vergleich pro Frame). Die alten statischen Hinweise in Waffen- und Bau-Panel
+sind entfallen, damit es genau eine Wahrheit über die Tasten gibt.
+
 ### Waffengefühl (Client)
 
 - **Rückstoß:** `WeaponFeel` legt pro Schuss einen Kick auf die Kamera
@@ -224,12 +238,13 @@ schaffen oder auf Kisten und Bauwerke zu kommen.
 | **Mausrad** | Bauteil durchschalten (im Waffenmodus: Waffe) |
 | **R** | Bauteil um 90° drehen (im Waffenmodus: nachladen) |
 | **Linksklick** | bauen (im Waffenmodus: schießen) |
-| **Rechtsklick halten** | Schnellbau: Vorschau, Rad wechselt das Bauteil, R dreht, loslassen baut |
+| **Rechtsklick halten** | Drehen (wie R); im Waffenmodus Schnellbau |
 
 ### Schnellbau per Rechtsklick
 
-Rechtsklick **halten** zeigt dieselbe grün/rote Vorschau, ohne den Waffenmodus zu
-verlassen. Während der Rechtsklick gedrückt ist:
+Rechtsklick **halten** ist kontextabhängig: mit Sniper hält er das Zielfernrohr,
+mit Minigun wärmt er das Laufbündel vor, mit allen anderen Waffen zeigt er die
+grün/rote Bauvorschau, ohne den Waffenmodus zu verlassen. Während der Vorschau:
 
 - **Mausrad** wechselt Wand → Boden → Rampe (im Waffenmodus sonst die Waffe)
 - **R** dreht um 90° (im Waffenmodus sonst nachladen)
@@ -539,7 +554,7 @@ pnpm test:brain     # 22 Pruefungen: Sensorik, Zustaende, Waffenwahl, Pfade
 pnpm test:pathing   # 28 Pruefungen: NavGrid, A*, Umwege, zerstoerte Wand
 pnpm test:blueprint # 26 Pruefungen: Reihenfolge, 250-ms-Takt, Hochgrund
 pnpm test:follower  # 6 Pruefungen: Follower laeuft in echter Physik um die Kiste
-pnpm test:ballistics # 58 Pruefungen: Abfall, Schwerkraft, Zuendung, DPS, Scope, Anlauf
+pnpm test:ballistics # 65 Pruefungen: Abfall, Schwerkraft, Zuendung, DPS, Scope, Anlauf
 ```
 
 Navigation im echten Server (Server muss laufen):
