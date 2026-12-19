@@ -522,6 +522,9 @@ export class GameRoom extends Room<GameState> {
       this.physics.setCharacterPosition(handle, spawn.x, 0, spawn.z);
     }
 
+    // Bots: Kapsel ebenfalls zuruecksetzen, damit sie nicht am Sterbeort bleibt
+    this.bots.resetPosition(player.id);
+
     if (this.bots.onRespawn(player.id)) {
       // Bot: Waffe und Munition hat der BotManager zurueckgesetzt
     } else {

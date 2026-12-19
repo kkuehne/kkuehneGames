@@ -108,11 +108,30 @@ export class BotController {
     this.syncWeaponSchema();
   }
 
+  /** Kapsel beim naechsten Update neu erzeugen (nach Respawn). */
+  public resetPosition(): void {
+    this.character = null;
+    this.velocityY = 0;
+    this.grounded = false;
+  }
+
   public update(now: number, deltaSeconds: number, world: BotWorld): void {
     if (!this.player.alive) return;
 
     const physics = world.physics;
     if (!physics) return;
+
+    // Sicherheitsnetz: aus der Welt gefallen (unter dem Boden, kein Grund mehr)
+    if (!Number.isFinite(this.player.y) || this.player.y < -5) {
+      this.player.y = 0;
+      this.player.hp = 0;
+      this.player.alive = false;
+      this.player.respawnAt = now + 500;
+      this.velocityY = 0;
+      this.grounded = false;
+      this.character = null;
+      return;
+    }
 
     if (!this.perception) this.perception = new BotPerception(physics);
 
@@ -195,9 +214,22 @@ export class BotController {
     });
 
     this.grounded = result.grounded;
-    this.player.x = result.x;
-    this.player.y = result.y;
-    this.player.z = result.z;
+
+    // Arena-Grenze: nicht hinauslaufen, sonst faellt der Bot ins Leere
+    const limit = 28 - PLAYER.radius;
+    const clampedX = Math.max(-limit, Math.min(limit, result.x));
+    const clampedZ = Math.max(-limit, Math.min(limit, result.z));
+
+    if (clampedX !== result.x || clampedZ !== result.z) {
+      physics.setCharacterPosition(character, clampedX, Math.max(0, result.y), clampedZ);
+      this.player.x = clampedX;
+      this.player.z = clampedZ;
+      this.player.y = Math.max(0, result.y);
+    } else {
+      this.player.x = result.x;
+      this.player.y = result.y;
+      this.player.z = result.z;
+    }
   }
 
   /** Zielen mit Traegheit: die Richtung wird pro Tick nur begrenzt nachgezogen. */

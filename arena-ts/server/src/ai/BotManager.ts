@@ -115,6 +115,14 @@ export class BotManager {
     this.bots.get(botId)?.notifyDamage(now);
   }
 
+  /**
+   * Nach dem Respawn: Kapsel des Bots beim naechsten Update neu aufsetzen.
+   * Ohne das bleibt eine weit entfernte oder abgestuerzte Kapsel liegen.
+   */
+  public resetPosition(botId: string): void {
+    this.bots.get(botId)?.resetPosition();
+  }
+
   /** Aktueller Zustand eines Bots (fuer Tests und Diagnose). */
   public getState(botId: string): string | undefined {
     return this.bots.get(botId)?.state;
