@@ -138,7 +138,7 @@ function resetLevel() {
   state.slimes = SLIME_SPAWNS.map((s) => ({ x: s.x, y: s.y }));
   state.keysCollected = 0;
   state.won = false;
-  state.log = ['Die Hoehle liegt vor euch. Findet beide Schluessel!'];
+  state.log = ['Die Höhle liegt vor euch. Findet beide Schlüssel!'];
   for (const p of state.players) {
     if (!p) continue;
     p.x = state.spawns[p.id].x;
@@ -188,7 +188,7 @@ function checkSlimeHit(pl) {
   const sp = state.spawns[pl.id];
   pl.x = sp.x;
   pl.y = sp.y;
-  say('\u{1F7E2} Eine Schleimkugel erwischt ' + pl.name + '! Zurueck zum Start.');
+  say('\u{1F7E2} Eine Schleimkugel erwischt ' + pl.name + '! Zurück zum Start.');
 }
 
 // --- Bewegung ------------------------------------------------------------
@@ -212,7 +212,7 @@ function move(pid, dx, dy) {
     return;
   }
   if (t === NARROW && pl.id !== 1) {
-    say(pl.name + ' passt nicht durch die enge Spalte - nur Flink schluepft hindurch.');
+    say(pl.name + ' passt nicht durch die enge Spalte – nur Flink schlüpft hindurch.');
     return;
   }
 
@@ -254,14 +254,14 @@ function move(pid, dx, dy) {
   if (t === KEY) {
     state.grid[ny][nx] = FLOOR;
     state.keysCollected++;
-    say('\u{1F511} Schluessel gefunden! (' + state.keysCollected + '/' + state.keysNeeded + ')');
+    say('\u{1F511} Schlüssel gefunden! (' + state.keysCollected + '/' + state.keysNeeded + ')');
   } else if (t === TREASURE) {
     if (state.keysCollected >= state.keysNeeded) {
       state.won = true;
       say('\u{1F3C6} Geschafft! Ihr habt den Schatz gefunden!');
     } else {
       const missing = state.keysNeeded - state.keysCollected;
-      say('Die Truhe ist verschlossen. Es fehlen noch ' + missing + ' Schluessel.');
+      say('Die Truhe ist verschlossen. Es fehlen noch ' + missing + ' Schlüssel.');
     }
   }
 
@@ -298,7 +298,7 @@ function tickSlimes() {
         const sp = state.spawns[victim.id];
         victim.x = sp.x;
         victim.y = sp.y;
-        say('\u{1F7E2} Eine Schleimkugel erwischt ' + victim.name + '! Zurueck zum Start.');
+        say('\u{1F7E2} Eine Schleimkugel erwischt ' + victim.name + '! Zurück zum Start.');
       }
       break;
     }

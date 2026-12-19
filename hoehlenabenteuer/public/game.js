@@ -20,6 +20,7 @@ let token = sessionStorage.getItem('hoehle-token');
 let playerId = 0;
 let latest = null;
 let lastVersion = -1;
+let heroStatusShown = false;
 
 const COLORS = {
   wall: '#2b3b57',
@@ -110,6 +111,15 @@ function apply(snap) {
   lastVersion = snap.version;
   render(snap);
   renderPanel(snap);
+
+  // Der Status beim Beitritt kennt die Heldennamen noch nicht (kein Spielstand da).
+  // Sobald der erste Snapshot vorliegt, hier korrigieren.
+  if (playerId && snap.heroes && snap.heroes[playerId] && !heroStatusShown) {
+    const hero = snap.heroes[playerId];
+    statusEl.textContent = 'Du spielst ' + hero.name + ' – ' + hero.trait;
+    statusEl.classList.add('yours');
+    heroStatusShown = true;
+  }
 }
 
 function renderPanel(snap) {
@@ -273,13 +283,15 @@ function render(snap) {
     const cy = p.y * TILE + TILE / 2;
 
     ctx.beginPath();
-    ctx.arc(cx, cy, 14, 0, Math.PI * 2);
-    ctx.fillStyle = hero.color + '33';
+    ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+    ctx.fillStyle = hero.color;
+    ctx.globalAlpha = 0.85;
     ctx.fill();
+    ctx.globalAlpha = 1;
 
     if (p.id === playerId) {
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.5;
       ctx.stroke();
     }
 
