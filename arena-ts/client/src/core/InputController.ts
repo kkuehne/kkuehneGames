@@ -21,6 +21,8 @@ export interface InputHandlers {
   onToggleBuild: () => void;
   /** N: Schwierigkeit der KI durchschalten */
   onCycleDifficulty: () => void;
+  /** Rechtsklick: sofort bauen, ohne Baumodus */
+  onQuickBuild: () => void;
   /** V: Perspektive */
   onToggleView: () => void;
 }
@@ -175,8 +177,17 @@ export class InputController {
   };
 
   private handleMouseDown = (event: MouseEvent): void => {
-    if (event.button !== 0 || !this.locked) return;
-    this.handlers.onPrimaryAction();
+    if (!this.locked) return;
+
+    if (event.button === 0) {
+      this.handlers.onPrimaryAction();
+      return;
+    }
+
+    // Rechtsklick: Schnellbau ohne Baumodus
+    if (event.button === 2) {
+      this.handlers.onQuickBuild();
+    }
   };
 
   private preventContextMenu = (event: MouseEvent): void => {

@@ -171,6 +171,7 @@ export class GameApp {
       onBuildPiece: this.selectBuildPiece,
       onToggleBuild: this.toggleBuildMode,
       onCycleDifficulty: this.cycleDifficulty,
+      onQuickBuild: this.quickBuild,
       onToggleView: this.toggleView,
     });
     this.input.setPitchLimits(CAMERA.firstPerson.pitchMin, CAMERA.firstPerson.pitchMax);
@@ -641,6 +642,13 @@ export class GameApp {
       gridZ: target.gridZ,
       rotationY: this.buildController.rotationY,
     });
+  };
+
+  /** Rechtsklick: sofort das gewaehlte Bauteil setzen, ohne Baumodus. */
+  private quickBuild = (): void => {
+    const pieceName = this.buildController.pieceName;
+    this.placeBuild();
+    this.hud.setStatus(`Schnellbau: ${pieceName}`);
   };
 
   private toggleBuildMode = (): void => {
