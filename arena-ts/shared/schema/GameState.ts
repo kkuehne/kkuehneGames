@@ -42,6 +42,8 @@ export class Projectile extends Schema {
   @type('number') distance: number = 0;
   /** Explosionsradius in Metern (0 = keine Explosion) */
   @type('number') explosionRadius: number = 0;
+  /** Wie viele Bauteile das Projektil noch durchschlaegt */
+  @type('number') pierce: number = 0;
   /** Zeitstempel (ms), damit Clients die Restlaufzeit kennen */
   @type('number') bornAt: number = 0;
 }

@@ -28,11 +28,11 @@ import { BotManager } from '../ai/BotManager.ts';
 import { NavGrid } from '../ai/NavGrid.ts';
 import {
   advanceVelocity,
-  damageAtDistance,
   directionOf,
   explosionDamageAt,
   explosionReaches,
   speedOf,
+  traceShot,
 } from '../projectiles/ProjectilePhysics.ts';
 import { sanitizePlayerName } from '../schemas/Player.ts';
 import { PhysicsWorld, type CharacterHandle } from '@arena/shared/physics/PhysicsWorld';
@@ -407,6 +407,7 @@ export class GameRoom extends Room<GameState> {
     projectile.damageFalloffMin = shot.damageFalloffMin;
     projectile.distance = 0;
     projectile.explosionRadius = shot.explosionRadius;
+    projectile.pierce = shot.pierce;
     projectile.bornAt = Date.now();
 
     this.state.projectiles.set(String(this.nextProjectileId), projectile);
@@ -450,53 +451,52 @@ export class GameRoom extends Room<GameState> {
 
       const step = Math.max(0.05, deltaSeconds * speed);
 
-      // Echter Strahl statt Punktpruefung: trifft Waende, Rampen, Kisten und Figuren
-      const hit = physics?.raycast(
+      // Strahl mit Durchschlag: trifft Waende, Rampen, Kisten und Figuren.
+      // Schrot kommt durch bis zu einer Wand durch (60 % Restenergie).
+      const trace = traceShot(
+        physics,
         { x: projectile.x, y: projectile.y, z: projectile.z },
         direction,
         step,
-        projectile.ownerId
-      );
-
-      if (!hit) {
-        projectile.x += direction.x * step;
-        projectile.y += direction.y * step;
-        projectile.z += direction.z * step;
-        projectile.distance += step;
-
-        if (this.projectileLeftArena(projectile)) finished.push(key);
-        return;
-      }
-
-      finished.push(key);
-
-      // Trefferpunkt und Flugstrecke fuer den Schadensabfall
-      projectile.x = hit.x;
-      projectile.y = hit.y;
-      projectile.z = hit.z;
-      projectile.distance += hit.distance;
-
-      const damage = damageAtDistance(
-        projectile.damage,
+        projectile.ownerId,
         projectile.distance,
-        projectile.damageFalloffStart,
-        projectile.damageFalloffEnd,
-        projectile.damageFalloffMin
+        projectile.damage,
+        {
+          start: projectile.damageFalloffStart,
+          end: projectile.damageFalloffEnd,
+          min: projectile.damageFalloffMin,
+        },
+        projectile.pierce
       );
 
-      if (hit.kind === 'player' && hit.ownerId) {
-        const victim = this.state.players.get(hit.ownerId);
-        if (victim && victim.alive) {
-          this.applyDamage(victim, projectile.ownerId, damage);
+      projectile.x = trace.endPoint.x;
+      projectile.y = trace.endPoint.y;
+      projectile.z = trace.endPoint.z;
+      projectile.distance = trace.travelled;
+
+      for (const hit of trace.hits) {
+        if (hit.kind === 'player' && hit.ownerId) {
+          const victim = this.state.players.get(hit.ownerId);
+          if (victim && victim.alive) {
+            this.applyDamage(victim, projectile.ownerId, hit.damage);
+          }
+          continue;
+        }
+
+        if (hit.kind === 'piece' && hit.ownerId) {
+          this.damagePieceById(hit.ownerId, hit.damage, projectile.ownerId);
         }
       }
 
-      if (hit.kind === 'piece' && hit.ownerId) {
-        this.damagePieceById(hit.ownerId, damage, projectile.ownerId);
-      }
+      if (trace.stopped) {
+        finished.push(key);
 
-      if (projectile.explosionRadius > 0) {
-        this.explode(projectile, hit.x, hit.y, hit.z);
+        const lastHit = trace.hits[trace.hits.length - 1];
+        if (projectile.explosionRadius > 0 && lastHit) {
+          this.explode(projectile, lastHit.x, lastHit.y, lastHit.z);
+        }
+      } else if (this.projectileLeftArena(projectile)) {
+        finished.push(key);
       }
     });
 

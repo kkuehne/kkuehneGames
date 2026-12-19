@@ -60,6 +60,7 @@ function stat(value, fallback = NaN) {
       ['damage', weapon.damage],
       ['fireRateMs', weapon.fireRateMs],
       ['projectileSpeed', weapon.projectileSpeed],
+      ['pierce', weapon.pierce],
       ['spread', weapon.spread],
       ['magazineSize', weapon.magazineSize],
       ['reloadTimeMs', weapon.reloadTimeMs],
@@ -260,6 +261,9 @@ function stat(value, fallback = NaN) {
 
   const shotgun: WeaponStats = WEAPONS.shotgun;
   check('Schrot feuert acht Projektile', shotgun.projectilesPerShot === 8);
+  check('Schrot durchschlaegt eine Wand', shotgun.pierce === 1, String(shotgun.pierce));
+  check('nur Schrot hat Durchschlag',
+    WEAPON_ORDER.filter((id) => id !== 'shotgun').every((id) => WEAPONS[id].pierce === 0));
   check('Schrot verliert massiv auf Distanz', shotgun.damageFalloffMin <= 0.15,
     String(shotgun.damageFalloffMin));
 

@@ -162,6 +162,8 @@ async function main() {
     shotgunShots.map((shot) => shot.vx.toFixed(2)).join(' / '));
   check('Schrot fliegt als Pellet mit Fall', shotgunShots.every((shot) => shot.kind === 'pellet' && shot.gravityScale > 0),
     `${shotgunShots[0]?.kind} / ${shotgunShots[0]?.gravityScale}`);
+  check('Schrot traegt Durchschlag', shotgunShots.every((shot) => shot.pierce === 1),
+    String(shotgunShots[0]?.pierce));
   check('Munition nach Schrotschuss ist 5', roomA.state.players.get(roomA.sessionId).ammo === 5,
     String(roomA.state.players.get(roomA.sessionId).ammo));
 

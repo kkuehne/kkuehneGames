@@ -33,6 +33,8 @@ export interface WeaponStats {
   readonly hipfireSpread: number;
   /** Wie viele Projektile pro Schuss entstehen */
   readonly projectilesPerShot: number;
+  /** Durch wie viele Bauteile ein Projektil fliegt (0 = bleibt stecken) */
+  readonly pierce: number;
   /** Schuesse pro Magazin */
   readonly magazineSize: number;
   /** Nachladezeit in ms */
@@ -83,6 +85,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
     hipfireSpread: 0,
     projectilesPerShot: 1,
     magazineSize: 12,
+    pierce: 0,
     reloadTimeMs: 1200,
     description: 'Ausgewogen: 18 Schaden, praezise, 12 Schuss',
     gravityScale: 0.45,
@@ -108,6 +111,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
     spread: 0.14,
     hipfireSpread: 0,
     projectilesPerShot: 8,
+    pierce: 1,
     magazineSize: 6,
     reloadTimeMs: 1800,
     description: 'Nahkampf: 8 Schrote, nah toedlich, ab 10 m bricht der Schaden ein',
@@ -135,6 +139,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
     hipfireSpread: 0,
     projectilesPerShot: 1,
     magazineSize: 24,
+    pierce: 0,
     reloadTimeMs: 1000,
     description: 'Schnellfeuer: 24 Schuss, hohe Kadenz',
     gravityScale: 0,
@@ -161,6 +166,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
     hipfireSpread: 0.045,
     projectilesPerShot: 1,
     magazineSize: 5,
+    pierce: 0,
     reloadTimeMs: 2400,
     description: 'One-Shot mit Scope (105), Hüftschuss streut, Zoom mit Shift',
     gravityScale: 0.5,
@@ -187,6 +193,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
     hipfireSpread: 0,
     projectilesPerShot: 1,
     magazineSize: 150,
+    pierce: 0,
     reloadTimeMs: 3200,
     description: 'Dauerfeuer: 450 ms Anlauf, dann 150 Schuss Trommelfeuer',
     gravityScale: 0.15,
@@ -213,6 +220,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
     hipfireSpread: 0,
     projectilesPerShot: 1,
     magazineSize: 3,
+    pierce: 0,
     reloadTimeMs: 2600,
     description: 'Startet langsam, zuendet durch, explodiert mit 4,5 m Radius',
     gravityScale: 0.15,

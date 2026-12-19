@@ -129,6 +129,7 @@ export class BotController {
     this.pathIndex = 0;
     this.stuckTicks = 0;
     this.brain.invalidatePath();
+    this.brain.resetDefenseBudget();
     this.syncWeaponSchema();
   }
 

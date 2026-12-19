@@ -91,14 +91,142 @@ export function explosionDamageAt(baseDamage: number, distance: number, radius: 
   return baseDamage * 0.55 * falloff;
 }
 
-/** Minimaler Ausschnitt der Physik, den die Sichtlinienpruefung braucht. */
+/** Treffer, wie ihn ein Raycast liefert. */
+export interface RaycastHitLike {
+  kind: string;
+  ownerId: string | null;
+  distance: number;
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** Minimaler Ausschnitt der Physik, den Strahl-Tests brauchen. */
 export interface RaycastSource {
   raycast: (
     origin: Vec3Like,
     direction: Vec3Like,
     maxToi: number,
     ignoreOwnerId?: string
-  ) => unknown | null;
+  ) => RaycastHitLike | null;
+}
+
+export interface TraceHit {
+  kind: 'player' | 'piece' | 'arena' | 'crate';
+  ownerId: string | null;
+  x: number;
+  y: number;
+  z: number;
+  /** Absolute Flugstrecke bis zu diesem Treffer */
+  distance: number;
+  /** Schaden an dieser Stelle (nach Abfall und Durchschlag) */
+  damage: number;
+}
+
+export interface ShotTrace {
+  hits: TraceHit[];
+  endPoint: Vec3Like;
+  travelled: number;
+  /** true = der Strahl wurde gestoppt (Spieler, Wand, Kiste, Boden) */
+  stopped: boolean;
+}
+
+/** Wie viel Energie ein Projektil pro durchschlagenem Bauteil behaelt. */
+export const PIERCE_RETENTION = 0.6;
+
+/**
+ * Strahl mit Durchschlag.
+ *
+ * Laeuft bis zu `pierce` Bauteile weiter; jedes kostet 40 % Energie. Spieler,
+ * Kisten, Boden und (nach dem letzten Durchschlag) Waende stoppen den Strahl.
+ * Die zurueckgelegte Strecke zaehlt fuer den Schadensabfall ueber die ganze
+ * Flugbahn.
+ */
+export function traceShot(
+  physics: RaycastSource | null,
+  origin: Vec3Like,
+  direction: Vec3Like,
+  maxDistance: number,
+  ignoreOwnerId: string,
+  startDistance: number,
+  baseDamage: number,
+  falloff: { start: number; end: number; min: number },
+  pierce: number
+): ShotTrace {
+  const hits: TraceHit[] = [];
+  let point = { x: origin.x, y: origin.y, z: origin.z };
+  let travelled = startDistance;
+
+  if (!physics) {
+    return {
+      hits,
+      endPoint: {
+        x: origin.x + direction.x * maxDistance,
+        y: origin.y + direction.y * maxDistance,
+        z: origin.z + direction.z * maxDistance,
+      },
+      travelled: startDistance + maxDistance,
+      stopped: false,
+    };
+  }
+
+  let remaining = maxDistance;
+  let damage = baseDamage;
+  const maxPierce = Math.max(0, Math.floor(pierce));
+
+  for (let attempt = 0; attempt <= maxPierce; attempt += 1) {
+    const hit = physics.raycast(point, direction, remaining, ignoreOwnerId);
+
+    if (!hit) {
+      point = {
+        x: point.x + direction.x * remaining,
+        y: point.y + direction.y * remaining,
+        z: point.z + direction.z * remaining,
+      };
+      travelled += remaining;
+      return { hits, endPoint: point, travelled, stopped: false };
+    }
+
+    point = { x: hit.x, y: hit.y, z: hit.z };
+    travelled += hit.distance;
+
+    hits.push({
+      kind: hit.kind as TraceHit['kind'],
+      ownerId: hit.ownerId,
+      x: hit.x,
+      y: hit.y,
+      z: hit.z,
+      distance: travelled,
+      damage: damageAtDistance(damage, travelled, falloff.start, falloff.end, falloff.min),
+    });
+
+    if (hit.kind !== 'piece') {
+      return { hits, endPoint: point, travelled, stopped: true };
+    }
+
+    if (attempt >= maxPierce) {
+      return { hits, endPoint: point, travelled, stopped: true };
+    }
+
+    // Bauteile sind rund 0,3 m dick - der Strahl setzt dahinter wieder an.
+    // Sonst trifft er aus dem Inneren der Wand sofort deren Rueckseite.
+    const offset = 0.4;
+    const rest = remaining - hit.distance - offset;
+    if (rest <= 0.05) {
+      return { hits, endPoint: point, travelled, stopped: true };
+    }
+
+    point = {
+      x: hit.x + direction.x * offset,
+      y: hit.y + direction.y * offset,
+      z: hit.z + direction.z * offset,
+    };
+    remaining = rest;
+    travelled += offset;
+    damage *= PIERCE_RETENTION;
+  }
+
+  return { hits, endPoint: point, travelled, stopped: false };
 }
 
 /**

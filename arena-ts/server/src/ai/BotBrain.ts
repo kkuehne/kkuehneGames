@@ -53,6 +53,8 @@ const BREACH_TIMEOUT_MS = 6000;
 const DEFEND_TIMEOUT_MS = 2500;
 const DEFEND_COOLDOWN_MS = 6000;
 const DEFEND_HP_THRESHOLD = 50;
+/** So viele schuetzende Kaesten baut ein Bot hoechstens pro Leben. */
+const MAX_DEFENSIVE_BUILDS = 2;
 const FLANK_TIMEOUT_MS = 3500;
 
 /** Pfad gilt 1,5 s, danach neu rechnen (Welt kann sich geaendert haben). */
@@ -79,6 +81,7 @@ export class BotBrain {
   private stateSince = 0;
   private lastDefendAt = 0;
   private lastDamageAt = 0;
+  private defensiveBuilds = 0;
   private flankSide = 1;
   private flankPoint: Vec3Like | null = null;
   private nextJumpAt = 0;
@@ -101,6 +104,11 @@ export class BotBrain {
   /** Wird vom Raum aufgerufen, wenn der Bot getroffen wurde. */
   public notifyDamage(now: number): void {
     this.lastDamageAt = now;
+  }
+
+  /** Neues Leben: Bau-Budget wieder auffuellen (nach Respawn). */
+  public resetDefenseBudget(): void {
+    this.defensiveBuilds = 0;
   }
 
   /**
@@ -149,12 +157,16 @@ export class BotBrain {
 
     if (!target) return 'PATROL';
 
+    // Laufenden Bau nicht mitten in der Sequenz abbrechen (Budget hin oder her)
+    if (this.blueprint && !this.blueprint.done) return 'DEFEND_BUILD';
+
     const recentlyDamaged = this.lastDamageAt > 0 && now - this.lastDamageAt < 1200;
     const cooldownReady =
       this.lastDefendAt === 0 || now - this.lastDefendAt > DEFEND_COOLDOWN_MS;
+    const budgetLeft = this.defensiveBuilds < MAX_DEFENSIVE_BUILDS;
 
     const wantsDefend =
-      cooldownReady && (bot.hp < DEFEND_HP_THRESHOLD || recentlyDamaged);
+      cooldownReady && budgetLeft && (bot.hp < DEFEND_HP_THRESHOLD || recentlyDamaged);
 
     if (wantsDefend) return 'DEFEND_BUILD';
 
@@ -331,8 +343,13 @@ export class BotBrain {
 
     const toAttacker = normalize2(target.x - bot.x, target.z - bot.z);
 
-    if (!this.blueprint && (this.lastDefendAt === 0 || now - this.lastDefendAt > DEFEND_COOLDOWN_MS)) {
+    if (
+      !this.blueprint &&
+      this.defensiveBuilds < MAX_DEFENSIVE_BUILDS &&
+      (this.lastDefendAt === 0 || now - this.lastDefendAt > DEFEND_COOLDOWN_MS)
+    ) {
       this.blueprint = this.chooseBlueprint(context, toAttacker);
+      this.defensiveBuilds += 1;
     }
 
     if (this.blueprint) {

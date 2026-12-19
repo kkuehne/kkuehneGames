@@ -158,6 +158,11 @@ prüft der Server per Raycast, ob eine Kiste, ein Bauteil oder ein anderer Körp
 zwischen Explosion und Ziel liegt — Deckung blockt die Druckwelle, die Wand selbst
 nimmt weiter Schaden.
 
+**Durchschlag:** Schrotkugeln tragen `pierce = 1`. Der Strahl läuft hinter dem
+getroffenen Bauteil weiter und verliert dabei 40 % Energie (`PIERCE_RETENTION`).
+Damit trifft man einen Bot in seiner Kiste noch für 60 % Schaden, statt nur die
+Wand zu malen. Kisten, Boden und Spieler stoppen den Strahl weiterhin sofort.
+
 Punkte gibt es pro **Eliminierung genau einen** (nie für Eigenbeschuss). Der
 Client schickt beim Schuss `zoom: true/false` mit; nur die Sniper wertet das aus
 (`hipfireSpread` 0,045 ohne Scope gegen 0,001 im Scope).
@@ -423,6 +428,10 @@ belegte Felder werden übersprungen. Der Bauauftrag trägt jetzt den Bauteil-Typ
 mit (vorher konnte der Bot nur Wände bauen). Der Architekt erkennt sich am Namen
 (`/architekt/i`) – deshalb baut nur er den Hochgrund.
 
+Damit die Arena nicht zuwächst, hat jeder Bot **zwei Defensiv-Kästen pro Leben**
+(`MAX_DEFENSIVE_BUILDS`); nach dem Respawn ist das Budget wieder voll. Ein
+laufender Kasten wird nie mitten in der Sequenz abgebrochen.
+
 ### Menschliches Zielen
 
 Bots zielen nicht sofort, sondern ziehen ihre Ziellinie mit begrenzter
@@ -549,12 +558,12 @@ Rampen-Mathematik ohne Server und Browser:
 
 ```bash
 pnpm test:ramp      # 20 Pruefungen: Steigung, Drehung, Stufen, Kleben
-pnpm test:physics   # 20 Pruefungen: Rapier, Rampe, Wand, Fallen, Sprung, Raycasts, Splash-Deckung
-pnpm test:brain     # 22 Pruefungen: Sensorik, Zustaende, Waffenwahl, Pfade
+pnpm test:physics   # 28 Pruefungen: Rapier, Rampe, Raycasts, Splash-Deckung, Durchschlag
+pnpm test:brain     # 28 Pruefungen: Sensorik, Zustaende, Waffenwahl, Pfade, Bau-Budget
 pnpm test:pathing   # 28 Pruefungen: NavGrid, A*, Umwege, zerstoerte Wand
 pnpm test:blueprint # 26 Pruefungen: Reihenfolge, 250-ms-Takt, Hochgrund
 pnpm test:follower  # 6 Pruefungen: Follower laeuft in echter Physik um die Kiste
-pnpm test:ballistics # 65 Pruefungen: Abfall, Schwerkraft, Zuendung, DPS, Scope, Anlauf
+pnpm test:ballistics # 67 Pruefungen: Abfall, Schwerkraft, Zuendung, DPS, Scope, Anlauf
 ```
 
 Navigation im echten Server (Server muss laufen):

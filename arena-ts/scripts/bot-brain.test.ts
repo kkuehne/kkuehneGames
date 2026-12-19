@@ -155,6 +155,55 @@ const context = (now) => ({
   physics3.dispose();
 }
 
+// --- Bau-Budget: hoechstens zwei Kaesten pro Leben ----------------------
+{
+  const physics7 = new PhysicsWorld();
+  physics7.addArenaFloor();
+  const perception7 = new BotPerception(physics7);
+  const brain7 = new BotBrain();
+
+  const hurtBot = makePlayer('bot-budget', 0, 0, true);
+  hurtBot.hp = 40;
+  const farHuman = makePlayer('human-far-budget', 0, 12);
+
+  let requests = 0;
+  const ctx = (now) => ({
+    now,
+    deltaSeconds: 1 / 60,
+    bot: hurtBot,
+    target: farHuman,
+    perception: perception7,
+    eye: { x: hurtBot.x, y: hurtBot.y + PLAYER.eyeHeight, z: hurtBot.z },
+    requestBuild: () => {
+      requests += 1;
+      return true;
+    },
+  });
+
+  brain7.think(ctx(0));
+  check('erste Defensive beginnt', requests === 1, String(requests));
+  for (let t = 250; t <= 1000; t += 250) brain7.think(ctx(t));
+  check('erste Box ist nach fuenf Schritten fertig', requests === 5, String(requests));
+
+  // zweite Box nach dem Cooldown
+  brain7.think(ctx(7100));
+  for (let t = 7350; t <= 8100; t += 250) brain7.think(ctx(t));
+  check('zweite Box wird noch gebaut', requests === 10, String(requests));
+
+  // dritte Box: Budget erschoepft, Bot kaempft statt zu bauen
+  brain7.think(ctx(15000));
+  for (let t = 15250; t <= 17000; t += 250) brain7.think(ctx(t));
+  check('kein dritter Kasten pro Leben', requests === 10, String(requests));
+  check('Bot bleibt kampfbereit statt zu bauen', brain7.state !== 'DEFEND_BUILD', brain7.state);
+
+  // nach dem Respawn ist wieder Budget da
+  brain7.resetDefenseBudget();
+  brain7.think(ctx(21000));
+  check('nach Respawn wird wieder gebaut', requests === 11, String(requests));
+
+  physics7.dispose();
+}
+
 // --- Waffenwahl nach Distanz -------------------------------------------
 {
   const physics4 = new PhysicsWorld();

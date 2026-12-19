@@ -9,7 +9,7 @@
 import { GRID_SIZE } from '../shared/building/BuildingConfig.ts';
 import { PLAYER } from '../shared/config/GameConfig.ts';
 import { PhysicsWorld } from '../shared/physics/PhysicsWorld.ts';
-import { explosionReaches } from '../server/src/projectiles/ProjectilePhysics.ts';
+import { explosionReaches, traceShot } from '../server/src/projectiles/ProjectilePhysics.ts';
 
 const failures = [];
 
@@ -246,6 +246,86 @@ check('Rapier ist initialisiert', PhysicsWorld.isInitialized === true);
 
   check('ueber der Kiste ist der Weg frei',
     explosionReaches(physics, { x: -4, y: 3, z: 0 }, { x: 4, y: 3, z: 0 }, 'victim') === true);
+
+  physics.dispose();
+}
+
+// --- Durchschlag von Schrot ---------------------------------------------
+{
+  const physics = new PhysicsWorld();
+  physics.addArenaFloor();
+  // Rotation 0: Wand steht quer zur Schussrichtung (duenn in X)
+  physics.addBuildingPiece('wall-pierce', { type: 'wall', gridX: 0, gridY: 0, gridZ: 0, rotationY: 0 });
+
+  // Ziel hinter der Wand
+  physics.createCharacter({ x: 4, z: 0, feetY: 0, ownerId: 'victim' });
+
+  const flatFalloff = { start: 0, end: 0, min: 1 };
+
+  const blocked = traceShot(
+    physics,
+    { x: -4, y: 1, z: 0 },
+    { x: 1, y: 0, z: 0 },
+    10,
+    'shooter',
+    0,
+    12,
+    flatFalloff,
+    0
+  );
+
+  check('ohne Durchschlag stoppt die Wand', blocked.hits.length === 1 && blocked.stopped === true,
+    `${blocked.hits.length} Treffer / stopped=${blocked.stopped}`);
+  check('Wand nimmt vollen Schaden', Math.abs(blocked.hits[0].damage - 12) < 1e-6,
+    String(blocked.hits[0].damage));
+
+  const pierced = traceShot(
+    physics,
+    { x: -4, y: 1, z: 0 },
+    { x: 1, y: 0, z: 0 },
+    10,
+    'shooter',
+    0,
+    12,
+    flatFalloff,
+    1
+  );
+
+  check('mit Durchschlag zwei Treffer', pierced.hits.length === 2, String(pierced.hits.length));
+  check('zweiter Treffer ist der Spieler hinter der Wand',
+    pierced.hits[1]?.kind === 'player' && pierced.hits[1]?.ownerId === 'victim',
+    `${pierced.hits[1]?.kind}/${pierced.hits[1]?.ownerId}`);
+  check('Durchschlag kostet 40 Prozent Energie',
+    Math.abs((pierced.hits[1]?.damage ?? 0) - 7.2) < 1e-6,
+    String(pierced.hits[1]?.damage));
+  check('Spieler stoppt den Strahl', pierced.stopped === true);
+  check('Flugstrecke zaehlt ueber die Wand hinaus', pierced.travelled > blocked.travelled,
+    `${blocked.travelled.toFixed(1)} -> ${pierced.travelled.toFixed(1)}`);
+
+  physics.dispose();
+}
+
+{
+  // Kisten sind dicht: auch mit Durchschlag ist hinter der Kiste Schluss
+  const physics = new PhysicsWorld();
+  physics.addArenaFloor();
+  physics.addCrate({ x: 0, y: 1, z: 0, w: 4, h: 2, d: 2, color: 0 });
+  physics.createCharacter({ x: 4, z: 0, feetY: 0, ownerId: 'victim' });
+
+  const trace = traceShot(
+    physics,
+    { x: -4, y: 1, z: 0 },
+    { x: 1, y: 0, z: 0 },
+    10,
+    'shooter',
+    0,
+    12,
+    { start: 0, end: 0, min: 1 },
+    1
+  );
+
+  check('Kiste stoppt auch mit Durchschlag', trace.hits.length === 1 && trace.stopped === true,
+    `${trace.hits.length} / ${trace.hits[0]?.kind}`);
 
   physics.dispose();
 }

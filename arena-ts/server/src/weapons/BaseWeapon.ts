@@ -23,6 +23,8 @@ export interface ShotSpec {
   damageFalloffMin: number;
   kind: ProjectileKind;
   explosionRadius: number;
+  /** Bauteile, die das Projektil durchschlaegt */
+  pierce: number;
 }
 
 /** Alles, was eine Waffe zum Schiessen wissen muss. */
@@ -56,6 +58,7 @@ export function buildShot(
     damageFalloffMin: stats.damageFalloffMin,
     kind: stats.projectileKind,
     explosionRadius: stats.explosionRadius,
+    pierce: stats.pierce,
   };
 }
 
