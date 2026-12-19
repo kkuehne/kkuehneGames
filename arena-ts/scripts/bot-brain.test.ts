@@ -14,6 +14,7 @@ import { PhysicsWorld } from '../shared/physics/PhysicsWorld.ts';
 import { Player } from '../server/src/schema/GameState.ts';
 import { BotPerception } from '../server/src/ai/BotPerception.ts';
 import { BotBrain } from '../server/src/ai/BotBrain.ts';
+import { NavGrid } from '../server/src/ai/NavGrid.ts';
 
 const failures = [];
 
@@ -224,6 +225,55 @@ const context = (now) => ({
     brain6.state);
 
   physics6.dispose();
+}
+
+// --- Navigation: Pfade fuer PATROL und FLANK ---------------------------
+{
+  const nav = new NavGrid();
+  nav.rebuild([{ x: 0, z: -5, w: 4, h: 2, d: 2, y: 1, color: 0 }]);
+
+  const physicsNav = new PhysicsWorld();
+  physicsNav.addArenaFloor();
+  physicsNav.addCrate({ x: 0, y: 1, z: -5, w: 4, h: 2, d: 2, color: 0xffffff });
+
+  const brainNav = new BotBrain();
+  const perceptionNav = new BotPerception(physicsNav);
+
+  const flankIntent = brainNav.think({
+    now: 5000,
+    deltaSeconds: 1 / 60,
+    bot,
+    target: human,
+    perception: perceptionNav,
+    eye: { x: bot.x, y: bot.y + PLAYER.eyeHeight, z: bot.z },
+    nav,
+    requestBuild: () => true,
+  });
+
+  check('FLANK liefert einen Pfad', brainNav.state === 'FLANK' && flankIntent.path !== null,
+    String(flankIntent.path?.length));
+  check('FLANK-Pfad meidet gesperrte Zellen',
+    flankIntent.path !== null &&
+      flankIntent.path.every((point) => !nav.isBlocked(nav.worldToCell(point.x), nav.worldToCell(point.z))));
+
+  const patrolIntent = brainNav.think({
+    now: 5100,
+    deltaSeconds: 1 / 60,
+    bot,
+    target: null,
+    perception: perceptionNav,
+    eye: { x: bot.x, y: bot.y + PLAYER.eyeHeight, z: bot.z },
+    nav,
+    requestBuild: () => true,
+  });
+
+  check('PATROL liefert einen Pfad', brainNav.state === 'PATROL' && patrolIntent.path !== null,
+    String(patrolIntent.path?.length));
+  check('PATROL-Pfad meidet gesperrte Zellen',
+    patrolIntent.path !== null &&
+      patrolIntent.path.every((point) => !nav.isBlocked(nav.worldToCell(point.x), nav.worldToCell(point.z))));
+
+  physicsNav.dispose();
 }
 
 physics.dispose();

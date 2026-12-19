@@ -50,7 +50,8 @@ arena-ts/
 │       ├── schema/GameState.ts Re-Export der Schema-Klassen
 │       ├── weapons/            BaseWeapon + Pistol/Shotgun/Blaster + Inventory
 │       ├── building/           BuildingPiece + BuildingSystem
-│       └── ai/                 BotManager, BotController, BotBrain, BotPerception
+│       └── ai/                 BotManager, BotController, BotBrain, BotPerception,
+│                               NavGrid, Pathfinder, BuildBlueprints
 ├── client/
 │   └── src/
 │       ├── main.ts             Einstiegspunkt
@@ -283,11 +284,54 @@ BotController   führt aus: Rapier-Bewegung, Zielen mit Trägheit, Schießen
 | **ENGAGE** | freie Sicht | 10–15 m halten, seitlich strafen, gelegentlich springen, schießen |
 | **FLANK** | statische Box im Weg | seitlichen Punkt mit freier Sicht umlaufen |
 | **BREACH** | **Bauteil** im Weg | gezielt auf das Bauteil schießen, bis das Feld frei ist (max. 6 s) |
-| **DEFEND_BUILD** | Schaden oder unter 50 HP (6 s Cooldown) | Wand zum Angreifer bauen, dahinter zurückweichen |
+| **DEFEND_BUILD** | Schaden oder unter 50 HP (6 s Cooldown) | Bau-Blueprint: Kasten um sich herum oder Hochgrund mit Rampe |
 
 `BotPerception.scan()` unterscheidet die Blockade-Art bewusst: nur bei einem
 **Bauteil** lohnt BREACH (Zerstören), nur bei einer **statischen Box** lohnt FLANK
 (Umlaufen). Die Sichtlinie ist ein Rapier-Raycast, kein Sichtkegel.
+
+### Wegfindung: NavGrid und A*
+
+```
+NavGrid       begehbares Raster: Kisten und Wände blockieren, Böden und Rampen nicht
+Pathfinder    A* mit 4 Nachbarn, Manhattan-Heuristik, binärer Heap
+BotIntent     liefert eine Wegpunktliste (path) statt nur einer Richtung
+```
+
+- Raster: 56 × 56 Zellen je 1 m (Arena 56 m). Der Plan nannte 2 m – bei 0,3 m
+dicken Wänden würde daraus eine 4 m breite Sperre, deshalb 1 m. Mit 3136 Zellen
+ist A* weiterhin im Mikrosekundenbereich.
+- Hindernisse werden um den Spielerradius (0,55 m) verdickt, damit Wegpunkte nicht
+an Kanten kleben und der Bot nicht mit der Kapsel schleift.
+- Start- und Zielzelle werden auf die nächste freie Zelle gezogen. Ein Ziel knapp
+hinter einer Wand bleibt so erreichbar, statt „unerreichbar“ zu melden.
+- Pfade werden vereinfacht (kollineare Zwischenpunkte raus) und 1,5 s gecacht.
+Wandert das Ziel mehr als 1 m, wird neu gerechnet; erfolglose Suchen sind 300 ms
+gesperrt.
+- Der Controller folgt den Wegpunkten mit 0,8 m Toleranz. Kommt er drei Ticks
+lang kaum voran (`horizontalRatio < 0,45`), verwirft er den Pfad, springt einmal
+und lässt neu rechnen – so löst sich ein Bot aus einer Ecke.
+- Nur **PATROL** und **FLANK** laufen über Pfade. **ENGAGE** bleibt direkt: im
+Kampf soll die Bewegung nicht rastern.
+
+Zwei Hooks halten das Raster aktuell: `placePiece()` trägt eine Wand ein,
+`damagePieceById()` trägt sie beim Zerstoeren wieder aus. Eine zerschossene Wand
+öffnet den Weg also sofort.
+
+### Bau-Blueprints
+
+DEFEND_BUILD setzt nicht mehr eine einzelne Wand, sondern eine Sequenz im
+250-ms-Takt:
+
+| Blueprint | Wer | Schritte |
+| --- | --- | --- |
+| **DEFENSIVE_BOX** | alle Bots (unter 50 HP oder nach Treffer) | Boden, Wand links, rechts, vorne, Dach |
+| **HIGHGROUND_RAMP** | nur `[BOT] Architekt` | Rampe zum Gegner, Deckungswand eine Ebene höher |
+
+`BuildBlueprint.nextStep(now)` gibt höchstens alle 250 ms einen Schritt heraus,
+belegte Felder werden übersprungen. Der Bauauftrag trägt jetzt den Bauteil-Typ
+mit (vorher konnte der Bot nur Wände bauen). Der Architekt erkennt sich am Namen
+(`/architekt/i`) – deshalb baut nur er den Hochgrund.
 
 ### Menschliches Zielen
 
@@ -414,9 +458,18 @@ pnpm build         # Client bauen
 Rampen-Mathematik ohne Server und Browser:
 
 ```bash
-pnpm test:ramp     # 20 Pruefungen: Steigung, Drehung, Stufen, Kleben
-pnpm test:physics  # 15 Pruefungen: Rapier, Rampe, Wand, Fallen, Sprung, Raycasts
-pnpm test:brain    # 18 Pruefungen: Sensorik, Zustaende, Waffenwahl, Traegheit
+pnpm test:ramp      # 20 Pruefungen: Steigung, Drehung, Stufen, Kleben
+pnpm test:physics   # 15 Pruefungen: Rapier, Rampe, Wand, Fallen, Sprung, Raycasts
+pnpm test:brain     # 22 Pruefungen: Sensorik, Zustaende, Waffenwahl, Pfade
+pnpm test:pathing   # 28 Pruefungen: NavGrid, A*, Umwege, zerstoerte Wand
+pnpm test:blueprint # 26 Pruefungen: Reihenfolge, 250-ms-Takt, Hochgrund
+pnpm test:follower  # 6 Pruefungen: Follower laeuft in echter Physik um die Kiste
+```
+
+Navigation im echten Server (Server muss laufen):
+
+```bash
+pnpm test:nav       # drei Bots, 20 s: Strecke, Stillstand, Arena-Grenze
 ```
 
 ## Hinweise

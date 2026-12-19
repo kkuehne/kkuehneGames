@@ -1,8 +1,11 @@
-import { GRID_SIZE } from '@arena/shared/building/BuildingConfig';
+import type { BuildPieceType } from '@arena/shared/building/BuildingConfig';
 import { PLAYER, type Vec3Like } from '@arena/shared/config/GameConfig';
 import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
 
 import type { Player } from '../schema/GameState.ts';
+import { createDefensiveBox, createHighgroundRamp, type BuildBlueprint } from './BuildBlueprints.ts';
+import type { NavGrid } from './NavGrid.ts';
+import { findPath } from './Pathfinder.ts';
 import { BotPerception, type SightReport } from './BotPerception.ts';
 
 export type BotState = 'PATROL' | 'FLANK' | 'ENGAGE' | 'BREACH' | 'DEFEND_BUILD';
@@ -16,6 +19,11 @@ export interface BotIntent {
   aimAt: Vec3Like | null;
   shoot: boolean;
   weaponId: WeaponId;
+  /**
+   * Wegpunkte vom NavGrid (Weltpunkte, Startzelle ausgelassen).
+   * null = direkt in moveX/moveZ-Richtung laufen (Kampf, freie Sicht).
+   */
+  path: Vec3Like[] | null;
 }
 
 export interface BrainContext {
@@ -25,8 +33,16 @@ export interface BrainContext {
   target: Player | null;
   perception: BotPerception;
   eye: Vec3Like;
-  /** Baut eine Wand im Rasterfeld; true wenn platziert */
-  requestBuild: (gridX: number, gridY: number, gridZ: number, rotationY: number) => boolean;
+  /** Begehbares Raster; ohne Raster laufen die Bots wie frueher geradeaus. */
+  nav?: NavGrid | null;
+  /** Baut ein Bauteil im Rasterfeld; true wenn platziert */
+  requestBuild: (
+    type: BuildPieceType,
+    gridX: number,
+    gridY: number,
+    gridZ: number,
+    rotationY: number
+  ) => boolean;
 }
 
 /** Ab dieser Entfernung ist die Waffe zu kurz - dann Schrotflinte */
@@ -39,14 +55,21 @@ const DEFEND_COOLDOWN_MS = 6000;
 const DEFEND_HP_THRESHOLD = 50;
 const FLANK_TIMEOUT_MS = 3500;
 
+/** Pfad gilt 1,5 s, danach neu rechnen (Welt kann sich geaendert haben). */
+const PATH_TTL_MS = 1500;
+/** Bei erfolgloser Suche hoechstens alle 300 ms neu rechnen. */
+const PATH_RETRY_MS = 300;
+/** Patrol-Ziel bleibt ein paar Sekunden stehen, damit kein Pfad-Flattern entsteht. */
+const PATROL_GOAL_MS = 4500;
+
 /**
  * BotBrain - Zustandsautomat der KI.
  *
- * PATROL  kein Ziel in Sichtweite: zufaellig wandern
+ * PATROL  kein Ziel in Sichtweite: laeuft einen Wegpunkt ueber das NavGrid an
  * ENGAGE  freie Sicht: ideale Distanz halten, seitlich laufen, gelegentlich springen
- * FLANK   statische Box im Weg: seitlichen Punkt umlaufen
+ * FLANK   statische Box im Weg: umlaeuft sie ueber einen echten Pfad
  * BREACH  Bauteil im Weg: gezielt auf das Bauteil schiessen, bis das Feld frei ist
- * DEFEND_BUILD  Schaden genommen oder unter 50 HP: Wand vor sich bauen und decken
+ * DEFEND_BUILD  Schaden genommen oder unter 50 HP: Bau-Blueprint (Kasten/Hochgrund)
  *
  * Die Klasse entscheidet nur - Bewegung, Zielen und Schiessen macht der Controller.
  */
@@ -60,6 +83,16 @@ export class BotBrain {
   private flankPoint: Vec3Like | null = null;
   private nextJumpAt = 0;
 
+  private patrolGoal: Vec3Like | null = null;
+  private patrolGoalAt = 0;
+
+  private path: Vec3Like[] | null = null;
+  private pathGoal: Vec3Like | null = null;
+  private pathAt = 0;
+  private pathTriedAt = 0;
+
+  private blueprint: BuildBlueprint | null = null;
+
   /** Wie lange der aktuelle Zustand schon laeuft (ms). */
   public stateAge(now: number): number {
     return now - this.stateSince;
@@ -68,6 +101,16 @@ export class BotBrain {
   /** Wird vom Raum aufgerufen, wenn der Bot getroffen wurde. */
   public notifyDamage(now: number): void {
     this.lastDamageAt = now;
+  }
+
+  /**
+   * Weg verwerfen - der Controller ruft das auf, wenn der Bot an einer Kante
+   * haengt (physikalisch kaum vorangekommen). Im naechsten Tick wird neu gerechnet.
+   */
+  public invalidatePath(): void {
+    this.path = null;
+    this.pathGoal = null;
+    this.pathTriedAt = 0;
   }
 
   public think(context: BrainContext): BotIntent {
@@ -81,6 +124,8 @@ export class BotBrain {
       this.stateSince = now;
       this.flankPoint = null;
       this.flankSide = Math.random() > 0.5 ? 1 : -1;
+      this.blueprint = null;
+      this.invalidatePath();
     }
 
     switch (this.state) {
@@ -129,14 +174,30 @@ export class BotBrain {
 
   // --- Zustaende ---------------------------------------------------------
   private thinkPatrol(context: BrainContext): BotIntent {
-    const direction = wander(context);
+    const { bot, now } = context;
+
+    const reached =
+      this.patrolGoal !== null &&
+      Math.hypot(this.patrolGoal.x - bot.x, this.patrolGoal.z - bot.z) < 1.5;
+    const expired = now - this.patrolGoalAt > PATROL_GOAL_MS;
+
+    if (!this.patrolGoal || reached || expired) {
+      this.patrolGoal = pickPatrolGoal(bot);
+      this.patrolGoalAt = now;
+    }
+
+    const goal = this.patrolGoal;
+    const path = this.planPath(context, goal);
+    const direction = pathDirection(path, bot, goal);
+
     return {
       moveX: direction.x,
       moveZ: direction.z,
       jump: false,
       aimAt: null,
       shoot: false,
-      weaponId: this.weaponFor(Infinity),
+      weaponId: 'pistol',
+      path,
     };
   }
 
@@ -172,6 +233,7 @@ export class BotBrain {
       aimAt: { x: target.x, y: target.y + PLAYER.eyeHeight, z: target.z },
       shoot: true,
       weaponId: this.weaponFor(distance),
+      path: null,
     };
   }
 
@@ -197,40 +259,42 @@ export class BotBrain {
       aimAt: piecePoint,
       shoot: true,
       weaponId: distance < SHOTGUN_RANGE ? 'shotgun' : 'blaster',
+      path: null,
     };
   }
 
   private thinkFlank(context: BrainContext, report: SightReport | null): BotIntent {
-    const { bot, target, now, perception, eye } = context;
+    const { bot, target, now } = context;
     if (!target) return this.thinkPatrol(context);
 
     // Flankenpunkt einmal waehlen, dann beharrlich anlaufen
     if (!this.flankPoint || now - this.stateSince > FLANK_TIMEOUT_MS) {
       this.flankPoint = this.findFlankPoint(context, target);
       this.stateSince = now;
+      this.invalidatePath();
     }
-
-    const point = this.flankPoint ?? target;
-    const toPoint = normalize2(point.x - bot.x, point.z - bot.z);
 
     // wenn inzwischen freie Sicht besteht, direkt angreifen
     if (report?.visible) return this.thinkEngage(context, report);
 
+    const point = this.flankPoint ?? target;
+    const path = this.planPath(context, point);
+    const direction = pathDirection(path, bot, point);
+
     return {
-      moveX: toPoint.x,
-      moveZ: toPoint.z,
+      moveX: direction.x,
+      moveZ: direction.z,
       jump: false,
       aimAt: { x: target.x, y: target.y + PLAYER.eyeHeight, z: target.z },
       shoot: false,
       weaponId: this.weaponFor(report?.distance ?? 12),
+      path,
     };
-    void perception;
-    void eye;
   }
 
   /** Sucht seitlich versetzt einen Punkt mit freier Sicht auf das Ziel. */
   private findFlankPoint(context: BrainContext, target: Player): Vec3Like {
-    const { bot, perception, eye } = context;
+    const { bot, perception } = context;
     const toTarget = normalize2(target.x - bot.x, target.z - bot.z);
     const distance = Math.min(10, Math.hypot(target.x - bot.x, target.z - bot.z));
 
@@ -248,17 +312,16 @@ export class BotBrain {
           z: Math.max(-26, Math.min(26, candidate.z)),
         };
 
-        if (perception.hasClearLine({ x: clamped.x, y: clamped.y + PLAYER.eyeHeight, z: clamped.z }, {
-          x: target.x,
-          y: target.y + PLAYER.eyeHeight,
-          z: target.z,
-        }, bot.id)) {
+        if (perception.hasClearLine(
+          { x: clamped.x, y: clamped.y + PLAYER.eyeHeight, z: clamped.z },
+          { x: target.x, y: target.y + PLAYER.eyeHeight, z: target.z },
+          bot.id
+        )) {
           return clamped;
         }
       }
     }
 
-    void eye;
     return target;
   }
 
@@ -266,20 +329,23 @@ export class BotBrain {
     const { bot, target, now } = context;
     if (!target) return this.thinkPatrol(context);
 
-    // Wand in Blickrichtung des Angreifers vor sich setzen
     const toAttacker = normalize2(target.x - bot.x, target.z - bot.z);
-    const rotationY = (((Math.atan2(-toAttacker.x, -toAttacker.z) * 180) / Math.PI) + 360) % 360;
-    const snappedRotation = Math.round(rotationY / 90) * 90;
 
-    const frontX = bot.x + toAttacker.x * GRID_SIZE * 1.2;
-    const frontZ = bot.z + toAttacker.z * GRID_SIZE * 1.2;
+    if (!this.blueprint && (this.lastDefendAt === 0 || now - this.lastDefendAt > DEFEND_COOLDOWN_MS)) {
+      this.blueprint = this.chooseBlueprint(context, toAttacker);
+    }
 
-    const gridX = Math.round(frontX / GRID_SIZE);
-    const gridZ = Math.round(frontZ / GRID_SIZE);
-    const gridY = Math.floor(bot.y / GRID_SIZE);
+    if (this.blueprint) {
+      const step = this.blueprint.nextStep(now);
+      if (step) {
+        context.requestBuild(step.type, step.gridX, step.gridY, step.gridZ, step.rotationY);
+      }
 
-    const placed = context.requestBuild(gridX, gridY, gridZ, snappedRotation);
-    if (placed) this.lastDefendAt = now;
+      if (this.blueprint.done) {
+        this.lastDefendAt = now;
+        this.blueprint = null;
+      }
+    }
 
     // hinter die Wand zurueckweichen und weiterfeuern
     return {
@@ -289,7 +355,40 @@ export class BotBrain {
       aimAt: { x: target.x, y: target.y + PLAYER.eyeHeight, z: target.z },
       shoot: true,
       weaponId: this.weaponFor(report?.distance ?? 12),
+      path: null,
     };
+  }
+
+  /** Der Architekt baut sich nach oben, alle anderen einen schuetzenden Kasten. */
+  private chooseBlueprint(context: BrainContext, toward: Vec3Like): BuildBlueprint {
+    const bot = context.bot;
+    if (/architekt/i.test(bot.name)) return createHighgroundRamp(bot, toward);
+    return createDefensiveBox(bot, toward);
+  }
+
+  /**
+   * Pfad zum Ziel besorgen - mit Cache.
+   *
+   * Neu gerechnet wird, wenn kein Pfad da ist, er aelter als 1,5 s ist oder das
+   * Ziel mehr als 1 m gewandert ist. Erfolglose Suchen werden 300 ms gesperrt,
+   * damit ein unerreichbares Ziel nicht jeden Tick A* ausloest.
+   */
+  private planPath(context: BrainContext, goal: Vec3Like): Vec3Like[] | null {
+    const { nav, bot, now } = context;
+    if (!nav) return null;
+
+    const goalMoved =
+      !this.pathGoal || Math.hypot(goal.x - this.pathGoal.x, goal.z - this.pathGoal.z) > 1;
+
+    if (this.path && !goalMoved && now - this.pathAt < PATH_TTL_MS) return this.path;
+    if (now - this.pathTriedAt < PATH_RETRY_MS) return this.path;
+
+    this.pathTriedAt = now;
+    this.pathAt = now;
+    this.pathGoal = { x: goal.x, y: goal.y, z: goal.z };
+    this.path = findPath(nav, bot, goal);
+
+    return this.path;
   }
 
   private weaponFor(distance: number): WeaponId {
@@ -299,9 +398,22 @@ export class BotBrain {
 }
 
 // --- Hilfen --------------------------------------------------------------
-function wander(context: BrainContext): Vec3Like {
-  const angle = Math.sin(context.now / 2400 + context.bot.x) * Math.PI * 2;
-  return { x: Math.sin(angle), y: 0, z: Math.cos(angle) };
+/** Zufaelliges Patrol-Ziel in der Arena (bleibt ein paar Sekunden stehen). */
+function pickPatrolGoal(bot: Player): Vec3Like {
+  const angle = Math.random() * Math.PI * 2;
+  const radius = 6 + Math.random() * 16;
+
+  return {
+    x: Math.max(-26, Math.min(26, bot.x + Math.cos(angle) * radius)),
+    y: bot.y,
+    z: Math.max(-26, Math.min(26, bot.z + Math.sin(angle) * radius)),
+  };
+}
+
+/** Richtung zum naechsten Wegpunkt - oder direkt zum Ziel, wenn es keinen Pfad gibt. */
+function pathDirection(path: Vec3Like[] | null, bot: Player, goal: Vec3Like): Vec3Like {
+  const waypoint = path && path.length > 0 ? path[0]! : goal;
+  return normalize2(waypoint.x - bot.x, waypoint.z - bot.z);
 }
 
 function normalize2(x: number, z: number): Vec3Like {

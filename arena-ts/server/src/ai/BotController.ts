@@ -1,3 +1,4 @@
+import type { BuildPieceType } from '@arena/shared/building/BuildingConfig';
 import { PLAYER, type Vec3Like } from '@arena/shared/config/GameConfig';
 import {
   BOT_DIFFICULTIES,
@@ -13,13 +14,23 @@ import type { ShotSpec } from '../weapons/BaseWeapon.ts';
 import { WeaponInventory } from '../weapons/WeaponInventory.ts';
 import { BotBrain, type BotIntent } from './BotBrain.ts';
 import { BotPerception } from './BotPerception.ts';
+import type { NavGrid } from './NavGrid.ts';
 
 /** Was ein Bot von der Welt wissen muss. */
 export interface BotWorld {
   players: () => Player[];
   physics: PhysicsWorld | null;
+  /** Begehbares Raster fuer die Wegfindung (fehlt = Bots laufen geradeaus) */
+  nav?: NavGrid | null;
   spawnProjectile: (ownerId: string, owner: Player, shot: ShotSpec) => void;
-  requestBuild: (botId: string, gridX: number, gridY: number, gridZ: number, rotationY: number) => boolean;
+  requestBuild: (
+    botId: string,
+    type: BuildPieceType,
+    gridX: number,
+    gridY: number,
+    gridZ: number,
+    rotationY: number
+  ) => boolean;
 }
 
 export interface BotOptions {
@@ -32,6 +43,10 @@ export interface BotOptions {
 }
 
 const TELEPORT_THRESHOLD = 3;
+/** Ab hier gilt ein Wegpunkt als erreicht (m) */
+const WAYPOINT_REACHED = 0.8;
+/** So viele Ticks mit schlechtem horizontalRatio gelten als "haengt fest" */
+const STUCK_TICKS = 3;
 
 /**
  * BotController - fuehrt aus, was das BotBrain entscheidet.
@@ -56,6 +71,11 @@ export class BotController {
   private aim: Vec3Like = { x: 0, y: 0, z: -1 };
   private lastTargetId: string | null = null;
   private targetSince = 0;
+
+  /** Aktueller Pfad (Identitaet merken, damit der Index nicht verrutscht) */
+  private pathSource: Vec3Like[] | null = null;
+  private pathIndex = 0;
+  private stuckTicks = 0;
 
   constructor(options: BotOptions) {
     this.preferredWeapon = options.weaponId;
@@ -105,6 +125,10 @@ export class BotController {
     this.grounded = false;
     this.lastTargetId = null;
     this.targetSince = 0;
+    this.pathSource = null;
+    this.pathIndex = 0;
+    this.stuckTicks = 0;
+    this.brain.invalidatePath();
     this.syncWeaponSchema();
   }
 
@@ -159,11 +183,12 @@ export class BotController {
       target,
       perception: this.perception,
       eye,
-      requestBuild: (gridX, gridY, gridZ, rotationY) =>
-        world.requestBuild(this.player.id, gridX, gridY, gridZ, rotationY),
+      nav: world.nav ?? null,
+      requestBuild: (type, gridX, gridY, gridZ, rotationY) =>
+        world.requestBuild(this.player.id, type, gridX, gridY, gridZ, rotationY),
     });
 
-    this.applyMovement(physics, intent, deltaSeconds);
+    this.applyMovement(physics, intent, this.resolveMove(intent), deltaSeconds);
     this.applyAim(intent, deltaSeconds);
     this.applyWeapon(intent, now);
     this.tryShoot(now, intent, target, world);
@@ -190,13 +215,53 @@ export class BotController {
     }
   }
 
-  private applyMovement(physics: PhysicsWorld, intent: BotIntent, deltaSeconds: number): void {
+  /**
+   * Bewegungsrichtung fuer diesen Tick: Wegpunkt aus dem Pfad oder direkt die
+   * Richtung aus dem Intent. Ist der Pfad leer, gilt die Intent-Richtung.
+   */
+  private resolveMove(intent: BotIntent): Vec3Like {
+    const path = intent.path;
+    if (!path || path.length === 0) {
+      this.pathSource = null;
+      this.pathIndex = 0;
+      return { x: intent.moveX, y: 0, z: intent.moveZ };
+    }
+
+    if (path !== this.pathSource) {
+      this.pathSource = path;
+      this.pathIndex = 0;
+    }
+
+    // erreichte Wegpunkte ueberspringen (auch mehrere auf einmal)
+    while (this.pathIndex < path.length - 1) {
+      const waypoint = path[this.pathIndex]!;
+      const reached = Math.hypot(waypoint.x - this.player.x, waypoint.z - this.player.z);
+      if (reached >= WAYPOINT_REACHED) break;
+      this.pathIndex += 1;
+    }
+
+    const waypoint = path[this.pathIndex]!;
+    const dx = waypoint.x - this.player.x;
+    const dz = waypoint.z - this.player.z;
+    const length = Math.hypot(dx, dz);
+
+    if (length < 1e-3) return { x: intent.moveX, y: 0, z: intent.moveZ };
+    return { x: dx / length, y: 0, z: dz / length };
+  }
+
+  private applyMovement(
+    physics: PhysicsWorld,
+    intent: BotIntent,
+    move: Vec3Like,
+    deltaSeconds: number
+  ): void {
     const character = this.character;
     if (!character) return;
 
     const speed = PLAYER.moveSpeed * this.difficulty.moveFactor;
+    const jump = intent.jump || this.stuckTicks >= STUCK_TICKS - 1;
 
-    if (intent.jump && this.grounded) {
+    if (jump && this.grounded) {
       this.velocityY = PLAYER.jumpSpeed;
       this.grounded = false;
     }
@@ -208,12 +273,13 @@ export class BotController {
     }
 
     const result = physics.moveCharacter(character, {
-      x: intent.moveX * speed * deltaSeconds,
+      x: move.x * speed * deltaSeconds,
       y: this.velocityY * deltaSeconds,
-      z: intent.moveZ * speed * deltaSeconds,
+      z: move.z * speed * deltaSeconds,
     });
 
     this.grounded = result.grounded;
+    this.trackStuck(intent, result.horizontalRatio);
 
     // Arena-Grenze: nicht hinauslaufen, sonst faellt der Bot ins Leere
     const limit = 28 - PLAYER.radius;
@@ -230,6 +296,30 @@ export class BotController {
       this.player.y = result.y;
       this.player.z = result.z;
     }
+  }
+
+  /**
+   * Feststecken erkennen: laeuft der Bot einen Pfad, aber die Physik laesst ihn
+   * kaum vorwaerts kommen, wird der Pfad verworfen und der Weg neu gesucht.
+   */
+  private trackStuck(intent: BotIntent, horizontalRatio: number): void {
+    if (!intent.path || intent.path.length === 0) {
+      this.stuckTicks = 0;
+      return;
+    }
+
+    if (horizontalRatio < 0.45) {
+      this.stuckTicks += 1;
+      if (this.stuckTicks >= STUCK_TICKS) {
+        this.brain.invalidatePath();
+        this.pathSource = null;
+        this.pathIndex = 0;
+        this.stuckTicks = 0;
+      }
+      return;
+    }
+
+    this.stuckTicks = 0;
   }
 
   /** Zielen mit Traegheit: die Richtung wird pro Tick nur begrenzt nachgezogen. */

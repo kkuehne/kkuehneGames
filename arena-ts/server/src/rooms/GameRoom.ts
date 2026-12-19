@@ -24,6 +24,7 @@ import {
 import { BuildingPieceSchema, GameState, Player, Projectile } from '../schema/GameState.ts';
 import { BuildingSystem, type BuildRejection, type BuildRequest } from '../building/BuildingSystem.ts';
 import { BotManager } from '../ai/BotManager.ts';
+import { NavGrid } from '../ai/NavGrid.ts';
 import { sanitizePlayerName } from '../schemas/Player.ts';
 import { PhysicsWorld, type CharacterHandle } from '@arena/shared/physics/PhysicsWorld';
 import { WeaponInventory, type ShotSpec } from '../weapons/WeaponInventory.ts';
@@ -78,6 +79,8 @@ export class GameRoom extends Room<GameState> {
   private readonly crates: readonly CrateDefinition[] = CRATES;
   private readonly inventories = new Map<string, WeaponInventory>();
   private readonly building = new BuildingSystem();
+  /** Begehbares Raster fuer die Bot-Navigation (Kisten + Waende) */
+  private readonly nav = new NavGrid();
   private readonly bots = new BotManager();
   private physics: PhysicsWorld | null = null;
   private readonly characterHandles = new Map<string, CharacterHandle>();
@@ -96,6 +99,9 @@ export class GameRoom extends Room<GameState> {
     this.physics = new PhysicsWorld();
     this.physics.addArenaFloor();
     for (const crate of CRATES) this.physics.addCrate(crate);
+
+    // Navigationsraster mit denselben Kisten wie die Physik aufbauen
+    this.nav.rebuild(this.crates);
 
     const botCount = typeof options.bots === 'number' ? options.bots : 3;
     const difficulty = isBotDifficultyId(options.difficulty) ? options.difficulty : DEFAULT_DIFFICULTY;
@@ -191,6 +197,7 @@ export class GameRoom extends Room<GameState> {
     this.bots.removeAll(this.state);
     this.characterHandles.clear();
     this.pieceColliders.clear();
+    this.nav.clear();
     this.physics?.dispose();
     this.physics = null;
     console.log('[GameRoom] Raum geschlossen');
@@ -327,6 +334,9 @@ export class GameRoom extends Room<GameState> {
     schema.ownerId = data.ownerId;
     this.state.buildings.set(data.id, schema);
 
+    // Wand blockiert ab sofort die Wegfindung (Boeden/Rampen nicht)
+    this.nav.addPiece(data.id, data);
+
     // Bauteil als echte 3D-Box in die Physik (Rampen korrekt gedreht)
     const collider = this.physics?.addBuildingPiece(data.id, result.piece);
     if (collider) this.pieceColliders.set(data.id, collider);
@@ -441,9 +451,10 @@ export class GameRoom extends Room<GameState> {
     this.bots.update(now, deltaSeconds, {
       state: this.state,
       physics,
+      nav: this.nav,
       spawnProjectile: (ownerId, owner, shot) => this.spawnProjectile(ownerId, owner, shot),
-      requestBuild: (botId, gridX, gridY, gridZ, rotationY) =>
-        this.placePiece(botId, { type: 'wall', gridX, gridY, gridZ, rotationY }) === null,
+      requestBuild: (botId, type, gridX, gridY, gridZ, rotationY) =>
+        this.placePiece(botId, { type, gridX, gridY, gridZ, rotationY }) === null,
     });
 
     physics?.step(deltaSeconds);
@@ -461,6 +472,9 @@ export class GameRoom extends Room<GameState> {
     }
 
     this.state.buildings.delete(result.piece.id);
+
+    // Zerstoerte Wand oeffnet den Weg sofort wieder
+    this.nav.removePiece(result.piece.id);
 
     const collider = this.pieceColliders.get(result.piece.id);
     if (collider && this.physics) this.physics.removeCollider(collider);

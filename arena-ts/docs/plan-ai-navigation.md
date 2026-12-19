@@ -1,8 +1,37 @@
 # Plan: Navigation und Bau-Blueprints
 
-Stand: 2026-12-19 · Ziel: Bot-KI mit echter Wegfindung über Ecken und mehrstufigen
-Bau-Sequenzen. Noch **nicht** implementiert — dieser Plan ist die Grundlage für den
-nächsten Arbeitsschritt.
+Stand: 2026-12-19 · **Umgesetzt in diesem Lauf** (NavGrid, A*, Wegpunkt-Follower,
+Bau-Blueprints, Tests). Der Plan unten bleibt als Grundlage stehen; die Abweichungen
+stehen im Abschnitt „Was anders umgesetzt wurde“.
+
+## Was anders umgesetzt wurde
+
+| Plan | Umsetzung | Warum |
+| --- | --- | --- |
+| Zellen 2 m, 28 × 28 | **1 m, 56 × 56** | 0,3 m dicke Waende ergeben im 2-m-Raster eine 4 m breite Sperre; mit 1 m bleibt der Umweg nah an der Wand. 3136 Zellen sind fuer A* unkritisch. |
+| Ziel blockiert → Nachbarzelle | `nearestFreeCell()` sucht in Ringen (max. 4) | Gleiches Verhalten, aber auch fuer den Startpunkt nutzbar (Bot steht in einer verdickten Zelle). |
+| `path` im Intent | Umgesetzt, zusaetzlich Cache (1,5 s) und 300 ms Sperre nach erfolgloser Suche | Ohne Sperre wuerde ein unerreichbares Ziel jeden Tick A* ausloesen. |
+| Bei `horizontalRatio < 0.45` neu rechnen | Controller zaehlt 3 Ticks, verwirft den Pfad und springt einmal | Ein Sprung loest kleine Kanten (Kisten), der Neuaufbau uebernimmt den Rest. |
+| DEFENSIVE_BOX ab HP < 45 | Ausloeser bleibt bei HP < 50 bzw. Treffer (bestehender Zustandsautomat) | Kein Grund, die Schwelle zu verschieben - Tests und Balancing haengen daran. |
+| Bau ueber `requestBuild` | Signatur traegt jetzt den Bauteil-Typ (`type` zuerst) | Vorher konnte der Bot nur Waende bauen, Blueprints brauchen Boden/Rampe. |
+
+## Was der Architekt baut
+
+`createHighgroundRamp()` liefert zwei Schritte: Rampe eine Zelle in Gegnerrichtung
+(hohe Kante zeigt vom Bot weg) und eine Deckungswand eine Ebene hoeher, zwei Zellen
+weiter. Die Rampe allein reicht nicht - ohne Wand steht der Bot oben frei.
+
+## Offene Punkte nach diesem Lauf
+
+- Bots bauen im Kampf nur, wenn sie Schaden nehmen; ein Blueprint fuer Angriffe
+  (Rampe zum Hochgrund beim Gegner) waere der naechste Schritt.
+- NavGrid ist zweidimensional: eine Wand auf `gridY > 0` blockiert auch am Boden.
+  Erst relevant, wenn Bots mehrere Etagen bauen.
+- Der Client zeigt keine Debug-Ansicht des Rasters (bewusst, kein Spielinhalt).
+
+---
+
+## Urspruenglicher Plan (Archiv)
 
 ## Ausgangslage
 

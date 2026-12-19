@@ -1,4 +1,5 @@
 import { SPAWN_POINTS } from '@arena/shared/config/GameConfig';
+import type { BuildPieceType } from '@arena/shared/building/BuildingConfig';
 import {
   DEFAULT_DIFFICULTY,
   getBotDifficulty,
@@ -12,6 +13,7 @@ import type { GameState, Player } from '../schema/GameState.ts';
 import type { ShotSpec } from '../weapons/BaseWeapon.ts';
 import type { WeaponInventory } from '../weapons/WeaponInventory.ts';
 import { BotController } from './BotController.ts';
+import type { NavGrid } from './NavGrid.ts';
 
 export interface BotSpawnConfig {
   name: string;
@@ -27,9 +29,18 @@ const DEFAULT_BOTS: readonly BotSpawnConfig[] = [
 export interface BotWorldUpdate {
   state: GameState;
   physics: PhysicsWorld | null;
+  /** Begehbares Raster fuer A*-Wegfindung */
+  nav?: NavGrid | null;
   spawnProjectile: (ownerId: string, owner: Player, shot: ShotSpec) => void;
-  /** Bot baut eine Wand (ueber das BuildingSystem des Raums) */
-  requestBuild: (botId: string, gridX: number, gridY: number, gridZ: number, rotationY: number) => boolean;
+  /** Bot baut ein Bauteil (ueber das BuildingSystem des Raums) */
+  requestBuild: (
+    botId: string,
+    type: BuildPieceType,
+    gridX: number,
+    gridY: number,
+    gridZ: number,
+    rotationY: number
+  ) => boolean;
 }
 
 /**
@@ -104,6 +115,7 @@ export class BotManager {
       bot.update(now, deltaSeconds, {
         players: () => [...world.state.players.values()],
         physics: world.physics,
+        nav: world.nav ?? null,
         spawnProjectile: world.spawnProjectile,
         requestBuild: world.requestBuild,
       });
