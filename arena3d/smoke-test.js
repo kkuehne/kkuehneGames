@@ -77,31 +77,95 @@ function connect() {
   check('Position des anderen Spielers korrekt', !!other && Math.abs(other.z + 6) < 0.01,
     other ? String(other.z) : 'fehlt');
 
-  // --- Treffer ---
+  // --- Treffer: 25 Schaden pro Kugel ---
   console.log('');
-  console.log('-- Schuss trifft Spieler --');
+  console.log('-- Treffer zieht 25 Lebenspunkte --');
 
   await wait(250);
   a.socket.emit('state', { x: 0, y: 0, z: 0, ry: 0 });
   b.socket.emit('state', { x: 0, y: 0, z: -6, ry: 0 });
   await wait(120);
 
-  const hitVictim = once(b.socket, 'you-were-hit', 3000);
+  check('Spieler startet mit vollen HP', other.hp === 100 && other.alive === true,
+    other ? other.hp + ' HP / alive=' + other.alive : 'fehlt');
+
+  const damagePromise = once(a.socket, 'damage', 3000);
   const hitImpact = once(a.socket, 'impact', 3000);
   a.socket.emit('shoot', { x: 0, y: 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
 
   const impact = await hitImpact.catch((error) => ({ error: error.message }));
-  check('Einschlag wird gemeldet', !impact.error && impact.type === 'treffer', JSON.stringify(impact));
+  check('Einschlag wird als Spielertreffer gemeldet', !impact.error && impact.type === 'treffer', JSON.stringify(impact));
 
-  const victimMessage = await hitVictim.catch((error) => ({ error: error.message }));
-  check('Getroffener bekommt Nachricht mit Respawn', !victimMessage.error && !!victimMessage.respawn,
-    JSON.stringify(victimMessage));
-  check('Treffer nennt den Schuetzen', !victimMessage.error && victimMessage.by === 'Spieler 1', victimMessage.by);
+  const damage = await damagePromise.catch((error) => ({ error: error.message }));
+  check('Treffer meldet 75 HP', !damage.error && damage.hp === 75, JSON.stringify(damage));
+  check('Schaden nennt den Schuetzen', !damage.error && damage.by === a.welcome.youId && damage.byName === 'Spieler 1', damage.byName);
 
   const scoreSnapshot = await once(a.socket, 'snapshot');
   const shooterRow = scoreSnapshot.players.find((p) => p.id === a.welcome.youId);
   check('Punktestand beim Schuetzen erhoeht', !!shooterRow && shooterRow.score === 1,
     shooterRow ? String(shooterRow.score) : 'fehlt');
+
+  // --- Eliminierung nach vier Treffern ---
+  console.log('');
+  console.log('-- Vier Treffer eliminieren --');
+
+  const eliminatedPromise = once(b.socket, 'eliminated', 4000);
+
+  let lastHp = 75;
+  for (let shot = 0; shot < 3; shot++) {
+    await wait(260);
+    a.socket.emit('state', { x: 0, y: 0, z: 0, ry: 0 });
+    // Opfer bleibt an Ort und Stelle, solange es lebt
+    if (shot < 2) b.socket.emit('state', { x: 0, y: 0, z: -6, ry: 0 });
+    await wait(90);
+    const nextDamage = once(a.socket, 'damage', 3000);
+    a.socket.emit('shoot', { x: 0, y: 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
+    const result = await nextDamage.catch((error) => ({ error: error.message }));
+    if (!result.error) lastHp = result.hp;
+  }
+
+  check('nach vier Treffern sind 0 HP erreicht', lastHp === 0, String(lastHp));
+
+  const eliminated = await eliminatedPromise.catch((error) => ({ error: error.message }));
+  check('Eliminierung wird gemeldet', !eliminated.error && eliminated.id === b.welcome.youId, JSON.stringify(eliminated));
+  check('Eliminierung nennt 3 Sekunden Respawn', !eliminated.error && eliminated.respawnIn === 3, String(eliminated.respawnIn));
+
+  // --- Toter Spieler ist nicht treffbar und schiesst nicht ---
+  console.log('');
+  console.log('-- Eliminierte sind wehrlos --');
+
+  const deadSnapshot = await once(a.socket, 'snapshot', 2000);
+  const deadRow = deadSnapshot.players.find((p) => p.id === b.welcome.youId);
+  check('Eliminierter ist als tot markiert', !!deadRow && deadRow.alive === false && deadRow.hp === 0,
+    deadRow ? deadRow.hp + ' HP / alive=' + deadRow.alive : 'fehlt');
+
+  b.socket.emit('state', { x: 20, y: 0, z: -20, ry: 0 });
+  await wait(200);
+  const stillSnapshot = await once(a.socket, 'snapshot', 2000);
+  const stillRow = stillSnapshot.players.find((p) => p.id === b.welcome.youId);
+  check('Eliminierter kann sich nicht bewegen', !!stillRow && Math.abs(stillRow.x) < 0.01,
+    stillRow ? stillRow.x + ' / ' + stillRow.z : 'fehlt');
+
+  b.socket.emit('shoot', { x: 0, y: 1.15, z: -6, dx: 0, dy: 0, dz: -1 });
+  const deadShotSnapshot = await once(a.socket, 'snapshot', 2000);
+  check('Eliminierter kann nicht schiessen', deadShotSnapshot.projectiles.length === 0,
+    String(deadShotSnapshot.projectiles.length));
+
+  // --- Respawn nach drei Sekunden ---
+  console.log('');
+  console.log('-- Respawn mit vollen HP --');
+
+  const respawnPromise = once(b.socket, 'respawned', 6000);
+  const respawned = await respawnPromise.catch((error) => ({ error: error.message }));
+  check('Respawn wird gemeldet', !respawned.error && respawned.id === b.welcome.youId, JSON.stringify(respawned));
+  check('Respawn gibt volle 100 HP', !respawned.error && respawned.hp === 100, String(respawned.hp));
+  check('Respawn teleportiert an einen Startpunkt', !respawned.error && typeof respawned.x === 'number' && typeof respawned.z === 'number',
+    respawned.error ? '' : respawned.x + ' / ' + respawned.z);
+
+  const aliveSnapshot = await once(a.socket, 'snapshot', 2000);
+  const aliveRow = aliveSnapshot.players.find((p) => p.id === b.welcome.youId);
+  check('Spieler ist wieder lebendig', !!aliveRow && aliveRow.alive === true && aliveRow.hp === 100,
+    aliveRow ? aliveRow.hp + ' HP / alive=' + aliveRow.alive : 'fehlt');
 
   // --- Kiste als Deckung ---
   console.log('');

@@ -38,10 +38,33 @@ Namensschild. Die Kamera schwebt hinter der eigenen Figur.
 ## Regeln
 
 - 56 × 56 Einheiten große Arena, 24 bunte Kisten als Deckung
-- Ein Treffer zählt einen Punkt, das Opfer erscheint an einem zufälligen Startpunkt neu
+- Jeder startet mit **100 HP**. Ein Treffer kostet **25 HP** (vier Treffer = eliminiert)
+- Ein Treffer zählt einen Punkt für den Schützen
+- Bei **0 HP**: 3 Sekunden „Eliminiert! Respawn in 3…“, dann volle 100 HP an einem
+  zufälligen Startpunkt
+- Wer eliminiert ist, kann weder laufen noch schießen und ist nicht treffbar
+- Über jedem Mitspieler schwebt ein Lebensbalken (grün → gelb → rot)
+- Die eigenen Lebenspunkte stehen groß oben links im Bild, mit Blitz und Wackeln beim Treffer
 - Feuerrate: ein Schuss alle 190 ms (der Server bremst)
 - Maximal 12 Spieler gleichzeitig
 - Wer die Seite schließt, verschwindet für die anderen
+
+## Lebenspunkte und Respawn
+
+Der Server hält HP, Tod und Respawn — nicht der Client:
+
+| Ereignis | Wer sendet | Inhalt |
+| --- | --- | --- |
+| `damage` | Server an alle | `id`, `hp`, `by`, `byName`, Trefferposition |
+| `eliminated` | Server an alle | `id`, `name`, `byName`, `respawnIn` |
+| `respawned` | Server an alle | `id`, `x`, `z`, `hp` |
+
+Zusätzlich stehen `hp` und `alive` in jedem Snapshot (30×/s). Damit kann kein Client
+sich selbst HP zurückgeben oder einen Treffer erfinden: Schaden entsteht nur in der
+Physikschleife des Servers.
+
+Ein eliminierter Spieler wird serverseitig eingefroren (`state`-Nachrichten werden
+ignoriert, `shoot` ebenfalls), damit niemand im Todeszustand weiterkämpft.
 
 ## Wie die Synchronisation läuft
 
@@ -78,8 +101,9 @@ npm test       # Terminal 2
 ```
 
 Der Test verbindet zwei Socket-Clients, prüft den Positionsabgleich, schießt auf
-einen Spieler, auf eine Kiste und an die Decke und kontrolliert Punkte,
-Feuerrate und Abmeldung.
+einen Spieler (25 Schaden), feuert bis zur Eliminierung, kontrolliert den
+dreisekündigen Respawn mit vollen HP, dazu Kiste, Deckenbegrenzung, Feuerrate und
+Abmeldung.
 
 ## Kisten und Arena anpassen
 
@@ -89,6 +113,8 @@ Feuerrate und Abmeldung.
 - Arena-Größe: `ARENA_HALF` (Standard 28 = halbe Kantenlänge)
 - Tempo, Sprunghöhe, Schwerkraft: Konstanten oben in `public/game.js`
 - Schussgeschwindigkeit, Feuerrate, Trefferradius: Konstanten in `server.js`
+- Lebenspunkte, Schaden pro Treffer, Respawn-Wartezeit: `MAX_HP`,
+  `DAMAGE_PER_HIT`, `RESPAWN_DELAY_MS` in `server.js`
 
 ## Hinweise
 

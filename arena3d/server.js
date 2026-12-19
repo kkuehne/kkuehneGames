@@ -16,6 +16,9 @@ const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 
 const ARENA_HALF = 28; // Arena ist 56 x 56 Einheiten
+const MAX_HP = 100;
+const DAMAGE_PER_HIT = 25;
+const RESPAWN_DELAY_MS = 3000;
 const PROJECTILE_SPEED = 34;
 const PROJECTILE_TTL_MS = 2600;
 const SHOOT_COOLDOWN_MS = 190;
@@ -101,6 +104,8 @@ function publicPlayer(player) {
     z: round(player.z),
     ry: round(player.ry),
     score: player.score,
+    hp: round(player.hp),
+    alive: player.alive,
   };
 }
 
@@ -141,6 +146,9 @@ io.on('connection', (socket) => {
     z: spawn.z,
     ry: 0,
     score: 0,
+    hp: MAX_HP,
+    alive: true,
+    respawnAt: 0,
     lastShot: 0,
   };
   players.set(socket.id, player);
@@ -157,6 +165,7 @@ io.on('connection', (socket) => {
 
   socket.on('state', (data) => {
     if (!data || !players.has(socket.id)) return;
+    if (!player.alive) return; // Eliminierte bewegen sich nicht
     if (isNum(data.x)) player.x = clamp(data.x, -ARENA_HALF, ARENA_HALF);
     if (isNum(data.y)) player.y = clamp(data.y, 0, 20);
     if (isNum(data.z)) player.z = clamp(data.z, -ARENA_HALF, ARENA_HALF);
@@ -165,6 +174,7 @@ io.on('connection', (socket) => {
 
   socket.on('shoot', (data) => {
     if (!data || !players.has(socket.id)) return;
+    if (!player.alive) return; // Eliminierte schiessen nicht
 
     const now = Date.now();
     if (now - player.lastShot < SHOOT_COOLDOWN_MS) return;
@@ -213,6 +223,7 @@ function insideCrate(x, y, z, crate) {
 function hitPlayer(projectile) {
   for (const player of players.values()) {
     if (player.id === projectile.ownerId) continue;
+    if (!player.alive) continue; // Eliminierte sind nicht treffbar
     const dx = projectile.x - player.x;
     const dz = projectile.z - player.z;
     const withinHeight = projectile.y > player.y - 0.3 && projectile.y < player.y + 2.3;
@@ -221,8 +232,53 @@ function hitPlayer(projectile) {
   return null;
 }
 
-const physicsTick = 1000 / PHYSICS_HZ;
-const physicsTimer = setInterval(() => {
+// --- Schaden, Eliminierung, Respawn --------------------------------------
+function applyDamage(victim, shooter, projectile) {
+  victim.hp = Math.max(0, victim.hp - DAMAGE_PER_HIT);
+
+  io.emit('damage', {
+    id: victim.id,
+    hp: victim.hp,
+    by: shooter ? shooter.id : null,
+    byName: shooter ? shooter.name : 'Unbekannt',
+    x: round(projectile.x),
+    y: round(projectile.y),
+    z: round(projectile.z),
+  });
+
+  if (victim.hp > 0 || !victim.alive) return;
+
+  victim.alive = false;
+  victim.respawnAt = Date.now() + RESPAWN_DELAY_MS;
+
+  io.emit('eliminated', {
+    id: victim.id,
+    name: victim.name,
+    by: shooter ? shooter.id : null,
+    byName: shooter ? shooter.name : 'Unbekannt',
+    respawnIn: RESPAWN_DELAY_MS / 1000,
+  });
+}
+
+function respawnPlayer(player) {
+  const spawn = SPAWNS[Math.floor(Math.random() * SPAWNS.length)];
+  player.x = spawn.x;
+  player.y = 0;
+  player.z = spawn.z;
+  player.hp = MAX_HP;
+  player.alive = true;
+  player.respawnAt = 0;
+
+  io.emit('respawned', {
+    id: player.id,
+    name: player.name,
+    x: spawn.x,
+    z: spawn.z,
+    hp: MAX_HP,
+  });
+}
+
+const physicsTick = 1000 / PHYSICS_HZ;const physicsTimer = setInterval(() => {
   const now = Date.now();
   const step = (physicsTick / 1000) * PROJECTILE_SPEED;
 
@@ -275,23 +331,15 @@ const physicsTimer = setInterval(() => {
     if (impact.player) {
       const shooter = players.get(projectile.ownerId);
       if (shooter) shooter.score += 1;
-
-      const victim = impact.player;
-      const spawn = SPAWNS[Math.floor(Math.random() * SPAWNS.length)];
-      victim.x = spawn.x;
-      victim.y = 0;
-      victim.z = spawn.z;
-
-      const victimSocket = io.sockets.sockets.get(victim.id);
-      if (victimSocket) {
-        victimSocket.emit('you-were-hit', {
-          by: shooter ? shooter.name : 'Unbekannt',
-          score: victim.score,
-          respawn: { x: spawn.x, z: spawn.z },
-        });
-      }
-      io.emit('score', { id: victim.id, score: victim.score, by: shooter ? shooter.id : null });
+      applyDamage(impact.player, shooter, projectile);
     }
+  }
+
+  // Eliminierte nach Ablauf der Wartezeit zurueckholen
+  for (const player of players.values()) {
+    if (player.alive || !player.respawnAt) continue;
+    if (now < player.respawnAt) continue;
+    respawnPlayer(player);
   }
 }, physicsTick);
 

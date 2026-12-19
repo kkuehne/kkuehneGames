@@ -90,9 +90,11 @@ canvas {
 }
 
 #info {
-  left: 16px;
+  left: 50%;
   bottom: 16px;
+  transform: translateX(-50%);
   color: #a9bbd6;
+  text-align: center;
 }
 
 #info p {
@@ -105,10 +107,110 @@ canvas {
 
 #vitals {
   left: 16px;
-  top: 16px;
+  bottom: 16px;
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* --- Lebenspunkte ------------------------------------------------------ */
+#healthPanel {
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  min-width: 210px;
+  padding: 12px 16px;
+  background: rgba(10, 17, 30, 0.72);
+  border: 1px solid rgba(90, 130, 190, 0.28);
+  border-radius: 14px;
+  backdrop-filter: blur(6px);
+}
+
+.hp-label {
+  font-size: 0.66rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #8ea6c9;
+  font-weight: 700;
+}
+
+#healthNumber {
+  font-size: 2.6rem;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: #4ade80;
+  text-shadow: 0 0 18px rgba(74, 222, 128, 0.55);
+  transition: color 0.2s ease;
+}
+
+#healthBar {
+  margin-top: 6px;
+  height: 8px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+}
+
+#healthFill {
+  height: 100%;
+  width: 100%;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #22c55e, #4ade80);
+  transition: width 0.18s ease, background 0.18s ease;
+}
+
+#healthPanel.hurt {
+  animation: hurtShake 0.22s ease;
+}
+
+@keyframes hurtShake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  35% {
+    transform: translateX(-5px);
+  }
+  70% {
+    transform: translateX(4px);
+  }
+}
+
+/* --- Eliminierungs-Overlay --------------------------------------------- */
+#deathOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 50%, rgba(90, 8, 8, 0.35), rgba(30, 4, 4, 0.78));
+}
+
+#deathOverlay.hidden {
+  display: none;
+}
+
+.death-box {
+  text-align: center;
+}
+
+.death-box h1 {
+  margin: 0 0 10px;
+  font-size: 3rem;
+  letter-spacing: 0.06em;
+  color: #fca5a5;
+  text-shadow: 0 0 26px rgba(248, 113, 113, 0.8);
+}
+
+.death-box p {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 600;
+  color: #fecaca;
+  font-variant-numeric: tabular-nums;
 }
 
 .dot {

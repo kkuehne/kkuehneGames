@@ -8,6 +8,13 @@ const scoresEl = document.getElementById('scores');
 const statusEl = document.getElementById('status');
 const connectionEl = document.getElementById('connection');
 const hitflash = document.getElementById('hitflash');
+const healthPanel = document.getElementById('healthPanel');
+const healthNumber = document.getElementById('healthNumber');
+const healthFill = document.getElementById('healthFill');
+const deathOverlay = document.getElementById('deathOverlay');
+const respawnCountdown = document.getElementById('respawnCountdown');
+
+const MAX_HP = 100;
 
 let THREE;
 try {
@@ -258,7 +265,63 @@ function makeFigure(color) {
   sprite.position.y = 2.15;
   group.add(sprite);
 
-  return { group, sprite, canvas, texture };
+  // Lebensbalken ueber dem Kopf (nur bei Mitspielern sichtbar)
+  const hpCanvas = document.createElement('canvas');
+  hpCanvas.width = 192;
+  hpCanvas.height = 40;
+  const hpTexture = new THREE.CanvasTexture(hpCanvas);
+  const hpBar = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: hpTexture, transparent: true, depthWrite: false, depthTest: false })
+  );
+  hpBar.scale.set(1.9, 0.4, 1);
+  hpBar.position.y = 2.7;
+  group.add(hpBar);
+
+  const figure = {
+    group,
+    sprite,
+    canvas,
+    texture,
+    hpBar,
+    hpCanvas,
+    hpTexture,
+    lastHp: -1,
+  };
+  paintHpBar(figure, MAX_HP);
+
+  return figure;
+}
+
+function paintHpBar(figure, hp) {
+  const value = Math.round(hp);
+  if (figure.lastHp === value) return;
+  figure.lastHp = value;
+
+  const canvas = figure.hpCanvas;
+  const ctx = canvas.getContext('2d');
+  const width = canvas.width;
+  const height = canvas.height;
+
+  ctx.clearRect(0, 0, width, height);
+
+  ctx.fillStyle = 'rgba(6, 12, 22, 0.85)';
+  ctx.fillRect(0, 6, width, height - 12);
+
+  const ratio = Math.max(0, Math.min(1, value / MAX_HP));
+  ctx.fillStyle = hpColor(ratio);
+  ctx.fillRect(3, 9, (width - 6) * ratio, height - 18);
+
+  ctx.strokeStyle = 'rgba(200, 225, 255, 0.6)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1, 7, width - 2, height - 14);
+
+  figure.hpTexture.needsUpdate = true;
+}
+
+function hpColor(ratio) {
+  if (ratio > 0.6) return '#4ade80';
+  if (ratio > 0.3) return '#facc15';
+  return '#f87171';
 }
 
 function paintNameTag(figure, name, color) {
@@ -284,6 +347,41 @@ let yaw = 0;
 let pitch = 0.16;
 let lastShotAt = 0;
 let pointerLocked = false;
+let dead = false;
+let respawnTimerId = null;
+
+function updateHealth(hp) {
+  const value = Math.max(0, Math.round(hp));
+  const ratio = Math.max(0, Math.min(1, value / MAX_HP));
+  const color = hpColor(ratio);
+
+  healthNumber.textContent = value;
+  healthNumber.style.color = color;
+  healthNumber.style.textShadow = '0 0 18px ' + color + '99';
+  healthFill.style.width = ratio * 100 + '%';
+  healthFill.style.background = 'linear-gradient(90deg, ' + color + 'aa, ' + color + ')';
+}
+
+function startRespawnCountdown(seconds) {
+  if (respawnTimerId) clearInterval(respawnTimerId);
+
+  const total = Math.max(1, seconds);
+  const startedAt = performance.now();
+  respawnCountdown.textContent = 'Respawn in ' + Math.ceil(total) + '…';
+
+  respawnTimerId = setInterval(() => {
+    const elapsed = (performance.now() - startedAt) / 1000;
+    const remaining = total - elapsed;
+
+    if (remaining <= 0) {
+      respawnCountdown.textContent = 'Respawn …';
+      clearInterval(respawnTimerId);
+      respawnTimerId = null;
+      return;
+    }
+    respawnCountdown.textContent = 'Respawn in ' + Math.ceil(remaining) + '…';
+  }, 100);
+}
 
 function addPlayer(player) {
   const figure = makeFigure(player.color);
@@ -301,6 +399,11 @@ function addPlayer(player) {
 
   if (player.id === myId) {
     me = { figure, name: player.name, color: player.color };
+    figure.hpBar.visible = false; // eigener Balken steht gross im HUD
+    updateHealth(player.hp == null ? MAX_HP : player.hp);
+  } else {
+    paintHpBar(figure, player.hp == null ? MAX_HP : player.hp);
+    figure.group.visible = player.alive !== false;
   }
   updateScoreboard();
 }
@@ -450,6 +553,7 @@ document.addEventListener('mousedown', (event) => {
 window.addEventListener('contextmenu', (event) => event.preventDefault());
 
 function shoot() {
+  if (dead) return;
   const now = performance.now();
   if (now - lastShotAt < SHOOT_COOLDOWN_MS) return;
   lastShotAt = now;
@@ -527,7 +631,11 @@ socket.on('snapshot', (data) => {
 
   for (const player of data.players) {
     seen.add(player.id);
-    if (player.id === myId) continue;
+
+    if (player.id === myId) {
+      if (!dead) updateHealth(player.hp);
+      continue;
+    }
 
     const entry = figures.get(player.id);
     if (!entry) {
@@ -536,6 +644,8 @@ socket.on('snapshot', (data) => {
     }
     entry.target.set(player.x, player.y, player.z);
     entry.targetRy = player.ry;
+    entry.figure.group.visible = player.alive !== false;
+    paintHpBar(entry.figure, player.hp);
   }
 
   for (const id of [...figures.keys()]) {
@@ -552,14 +662,60 @@ socket.on('impact', (data) => {
   impactEffect(data.x, data.y, data.z, data.color);
 });
 
-socket.on('you-were-hit', (data) => {
-  position.set(data.respawn.x, 0, data.respawn.z);
-  velocityY = 0;
+socket.on('damage', (data) => {
+  const entry = figures.get(data.id);
+  if (entry && data.id !== myId) paintHpBar(entry.figure, data.hp);
 
+  if (data.id !== myId) return;
+
+  updateHealth(data.hp);
   hitflash.classList.add('show');
   setTimeout(() => hitflash.classList.remove('show'), 90);
+  healthPanel.classList.add('hurt');
+  setTimeout(() => healthPanel.classList.remove('hurt'), 240);
+  statusEl.textContent = 'getroffen von ' + data.byName;
+});
 
-  statusEl.textContent = 'getroffen von ' + data.by;
+socket.on('eliminated', (data) => {
+  const entry = figures.get(data.id);
+  if (entry && data.id !== myId) entry.figure.group.visible = false;
+
+  if (data.id !== myId) {
+    statusEl.textContent = data.name + ' wurde von ' + data.byName + ' eliminiert';
+    return;
+  }
+
+  dead = true;
+  updateHealth(0);
+  deathOverlay.classList.remove('hidden');
+  startRespawnCountdown(data.respawnIn || 3);
+});
+
+socket.on('respawned', (data) => {
+  const entry = figures.get(data.id);
+  if (entry) {
+    entry.figure.group.visible = true;
+    entry.figure.group.position.set(data.x, 0, data.z);
+    entry.target.set(data.x, 0, data.z);
+    paintHpBar(entry.figure, data.hp);
+  }
+
+  if (data.id !== myId) {
+    statusEl.textContent = data.name + ' ist zurueck im Spiel';
+    return;
+  }
+
+  dead = false;
+  position.set(data.x, 0, data.z);
+  velocityY = 0;
+
+  if (respawnTimerId) {
+    clearInterval(respawnTimerId);
+    respawnTimerId = null;
+  }
+  deathOverlay.classList.add('hidden');
+  updateHealth(data.hp);
+  statusEl.textContent = 'wieder im Spiel';
 });
 
 // --- Zustand senden ------------------------------------------------------
@@ -574,38 +730,40 @@ const moveDirection = new THREE.Vector3();
 
 function update(delta) {
   // Bewegung relativ zur Blickrichtung
-  moveDirection.set(0, 0, 0);
-  if (keys.has('KeyW') || keys.has('ArrowUp')) moveDirection.z -= 1;
-  if (keys.has('KeyS') || keys.has('ArrowDown')) moveDirection.z += 1;
-  if (keys.has('KeyA') || keys.has('ArrowLeft')) moveDirection.x -= 1;
-  if (keys.has('KeyD') || keys.has('ArrowRight')) moveDirection.x += 1;
+  if (!dead) {
+    moveDirection.set(0, 0, 0);
+    if (keys.has('KeyW') || keys.has('ArrowUp')) moveDirection.z -= 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) moveDirection.z += 1;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) moveDirection.x -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) moveDirection.x += 1;
 
-  if (moveDirection.lengthSq() > 0) {
-    moveDirection.normalize().applyAxisAngle(UP, yaw);
-    position.x += moveDirection.x * MOVE_SPEED * delta;
-    position.z += moveDirection.z * MOVE_SPEED * delta;
-  }
+    if (moveDirection.lengthSq() > 0) {
+      moveDirection.normalize().applyAxisAngle(UP, yaw);
+      position.x += moveDirection.x * MOVE_SPEED * delta;
+      position.z += moveDirection.z * MOVE_SPEED * delta;
+    }
 
-  const limit = arenaHalf - PLAYER_RADIUS;
-  position.x = Math.min(limit, Math.max(-limit, position.x));
-  position.z = Math.min(limit, Math.max(-limit, position.z));
+    const limit = arenaHalf - PLAYER_RADIUS;
+    position.x = Math.min(limit, Math.max(-limit, position.x));
+    position.z = Math.min(limit, Math.max(-limit, position.z));
 
-  resolveCrateCollisions(position);
+    resolveCrateCollisions(position);
 
-  // Springen und Schwerkraft
-  if (keys.has('Space') && grounded) {
-    velocityY = JUMP_SPEED;
-    grounded = false;
-  }
+    // Springen und Schwerkraft
+    if (keys.has('Space') && grounded) {
+      velocityY = JUMP_SPEED;
+      grounded = false;
+    }
 
-  velocityY += GRAVITY * delta;
-  position.y += velocityY * delta;
+    velocityY += GRAVITY * delta;
+    position.y += velocityY * delta;
 
-  const ground = groundHeightAt(position.x, position.z);
-  if (position.y <= ground) {
-    position.y = ground;
-    velocityY = 0;
-    grounded = true;
+    const ground = groundHeightAt(position.x, position.z);
+    if (position.y <= ground) {
+      position.y = ground;
+      velocityY = 0;
+      grounded = true;
+    }
   }
 
   // Eigene Figur
