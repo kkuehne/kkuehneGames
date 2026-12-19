@@ -6,6 +6,7 @@ Sammlung kleiner Spiele und Experimente — jedes Projekt in einem eigenen Ordne
 | --- | --- |
 | [`hoehlenabenteuer/`](hoehlenabenteuer/) | Koop-Browserspiel für zwei Spieler im LAN. Zwei Helden, eine Höhle, ein Schatz. |
 | [`arena3d/`](arena3d/) | 3D-Multiplayer-Arena im LAN. Third-Person-Shooter mit Three.js und Socket.io. |
+| [`arena-ts/`](arena-ts/) | Dieselbe Idee als TypeScript-Monorepo: Colyseus, Vite, Three.js, shared Config. |
 
 ## Aufbau
 
@@ -33,6 +34,12 @@ kkuehneGames/
 │       ├── index.html
 │       ├── game.js
 │       └── style.css
+├── arena-ts/
+│   ├── shared/
+│   ├── server/
+│   ├── client/
+│   ├── scripts/
+│   └── README.md
 └── README.md
 ```
 

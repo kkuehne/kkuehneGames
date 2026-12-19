@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Arena TS</title>
+  </head>
+  <body>
+    <div id="hud">
+      <div id="crosshair" aria-hidden="true"></div>
+
+      <section id="healthPanel">
+        <span class="hp-label">Lebenspunkte</span>
+        <strong id="healthNumber">100</strong>
+        <div id="healthBar"><div id="healthFill"></div></div>
+      </section>
+
+      <section id="scoreboard" class="panel">
+        <h2>Punkte</h2>
+        <ul id="scores"></ul>
+      </section>
+
+      <section id="info" class="panel">
+        <p><strong>WASD</strong> laufen · <strong>Leertaste</strong> springen</p>
+        <p><strong>Maus</strong> umsehen · <strong>Linksklick</strong> schießen</p>
+        <p><strong>ESC</strong> Maus freigeben</p>
+      </section>
+
+      <section id="vitals" class="panel">
+        <span id="connection" class="dot offline"></span>
+        <span id="status">Verbinde …</span>
+      </section>
+    </div>
+
+    <div id="overlay">
+      <div class="overlay-box">
+        <h1>🎯 Arena TS</h1>
+        <p id="overlayText">Klicken zum Spielen</p>
+        <p class="hint" id="overlayHint">Maus wird gefangen · ESC gibt sie wieder frei</p>
+      </div>
+    </div>
+
+    <div id="deathOverlay" class="hidden">
+      <div class="death-box">
+        <h1>Eliminiert!</h1>
+        <p id="respawnCountdown">Respawn in 3…</p>
+      </div>
+    </div>
+
+    <div id="hitflash"></div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

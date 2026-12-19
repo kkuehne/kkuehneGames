@@ -1,0 +1,136 @@
+import { PLAYER } from '@arena/shared/config/GameConfig';
+import type { Player } from '@arena/shared/schema/GameState';
+
+import { HealthBar3D } from '../entities/HealthBar3D.ts';
+
+/**
+ * Hud - alles, was als DOM ueber der 3D-Szene liegt.
+ *
+ * Kennt keine Three.js-Objekte, nur Zahlen und Namen. Dadurch bleibt GameApp
+ * schlank und das HUD leicht testbar.
+ */
+export class Hud {
+  private readonly healthPanel: HTMLElement;
+  private readonly healthNumber: HTMLElement;
+  private readonly healthFill: HTMLElement;
+  private readonly scoreList: HTMLElement;
+  private readonly statusElement: HTMLElement;
+  private readonly connectionDot: HTMLElement;
+  private readonly overlay: HTMLElement;
+  private readonly overlayText: HTMLElement;
+  private readonly overlayHint: HTMLElement;
+  private readonly deathOverlay: HTMLElement;
+  private readonly respawnCountdown: HTMLElement;
+  private readonly hitFlash: HTMLElement;
+
+  private lastScoreSignature = '';
+  private lastHealth = -1;
+
+  constructor() {
+    this.healthPanel = Hud.require('healthPanel');
+    this.healthNumber = Hud.require('healthNumber');
+    this.healthFill = Hud.require('healthFill');
+    this.scoreList = Hud.require('scores');
+    this.statusElement = Hud.require('status');
+    this.connectionDot = Hud.require('connection');
+    this.overlay = Hud.require('overlay');
+    this.overlayText = Hud.require('overlayText');
+    this.overlayHint = Hud.require('overlayHint');
+    this.deathOverlay = Hud.require('deathOverlay');
+    this.respawnCountdown = Hud.require('respawnCountdown');
+    this.hitFlash = Hud.require('hitflash');
+  }
+
+  public setHealth(hp: number, maxHp: number = PLAYER.maxHp): void {
+    const value = Math.max(0, Math.round(hp));
+    if (value === this.lastHealth) return;
+    this.lastHealth = value;
+
+    const ratio = Math.max(0, Math.min(1, value / maxHp));
+    const color = HealthBar3D.colorFor(ratio);
+
+    this.healthNumber.textContent = String(value);
+    this.healthNumber.style.color = color;
+    this.healthNumber.style.textShadow = `0 0 18px ${color}99`;
+    this.healthFill.style.width = `${ratio * 100}%`;
+    this.healthFill.style.background = `linear-gradient(90deg, ${color}aa, ${color})`;
+  }
+
+  public flashDamage(): void {
+    this.hitFlash.classList.add('show');
+    window.setTimeout(() => this.hitFlash.classList.remove('show'), 90);
+
+    this.healthPanel.classList.add('hurt');
+    window.setTimeout(() => this.healthPanel.classList.remove('hurt'), 240);
+  }
+
+  public setStatus(text: string): void {
+    this.statusElement.textContent = text;
+  }
+
+  public setConnected(connected: boolean): void {
+    this.connectionDot.classList.toggle('online', connected);
+    this.connectionDot.classList.toggle('offline', !connected);
+  }
+
+  public setScoreboard(players: Player[], ownId: string): void {
+    const rows = players
+      .map((player) => `${player.id}:${player.name}:${player.score}:${player.alive}`)
+      .join('|') + `#${ownId}`;
+
+    if (rows === this.lastScoreSignature) return;
+    this.lastScoreSignature = rows;
+
+    const sorted = [...players].sort((a, b) => b.score - a.score);
+    this.scoreList.replaceChildren(
+      ...sorted.map((player) => {
+        const item = document.createElement('li');
+        if (player.id === ownId) item.classList.add('me');
+
+        const swatch = document.createElement('span');
+        swatch.className = 'swatch';
+        swatch.style.background = `#${player.color.toString(16).padStart(6, '0')}`;
+
+        const name = document.createElement('span');
+        name.className = 'name';
+        name.textContent = player.alive ? player.name : `${player.name} ✝`;
+
+        const points = document.createElement('span');
+        points.className = 'points';
+        points.textContent = String(player.score);
+
+        item.append(swatch, name, points);
+        return item;
+      })
+    );
+  }
+
+  public showOverlay(text: string, hint: string): void {
+    this.overlayText.textContent = text;
+    this.overlayHint.textContent = hint;
+    this.overlay.classList.remove('hidden');
+  }
+
+  public hideOverlay(): void {
+    this.overlay.classList.add('hidden');
+  }
+
+  public onOverlayClick(handler: () => void): void {
+    this.overlay.addEventListener('click', handler);
+  }
+
+  public showDeath(secondsLeft: number): void {
+    this.deathOverlay.classList.remove('hidden');
+    this.respawnCountdown.textContent = `Respawn in ${Math.max(1, Math.ceil(secondsLeft))}…`;
+  }
+
+  public hideDeath(): void {
+    this.deathOverlay.classList.add('hidden');
+  }
+
+  private static require(id: string): HTMLElement {
+    const element = document.getElementById(id);
+    if (!element) throw new Error(`HUD-Element #${id} fehlt im HTML`);
+    return element;
+  }
+}

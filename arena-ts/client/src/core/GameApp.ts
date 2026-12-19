@@ -1,0 +1,436 @@
+import * as THREE from 'three';
+
+import { CAMERA, CRATES, NETWORK, PLAYER, PROJECTILE } from '@arena/shared/config/GameConfig';
+import type { Player } from '@arena/shared/schema/GameState';
+import {
+  clampToArena,
+  groundHeightAt,
+  resolveCrateCollisions,
+} from '@arena/shared/utils/ArenaMath';
+
+import { PlayerEntity } from '../entities/PlayerEntity.ts';
+import { Hud } from '../ui/Hud.ts';
+import { ArenaBuilder } from '../world/ArenaBuilder.ts';
+import { InputController } from './InputController.ts';
+import { NetworkManager } from './NetworkManager.ts';
+
+interface Impact {
+  mesh: THREE.Mesh;
+  life: number;
+  maxLife: number;
+}
+
+/**
+ * GameApp - Orchestrierung.
+ *
+ * Besitzt Szene, Kamera, Renderer, Entities und den Netzwerkmanager. Rechnet die
+ * eigene Bewegung voraus (damit sich nichts schwammig anfuehlt) und uebernimmt
+ * Lebenspunkte, Tod und Respawn ausschliesslich aus dem Serverzustand.
+ */
+export class GameApp {
+  private static readonly PROJECTILE_GEOMETRY = new THREE.SphereGeometry(0.17, 10, 10);
+  private static readonly IMPACT_LIFETIME = 0.42;
+
+  private readonly hud = new Hud();
+  private readonly scene = new THREE.Scene();
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly arena: ArenaBuilder;
+  private readonly clock = new THREE.Clock();
+
+  private network: NetworkManager | null = null;
+  private input: InputController | null = null;
+
+  private readonly entities = new Map<string, PlayerEntity>();
+  private readonly projectiles = new Map<string, THREE.Mesh>();
+  private readonly impacts: Impact[] = [];
+
+  private localEntity: PlayerEntity | null = null;
+  private readonly position = new THREE.Vector3();
+
+  private velocityY = 0;
+  private grounded = true;
+  private lastShotAt = 0;
+  private sendAccumulator = 0;
+  private wasLocked = false;
+
+  constructor() {
+    this.scene.background = new THREE.Color(0x070d18);
+    this.scene.fog = new THREE.Fog(0x070d18, 52, 105);
+
+    this.camera = new THREE.PerspectiveCamera(
+      CAMERA.fov,
+      window.innerWidth / window.innerHeight,
+      0.1,
+      400
+    );
+    this.camera.position.set(0, 5, 8);
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.body.appendChild(this.renderer.domElement);
+
+    window.addEventListener('resize', this.handleResize);
+
+    this.arena = new ArenaBuilder(this.scene);
+  }
+
+  public async start(): Promise<void> {
+    this.arena.build();
+
+    this.input = new InputController(this.renderer.domElement, this.shoot);
+    this.hud.onOverlayClick(() => this.input?.requestLock());
+    this.hud.setHealth(PLAYER.maxHp);
+
+    this.animate();
+
+    this.network = new NetworkManager(GameApp.resolveServerUrl());
+
+    try {
+      await this.network.connect();
+    } catch (error) {
+      console.error('Verbindung fehlgeschlagen:', error);
+      this.hud.setConnected(false);
+      this.hud.setStatus('Server nicht erreichbar');
+      this.hud.showOverlay(
+        'Server nicht erreichbar',
+        `Läuft der Colyseus-Server auf Port ${NETWORK.port}?`
+      );
+      return;
+    }
+
+    this.hud.setConnected(true);
+    this.hud.setStatus('bereit');
+
+    this.network.onHit((message) => {
+      if (message.id !== this.network?.sessionId) return;
+      this.hud.setHealth(message.hp);
+      this.hud.flashDamage();
+      this.hud.setStatus(`getroffen von ${message.byName}`);
+    });
+
+    this.network.onEliminated((message) => {
+      if (message.id === this.network?.sessionId) {
+        this.hud.setStatus(`eliminiert von ${message.byName}`);
+        this.hud.showDeath(message.respawnIn);
+      } else {
+        this.hud.setStatus(`${message.name} wurde von ${message.byName} eliminiert`);
+      }
+    });
+
+    this.network.onRespawned((message) => {
+      if (message.id !== this.network?.sessionId) return;
+      this.applyRespawn(message.x, message.z);
+      this.hud.setStatus('wieder im Spiel');
+    });
+
+    this.network.onLeave(() => {
+      this.hud.setConnected(false);
+      this.hud.setStatus('Verbindung getrennt');
+      this.hud.showOverlay('Verbindung getrennt', 'Seite neu laden zum Weiterspielen');
+    });
+  }
+
+  // --- Hauptschleife ------------------------------------------------------
+  private animate = (): void => {
+    requestAnimationFrame(this.animate);
+
+    const delta = Math.min(this.clock.getDelta(), 0.05);
+    this.update(delta);
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  private update(delta: number): void {
+    const state = this.network?.state;
+    if (!state || !this.network) return;
+
+    const ownId = this.network.sessionId;
+    const players: Player[] = [];
+
+    state.players.forEach((player, key) => {
+      players.push(player);
+
+      let entity = this.entities.get(key);
+      if (!entity) {
+        entity = new PlayerEntity(player, key === ownId);
+        this.scene.add(entity.group);
+        this.entities.set(key, entity);
+
+        if (entity.isLocal) {
+          this.localEntity = entity;
+          this.position.set(player.x, player.y, player.z);
+          entity.setLocalTransform(player.x, player.y, player.z, player.ry);
+        }
+      }
+
+      if (entity.isLocal) {
+        this.syncLocalPlayer(entity, player);
+      } else {
+        entity.syncFromState(player);
+        entity.interpolate(delta);
+      }
+    });
+
+    for (const [key, entity] of this.entities) {
+      if (players.some((player) => player.id === key)) continue;
+      entity.dispose();
+      this.entities.delete(key);
+      if (entity === this.localEntity) this.localEntity = null;
+    }
+
+    this.hud.setScoreboard(players, ownId);
+    this.updateLocalMovement(delta);
+    this.updateProjectiles();
+    this.updateCamera(delta);
+    this.updateImpacts(delta);
+    this.arena.update(performance.now() / 1000);
+    this.updateOverlayState();
+    this.sendState(delta);
+  }
+
+  private syncLocalPlayer(entity: PlayerEntity, player: Player): void {
+    const wasAlive = entity.alive;
+
+    entity.setHealth(player.hp);
+    entity.setAlive(player.alive);
+    this.hud.setHealth(player.hp);
+
+    if (!wasAlive && player.alive) {
+      this.applyRespawn(player.x, player.z);
+    }
+
+    if (player.alive) {
+      this.hud.hideDeath();
+    } else {
+      const secondsLeft = Math.max(0, (player.respawnAt - Date.now()) / 1000);
+      this.hud.showDeath(secondsLeft);
+    }
+  }
+
+  private updateLocalMovement(delta: number): void {
+    const entity = this.localEntity;
+    const input = this.input;
+    const state = this.network?.state;
+    if (!entity || !input || !state) return;
+
+    const me = state.players.get(this.network?.sessionId ?? '');
+    const canMove = Boolean(me?.alive);
+
+    if (canMove) {
+      const movement = input.movement;
+      const length = Math.hypot(movement.x, movement.z);
+
+      if (length > 0) {
+        const dirX = movement.x / length;
+        const dirZ = movement.z / length;
+        const cos = Math.cos(input.yaw);
+        const sin = Math.sin(input.yaw);
+
+        const worldX = dirX * cos + dirZ * sin;
+        const worldZ = -dirX * sin + dirZ * cos;
+
+        this.position.x += worldX * PLAYER.moveSpeed * delta;
+        this.position.z += worldZ * PLAYER.moveSpeed * delta;
+      }
+
+      if (input.jumpRequested && this.grounded) {
+        this.velocityY = PLAYER.jumpSpeed;
+        this.grounded = false;
+      }
+
+      this.velocityY += PLAYER.gravity * delta;
+      this.position.y += this.velocityY * delta;
+
+      clampToArena(this.position, PLAYER.radius);
+      resolveCrateCollisions(this.position, CRATES, PLAYER.radius);
+
+      const ground = groundHeightAt(this.position.x, this.position.z, CRATES);
+      if (this.position.y <= ground) {
+        this.position.y = ground;
+        this.velocityY = 0;
+        this.grounded = true;
+      }
+
+      entity.setLocalTransform(this.position.x, this.position.y, this.position.z, input.yaw);
+    } else {
+      entity.setLocalTransform(this.position.x, this.position.y, this.position.z, input.yaw);
+    }
+  }
+
+  private updateCamera(delta: number): void {
+    const input = this.input;
+    if (!input) return;
+
+    const target = new THREE.Vector3(
+      this.position.x,
+      this.position.y + CAMERA.targetHeight,
+      this.position.z
+    );
+
+    const horizontal = CAMERA.distance * Math.cos(input.pitch);
+    const desired = new THREE.Vector3(
+      target.x + Math.sin(input.yaw) * horizontal,
+      target.y + 1.1 + CAMERA.distance * Math.sin(input.pitch),
+      target.z + Math.cos(input.yaw) * horizontal
+    );
+
+    this.camera.position.lerp(desired, 1 - Math.exp(-CAMERA.smoothing * delta));
+    this.camera.lookAt(target);
+  }
+
+  private updateProjectiles(): void {
+    const state = this.network?.state;
+    if (!state) return;
+
+    const seen = new Set<string>();
+
+    state.projectiles.forEach((projectile, key) => {
+      seen.add(key);
+
+      let mesh = this.projectiles.get(key);
+      if (!mesh) {
+        const material = new THREE.MeshBasicMaterial({
+          color: projectile.color,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        mesh = new THREE.Mesh(GameApp.PROJECTILE_GEOMETRY, material);
+        this.scene.add(mesh);
+        this.projectiles.set(key, mesh);
+      }
+
+      mesh.position.set(projectile.x, projectile.y, projectile.z);
+    });
+
+    for (const [key, mesh] of this.projectiles) {
+      if (seen.has(key)) continue;
+      this.scene.remove(mesh);
+      (mesh.material as THREE.Material).dispose();
+      this.projectiles.delete(key);
+    }
+  }
+
+  private updateImpacts(delta: number): void {
+    for (let index = this.impacts.length - 1; index >= 0; index -= 1) {
+      const impact = this.impacts[index]!;
+      impact.life += delta;
+
+      const progress = impact.life / impact.maxLife;
+      if (progress >= 1) {
+        this.scene.remove(impact.mesh);
+        (impact.mesh.material as THREE.Material).dispose();
+        impact.mesh.geometry.dispose();
+        this.impacts.splice(index, 1);
+        continue;
+      }
+
+      impact.mesh.scale.setScalar(1 + progress * 3.2);
+      const material = impact.mesh.material as THREE.MeshBasicMaterial;
+      material.opacity = 0.95 * (1 - progress);
+    }
+  }
+
+  private updateOverlayState(): void {
+    const input = this.input;
+    if (!input) return;
+
+    const locked = input.pointerLocked;
+    if (locked === this.wasLocked) return;
+    this.wasLocked = locked;
+
+    if (locked) {
+      this.hud.hideOverlay();
+      return;
+    }
+
+    const me = this.network?.state?.players.get(this.network.sessionId);
+    if (me && !me.alive) return; // Todesanzeige hat Vorrang
+
+    this.hud.showOverlay('Weiterklicken zum Spielen', 'Maus wird gefangen · ESC gibt sie wieder frei');
+  }
+
+  private sendState(delta: number): void {
+    const network = this.network;
+    const input = this.input;
+    if (!network || !input) return;
+
+    this.sendAccumulator += delta;
+    const interval = 1 / NETWORK.clientStateHz;
+    if (this.sendAccumulator < interval) return;
+    this.sendAccumulator = 0;
+
+    network.sendState(this.position.x, this.position.y, this.position.z, input.yaw);
+  }
+
+  // --- Aktionen -----------------------------------------------------------
+  private shoot = (): void => {
+    const network = this.network;
+    if (!network) return;
+
+    const me = network.state?.players.get(network.sessionId);
+    if (!me || !me.alive) return;
+
+    const now = performance.now();
+    if (now - this.lastShotAt < PROJECTILE.cooldownMs) return;
+    this.lastShotAt = now;
+
+    const cameraDirection = new THREE.Vector3();
+    this.camera.getWorldDirection(cameraDirection);
+
+    const origin = new THREE.Vector3(
+      this.position.x,
+      this.position.y + PLAYER.eyeHeight,
+      this.position.z
+    );
+    const aimPoint = this.camera.position.clone().add(cameraDirection.multiplyScalar(70));
+    const direction = aimPoint.sub(origin).normalize();
+
+    network.sendShoot(origin, direction);
+    this.spawnImpact(
+      origin.clone().add(direction.clone().multiplyScalar(0.7)),
+      me.color
+    );
+  };
+
+  private applyRespawn(x: number, z: number): void {
+    this.position.set(x, 0, z);
+    this.velocityY = 0;
+    this.grounded = true;
+    this.localEntity?.setLocalTransform(x, 0, z, this.input?.yaw ?? 0);
+    this.hud.hideDeath();
+    this.hud.setHealth(PLAYER.maxHp);
+  }
+
+  private spawnImpact(position: THREE.Vector3, color: number): void {
+    const material = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 10), material);
+    mesh.position.copy(position);
+    this.scene.add(mesh);
+
+    this.impacts.push({ mesh, life: 0, maxLife: GameApp.IMPACT_LIFETIME });
+  }
+
+  private handleResize = (): void => {
+    this.camera.aspect = window.innerWidth / window.innerHeight;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+  };
+
+  private static resolveServerUrl(): string {
+    const configured = import.meta.env.VITE_SERVER_URL as string | undefined;
+    if (configured) return configured;
+
+    const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
+    return `${protocol}://${window.location.hostname}:${NETWORK.port}`;
+  }
+}

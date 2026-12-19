@@ -1,0 +1,320 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #060b14;
+  color: #e8eefc;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+canvas {
+  display: block;
+}
+
+/* --- HUD ---------------------------------------------------------------- */
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.panel {
+  position: absolute;
+  background: rgba(10, 17, 30, 0.72);
+  border: 1px solid rgba(90, 130, 190, 0.28);
+  border-radius: 12px;
+  padding: 10px 13px;
+  backdrop-filter: blur(6px);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.panel h2 {
+  margin: 0 0 7px;
+  font-size: 0.68rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #8ea6c9;
+  font-weight: 700;
+}
+
+#scoreboard {
+  top: 16px;
+  right: 16px;
+  min-width: 180px;
+}
+
+#scores {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+#scores li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#scores .swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex: 0 0 auto;
+}
+
+#scores .name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#scores .points {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+#scores li.me .name {
+  color: #7dd3fc;
+}
+
+#info {
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  color: #a9bbd6;
+  text-align: center;
+}
+
+#info p {
+  margin: 0;
+}
+
+#info strong {
+  color: #e8eefc;
+}
+
+#vitals {
+  left: 16px;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #64748b;
+}
+
+.dot.online {
+  background: #4ade80;
+  box-shadow: 0 0 8px #4ade80;
+}
+
+.dot.offline {
+  background: #f87171;
+}
+
+/* --- Fadenkreuz --------------------------------------------------------- */
+#crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  transform: translate(-50%, -50%);
+  opacity: 0.9;
+}
+
+#crosshair::before,
+#crosshair::after {
+  content: "";
+  position: absolute;
+  background: #cfe8ff;
+  box-shadow: 0 0 6px rgba(120, 200, 255, 0.9);
+}
+
+#crosshair::before {
+  left: 50%;
+  top: 0;
+  width: 2px;
+  height: 100%;
+  margin-left: -1px;
+}
+
+#crosshair::after {
+  top: 50%;
+  left: 0;
+  height: 2px;
+  width: 100%;
+  margin-top: -1px;
+}
+
+/* --- Lebenspunkte ------------------------------------------------------ */
+#healthPanel {
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  min-width: 210px;
+  padding: 12px 16px;
+  background: rgba(10, 17, 30, 0.72);
+  border: 1px solid rgba(90, 130, 190, 0.28);
+  border-radius: 14px;
+  backdrop-filter: blur(6px);
+}
+
+.hp-label {
+  display: block;
+  font-size: 0.66rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #8ea6c9;
+  font-weight: 700;
+}
+
+#healthNumber {
+  font-size: 2.6rem;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: #4ade80;
+  text-shadow: 0 0 18px rgba(74, 222, 128, 0.55);
+  transition: color 0.2s ease;
+}
+
+#healthBar {
+  margin-top: 6px;
+  height: 8px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+}
+
+#healthFill {
+  height: 100%;
+  width: 100%;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #22c55e, #4ade80);
+  transition: width 0.18s ease, background 0.18s ease;
+}
+
+#healthPanel.hurt {
+  animation: hurtShake 0.22s ease;
+}
+
+@keyframes hurtShake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  35% {
+    transform: translateX(-5px);
+  }
+  70% {
+    transform: translateX(4px);
+  }
+}
+
+/* --- Overlays ----------------------------------------------------------- */
+#overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(900px 600px at 50% 30%, rgba(30, 60, 110, 0.55), rgba(4, 8, 16, 0.9));
+  cursor: pointer;
+  transition: opacity 0.25s ease;
+}
+
+#overlay.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.overlay-box {
+  text-align: center;
+  padding: 30px 40px;
+}
+
+.overlay-box h1 {
+  margin: 0 0 12px;
+  font-size: 2rem;
+  letter-spacing: 0.03em;
+}
+
+.overlay-box p {
+  margin: 0;
+  color: #b6c8e2;
+}
+
+.overlay-box .hint {
+  margin-top: 10px;
+  font-size: 0.82rem;
+  color: #7d90ad;
+}
+
+#deathOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 50%, rgba(90, 8, 8, 0.35), rgba(30, 4, 4, 0.78));
+}
+
+#deathOverlay.hidden {
+  display: none;
+}
+
+.death-box {
+  text-align: center;
+}
+
+.death-box h1 {
+  margin: 0 0 10px;
+  font-size: 3rem;
+  letter-spacing: 0.06em;
+  color: #fca5a5;
+  text-shadow: 0 0 26px rgba(248, 113, 113, 0.8);
+}
+
+.death-box p {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 600;
+  color: #fecaca;
+  font-variant-numeric: tabular-nums;
+}
+
+#hitflash {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, rgba(255, 60, 60, 0) 40%, rgba(255, 40, 40, 0.55) 100%);
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+
+#hitflash.show {
+  opacity: 1;
+  transition: opacity 0.05s ease;
+}

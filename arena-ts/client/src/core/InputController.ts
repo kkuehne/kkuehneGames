@@ -1,0 +1,103 @@
+import { CAMERA } from '@arena/shared/config/GameConfig';
+
+export interface MovementInput {
+  x: number;
+  z: number;
+}
+
+/**
+ * InputController - Tastatur, Maus und Pointer Lock.
+ *
+ * Haelt nur den Eingabezustand. Was daraus folgt (Bewegung, Schuesse), entscheidet
+ * GameApp.
+ */
+export class InputController {
+  public yaw = 0;
+  public pitch = 0.16;
+
+  private readonly keys = new Set<string>();
+  private locked = false;
+
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    private readonly onShoot: () => void
+  ) {
+    window.addEventListener('keydown', this.handleKeyDown);
+    window.addEventListener('keyup', this.handleKeyUp);
+    window.addEventListener('blur', this.handleBlur);
+    document.addEventListener('pointerlockchange', this.handlePointerLockChange);
+    document.addEventListener('mousemove', this.handleMouseMove);
+    document.addEventListener('mousedown', this.handleMouseDown);
+    this.canvas.addEventListener('click', this.requestLock);
+    window.addEventListener('contextmenu', this.preventContextMenu);
+  }
+
+  public get pointerLocked(): boolean {
+    return this.locked;
+  }
+
+  public get movement(): MovementInput {
+    let x = 0;
+    let z = 0;
+
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) z -= 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) z += 1;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) x -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) x += 1;
+
+    return { x, z };
+  }
+
+  public get jumpRequested(): boolean {
+    return this.keys.has('Space');
+  }
+
+  public requestLock = (): void => {
+    this.canvas.requestPointerLock();
+  };
+
+  public dispose(): void {
+    window.removeEventListener('keydown', this.handleKeyDown);
+    window.removeEventListener('keyup', this.handleKeyUp);
+    window.removeEventListener('blur', this.handleBlur);
+    document.removeEventListener('pointerlockchange', this.handlePointerLockChange);
+    document.removeEventListener('mousemove', this.handleMouseMove);
+    document.removeEventListener('mousedown', this.handleMouseDown);
+    this.canvas.removeEventListener('click', this.requestLock);
+    window.removeEventListener('contextmenu', this.preventContextMenu);
+  }
+
+  private handleKeyDown = (event: KeyboardEvent): void => {
+    if (event.code === 'Space') event.preventDefault();
+    this.keys.add(event.code);
+  };
+
+  private handleKeyUp = (event: KeyboardEvent): void => {
+    this.keys.delete(event.code);
+  };
+
+  private handleBlur = (): void => {
+    this.keys.clear();
+  };
+
+  private handlePointerLockChange = (): void => {
+    this.locked = document.pointerLockElement === this.canvas;
+  };
+
+  private handleMouseMove = (event: MouseEvent): void => {
+    if (!this.locked) return;
+
+    this.yaw -= event.movementX * CAMERA.mouseSensitivity;
+    const nextPitch = this.pitch + event.movementY * CAMERA.mouseSensitivity * 0.8;
+    this.pitch = Math.min(CAMERA.pitchMax, Math.max(CAMERA.pitchMin, nextPitch));
+  };
+
+  private handleMouseDown = (event: MouseEvent): void => {
+    if (event.button !== 0 || !this.locked) return;
+    this.onShoot();
+  };
+
+  private preventContextMenu = (event: MouseEvent): void => {
+    event.preventDefault();
+  };
+}

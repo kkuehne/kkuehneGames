@@ -1,0 +1,45 @@
+/**
+ * Schema-Klassen fuer Colyseus (@colyseus/schema 3.x).
+ *
+ * Sie liegen in `shared/`, weil Server und Client dieselben Typen brauchen:
+ * der Server schreibt sie, der Client liest sie typisiert.
+ */
+
+import { Schema, MapSchema, type } from '@colyseus/schema';
+
+/** Eine fliegende Energiekugel. Position und Richtung sind Einheitsvektoren. */
+export class Projectile extends Schema {
+  @type('string') ownerId: string = '';
+  @type('number') color: number = 0;
+  @type('number') x: number = 0;
+  @type('number') y: number = 0;
+  @type('number') z: number = 0;
+  @type('number') dx: number = 0;
+  @type('number') dy: number = 0;
+  @type('number') dz: number = 0;
+  /** Zeitstempel (ms), damit Clients die Restlaufzeit kennen */
+  @type('number') bornAt: number = 0;
+}
+
+/** Ein Spieler mit Position, Blickrichtung und Lebenspunkten. */
+export class Player extends Schema {
+  @type('string') id: string = '';
+  @type('string') name: string = '';
+  @type('number') color: number = 0;
+  @type('number') x: number = 0;
+  @type('number') y: number = 0;
+  @type('number') z: number = 0;
+  /** Blickrichtung um die Y-Achse (Radiant) */
+  @type('number') ry: number = 0;
+  @type('number') hp: number = 100;
+  @type('number') score: number = 0;
+  @type('boolean') alive: boolean = true;
+  /** Zeitstempel (ms), ab dem wiederbelebt wird; 0 = lebt */
+  @type('number') respawnAt: number = 0;
+}
+
+/** Kompletter Raumzustand. */
+export class GameState extends Schema {
+  @type({ map: Player }) players = new MapSchema<Player>();
+  @type({ map: Projectile }) projectiles = new MapSchema<Projectile>();
+}

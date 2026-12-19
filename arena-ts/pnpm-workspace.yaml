@@ -1,0 +1,11 @@
+packages:
+  - shared
+  - server
+  - client
+
+# pnpm 11 fragt Build-Skripte explizit frei (Map statt Liste).
+# esbuild braucht sein Postinstall fuer die Plattform-Binary.
+# (Aendern mit: pnpm approve-builds)
+allowBuilds:
+  esbuild: true
+  msgpackr-extract: true

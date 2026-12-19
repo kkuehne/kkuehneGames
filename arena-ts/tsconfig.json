@@ -1,0 +1,5 @@
+{
+  "//": "Nur fuer Werkzeuge, die am Repo-Root nach einer tsconfig.json suchen (z.B. tsx/esbuild). Die eigentliche Arbeit machen shared/, server/ und client/.",
+  "extends": "./tsconfig.base.json",
+  "files": []
+}
