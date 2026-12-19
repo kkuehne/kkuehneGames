@@ -128,8 +128,8 @@ Drei Waffen, definiert in `shared/weapons/WeaponTypes.ts` (`WeaponStats`):
 | **Schrotflinte** | 2 | 12 × 12 | 900 ms | 32 | 6 | Garbe 144, unter 5 m tödlich, ab 16 m nur 15 % · 160 DPS nah |
 | **Blaster** | 3 | 12 | 100 ms | 46 | 24 | gerade, kein Abfall, Dauerfeuer · 120 DPS |
 | **Scharfschütze** | 4 | 105 | 1450 ms | 170 | 5 | One-Shot, nur im Scope präzise (Hüftschuss 0,045 rad) |
-| **Minigun** | 5 | 7 | 65 ms | 70 | 150 | 450 ms Anlauf, Dauerfeuer · 108 DPS |
-| **Raketenwerfer** | 6 | 75 + Splash | 1500 ms | 18 → 52 | 3 | zündet durch, explodiert mit 4,5 m Radius |
+| **Minigun** | 5 | 9 | 55 ms | 80 | 200 | 450 ms Anlauf, 18 Schuss/s **mit Wand-Durchschlag** · 164 DPS |
+| **Raketenwerfer** | 6 | 125 + Splash | 1600 ms | 18 → 55 | 3 | ein Treffer tötet, Explosion mit 5,5 m Radius |
 
 Die Schrotflinte ist die Nahkampf-Waffe: eine Garbe aus 12 Schroten macht auf
 kurze Distanz 144 Schaden (One-Shot) – ab 5 m verliert jedes Schrot linear bis
@@ -167,11 +167,11 @@ Rapier-Collider. Wer auf einem zerstörten Boden oder einer Rampe stand, fällt 
 nächsten Physikschritt herunter. Die statischen Arena-Kisten und der Arena-Boden
 sind keine Bauteile und bleiben unzerstörbar.
 
-**Durchschlag:** Der Strahl *könnte* hinter einem Bauteil weiterlaufen
-(`traceShot`, `PIERCE_RETENTION = 0,6`), aber **keine Waffe nutzt das mehr** –
-`pierce` steht bei allen sechs auf 0. Eine gebaute Wand stoppt also jede Kugel,
-Schrot eingeschlossen, und schützt dahinter. Der Mechanismus bleibt für spätere
-Waffen (z. B. panzerbrechend) im Code und ist getestet.
+**Durchschlag:** Nur die **Minigun** durchschlägt eine Wand (`pierce = 1`) und
+behält dahinter 60 % ihrer Energie (`PIERCE_RETENTION`) – sie ist die Waffe gegen
+Kisten und Turtles. Alle anderen Waffen, Schrot eingeschlossen, stoppen an der
+ersten Wand. Der Strahl setzt 0,4 m hinter dem Treffer wieder an, damit er nicht
+aus dem Inneren der 0,3 m dicken Wand deren Rückseite trifft.
 
 Punkte gibt es pro **Eliminierung genau einen** (nie für Eigenbeschuss). Der
 Client schickt beim Schuss `zoom: true/false` mit; nur die Sniper wertet das aus
@@ -233,7 +233,7 @@ sind entfallen, damit es genau eine Wahrheit über die Tasten gibt.
 - **Kamerawackeln:** Explosionen im Radius von 28 m schütteln die Kamera, je näher
   desto stärker.
 - **Lauftempo:** `moveSpeedMultiplier` bremst schwere Waffen (Sniper 0,8×,
-  Minigun 0,68×, Rakete 0,72×).
+  Minigun 0,72×, Rakete 0,72×).
 - **Zielfernrohr:** Shift mit dem Scharfschützen zieht das FOV auf 28°, blendet
   die Scope-Maske ein und senkt die Maus-Empfindlichkeit auf 45 %.
 - **Projektil-Optik:** `ProjectileEntity` zeichnet je Typ anders – weiße
@@ -580,7 +580,7 @@ pnpm test:brain     # 33 Pruefungen: Sensorik, Zustaende, Waffenwahl, Pfade, Bau
 pnpm test:pathing   # 28 Pruefungen: NavGrid, A*, Umwege, zerstoerte Wand
 pnpm test:blueprint # 26 Pruefungen: Reihenfolge, 250-ms-Takt, Hochgrund
 pnpm test:follower  # 6 Pruefungen: Follower laeuft in echter Physik um die Kiste
-pnpm test:ballistics # 71 Pruefungen: Abfall, Schwerkraft, Zuendung, DPS, Scope, Anlauf
+pnpm test:ballistics # 75 Pruefungen: Abfall, Schwerkraft, Zuendung, DPS, Scope, Anlauf
 ```
 
 Navigation im echten Server (Server muss laufen):

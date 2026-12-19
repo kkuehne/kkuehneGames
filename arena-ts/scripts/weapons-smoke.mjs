@@ -100,7 +100,7 @@ async function main() {
   room.send('switch-weapon', { weaponId: 'minigun' });
   await waitFor('Minigun aktiv', () => me.currentWeaponId === 'minigun');
   check('Minigun ist ausgeruestet', me.currentWeaponId === 'minigun', me.currentWeaponId);
-  check('Minigun hat 150 Schuss', me.ammo === 150, String(me.ammo));
+  check('Minigun hat 200 Schuss', me.ammo === 200, String(me.ammo));
 
   const ammoBeforeSpin = me.ammo;
 
@@ -168,7 +168,7 @@ async function main() {
 
   const blast = await waitFor('Explosion', () => explosion, 3000).catch(() => null);
   check('Rakete meldet eine Explosion', blast !== null);
-  check('Explosionsradius ist 4,5 m', blast !== null && Math.abs(blast.radius - 4.5) < 1e-6,
+  check('Explosionsradius ist 5,5 m', blast !== null && Math.abs(blast.radius - 5.5) < 1e-6,
     blast ? String(blast.radius) : '-');
   check('Explosion traegt den Schuetzen', blast !== null && blast.byId === room.sessionId,
     blast ? String(blast.byId) : '-');
