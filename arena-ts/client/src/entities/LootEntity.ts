@@ -141,7 +141,8 @@ export class LootEntity {
       this.spinner.add(body, barrel, grip);
     }
 
-    for (const part of this.parts) part.castShadow = true;
+    // Loot schwebt und dreht sich - bei statischer Schattenkarte kein Wurf
+    for (const part of this.parts) part.castShadow = false;
   }
 
   /** Schweben, drehen, Ring pulsieren. */

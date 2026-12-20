@@ -1,13 +1,23 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 import { MAP_HEIGHTS, type ArenaMap, type MapProp } from '@arena/shared/map/MapTemplates';
-import type { ArenaBox, ArenaSurface } from '@arena/shared/map/ArenaLayout';
+import type { ArenaSurface } from '@arena/shared/map/ArenaLayout';
 import type { TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
 
 import { TextureFactory } from '../graphics/TextureFactory.ts';
 
 /** Oben ist oben - eine Konstante statt einer Allokation pro Instanz. */
 const UP = new THREE.Vector3(0, 1, 0);
+
+/**
+ * Kantenlaenge der Schattenkarte in Texeln.
+ *
+ * 2048 x 2048 kostete auf einem Laptop gut 60 MB Speicher und einen teuren
+ * Renderdurchgang; 1024 reichen fuer weiche Bauwerksschatten mit
+ * `PCFSoftShadowMap` voellig.
+ */
+const SHADOW_MAP_SIZE = 1024;
 
 /**
  * WorldRenderer - baut die sichtbare, seed-generierte 120-m-Arena.
@@ -18,11 +28,17 @@ const UP = new THREE.Vector3(0, 1, 0);
  * Zwei Wege, damit die grosse Karte fluessig bleibt:
  *
  * 1. **Instancing.** Wiederkehrende Elemente (Felsen, Baeume, Buesche, Kisten,
- *    Container, Faesser) und gleich grosse Bauwerk-Boxen landen in einem
- *    `THREE.InstancedMesh` je Bauart. Aus ~300 Objekten werden so ein paar
- *    Dutzend Draw-Calls; die GPU zeichnet dieselbe Geometrie mit vielen
- *    Matrizen.
- * 2. **Statische Matrizen.** Nichts in der Welt bewegt sich - `matrixAutoUpdate`
+ *    Container, Faesser) landen in einem `THREE.InstancedMesh` je Bauart. Aus
+ *    ~200 Props werden so sieben Draw-Calls; die GPU zeichnet dieselbe
+ *    Geometrie mit vielen Matrizen.
+ * 2. **Verschmolzene Bauwerke.** Die statischen Bloecke - allen voran die 24
+ *    Ringsteine des grossen Felsbogens, die Bloecke des Plateau-Bogens, die
+ *    Tunnelwaende und die Plateau-Sockel - werden je Material mit
+ *    `mergeGeometries` zu **einer** Geometrie verschmolzen. Vorher ergab jede
+ *    andere Steinmasse einen eigenen Draw-Call (86 Stueck), jetzt sind es
+ *    rund eine Handvoll. Die Welt ist statisch - es gibt keinen Grund,
+ *    dieselbe Steinsorte getrennt zu zeichnen.
+ * 3. **Statische Matrizen.** Nichts in der Welt bewegt sich - `matrixAutoUpdate`
  *    ist aus, `frustumCulled` bleibt an, Schatten werfen nur die grossen
  *    Bauwerke.
  *
@@ -81,8 +97,8 @@ export class WorldRenderer {
   /**
    * Schattenfenster dem Spieler nachziehen.
    *
-   * Eine 2048er-Schattenkarte ueber 480 m waere 25 cm pro Texel - Matsch. Das
-   * Fenster deckt deshalb nur die naechsten ~160 m ab und wandert mit; der
+   * Eine 1024er-Schattenkarte ueber 480 m waere 47 cm pro Texel - Matsch. Das
+   * Fenster deckt deshalb nur die naechsten ~155 m ab und wandert mit; der
    * Nebel verdeckt den Rest. Die Lichtrichtung bleibt gleich, nur Position und
    * Ziel verschieben sich.
    */
@@ -111,10 +127,10 @@ export class WorldRenderer {
     sun.position.copy(this.sunDirection).multiplyScalar(150);
     sun.target.position.set(0, 0, 0);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
 
     // Schattenfenster: in der offenen Welt auf ~150 m begrenzt und vom
-    // `setShadowFocus()` dem Spieler nachgezogen - 480 m in einer 2048er-Karte
+    // `setShadowFocus()` dem Spieler nachgezogen - 480 m in einer 1024er-Karte
     // waeren nur noch weiche Flecken.
     const extent = Math.min(map.halfSize + 14, 155);
     const shadowCamera = sun.shadow.camera;
@@ -126,8 +142,10 @@ export class WorldRenderer {
     shadowCamera.far = 330;
     shadowCamera.updateProjectionMatrix();
 
-    sun.shadow.bias = -0.0004;
-    sun.shadow.normalBias = 0.04;
+    // Groebere Karte = groebere Texel: der Normalenversatz muss etwas groesser
+    // sein, sonst kacheln die Decks.
+    sun.shadow.bias = -0.0006;
+    sun.shadow.normalBias = 0.07;
     sun.shadow.radius = 2.5;
 
     this.lightGroup.add(sun);
@@ -210,64 +228,83 @@ export class WorldRenderer {
   // --- Bauwerke -----------------------------------------------------------
 
   /**
-   * Alle Bauwerk-Boxen, nach (Flaeche, Masse) gebuendelt.
+   * Alle Bauwerk-Boxen je Material zu einer Geometrie verschmelzen.
    *
-   * Gleich grosse Boxen teilen sich eine Geometrie - eine Wand, ein Gelaender
-   * oder ein Pfosten ist damit ein einziger Draw-Call fuer die ganze Karte.
+   * Vorher bekam jede andere Steinmasse ihren eigenen `InstancedMesh` - bei
+   * 378 Bloecken waren das 86 Draw-Calls fuer Ring, Boegen, Tunnel und
+   * Plateau-Sockel. Jetzt entsteht pro Material **eine** Geometrie, in der die
+   * Weltkoordinaten aller Bloecke schon eingebacken sind: rund eine Handvoll
+   * Draw-Calls fuer die ganze Karte.
+   *
+   * Schatten bleiben getrennt: `castShadow` haengt an der Rolle eines Teils,
+   * deshalb bekommt jede Kombination aus Material und Schattenflag ihre eigene
+   * Gruppe.
    */
   private buildStructures(map: ArenaMap): void {
-    const buckets = new Map<
+    const groups = new Map<
       string,
-      { surface: ArenaSurface; w: number; h: number; d: number; items: ArenaBox[] }
+      {
+        surface: ArenaSurface;
+        castShadow: boolean;
+        receiveShadow: boolean;
+        parts: THREE.BufferGeometry[];
+      }
     >();
 
+    const matrix = new THREE.Matrix4();
+    const quaternion = new THREE.Quaternion();
+    const position = new THREE.Vector3();
+    const scale = new THREE.Vector3(1, 1, 1);
+    const euler = new THREE.Euler();
+
     for (const item of map.boxes) {
-      const w = item.hx * 2;
-      const h = item.hy * 2;
-      const d = item.hz * 2;
-      const key = `${item.surface}|${w.toFixed(2)}|${h.toFixed(2)}|${d.toFixed(2)}|${item.role === 'decor' ? 'd' : 's'}`;
-
-      const bucket = buckets.get(key);
-      if (bucket) bucket.items.push(item);
-      else buckets.set(key, { surface: item.surface, w, h, d, items: [item] });
-    }
-
-    for (const bucket of buckets.values()) {
-      const geometry = this.boxGeometry(bucket.w, bucket.h, bucket.d, TextureFactory.tile(bucket.surface));
-      const material = TextureFactory.material(bucket.surface);
-      const decor = bucket.items[0]?.role === 'decor';
+      const decor = item.role === 'decor';
       // Die grossen Boegen und Bruecken werfen auch dann Schatten, wenn ein
       // einzelnes Zierteil (Goldkante, Seil) als `decor` gebuendelt wurde.
-      const landmarkShadow = bucket.items.some((item) => isBigLandmarkPart(item.id));
+      const castShadow = !decor || isBigLandmarkPart(item.id);
+      const receiveShadow = !decor;
+      const key = `${item.surface}|${castShadow ? 1 : 0}|${receiveShadow ? 1 : 0}`;
 
-      const mesh = new THREE.InstancedMesh(geometry, material, bucket.items.length);
-      mesh.castShadow = !decor || landmarkShadow;
-      mesh.receiveShadow = !decor;
-      mesh.name = `structures-${bucket.surface}-${bucket.w.toFixed(1)}x${bucket.h.toFixed(1)}`;
+      let group = groups.get(key);
+      if (!group) {
+        group = { surface: item.surface, castShadow, receiveShadow, parts: [] };
+        groups.set(key, group);
+      }
 
-      const matrix = new THREE.Matrix4();
-      const quaternion = new THREE.Quaternion();
-      const position = new THREE.Vector3();
-      const scale = new THREE.Vector3(1, 1, 1);
+      const geometry = this.rawBoxGeometry(
+        item.hx * 2,
+        item.hy * 2,
+        item.hz * 2,
+        TextureFactory.tile(item.surface)
+      );
+      euler.set(
+        THREE.MathUtils.degToRad(item.rotX),
+        THREE.MathUtils.degToRad(item.rotY),
+        0,
+        'YXZ'
+      );
+      quaternion.setFromEuler(euler);
+      position.set(item.x, item.y, item.z);
+      matrix.compose(position, quaternion, scale);
+      geometry.applyMatrix4(matrix);
+      group.parts.push(geometry);
+    }
 
-      bucket.items.forEach((item, index) => {
-        position.set(item.x, item.y, item.z);
-        quaternion.setFromEuler(
-          new THREE.Euler(
-            THREE.MathUtils.degToRad(item.rotX),
-            THREE.MathUtils.degToRad(item.rotY),
-            0,
-            'YXZ'
-          )
-        );
-        matrix.compose(position, quaternion, scale);
-        mesh.setMatrixAt(index, matrix);
-      });
+    for (const group of groups.values()) {
+      const merged = mergeGeometries(group.parts, false);
+      for (const part of group.parts) part.dispose();
+      if (!merged) continue;
 
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.computeBoundingSphere();
+      merged.computeBoundingSphere();
+      this.geometries.push(merged);
+
+      const mesh = new THREE.Mesh(merged, TextureFactory.material(group.surface));
+      mesh.castShadow = group.castShadow;
+      mesh.receiveShadow = group.receiveShadow;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      mesh.name = `structures-${group.surface}-${group.castShadow ? 'shadow' : 'flat'}`;
       this.structureGroup.add(mesh);
-      this.instanced.push(mesh);
     }
   }
 
@@ -462,10 +499,17 @@ export class WorldRenderer {
    * `BoxGeometry` liefert je Flaeche 4 Eckpunkte in der Reihenfolge
    * +X, -X, +Y, -Y, +Z, -Z. Jede Flaeche bekommt ihre echte Kantenlaenge
    * geteilt durch die Kachelgroesse - so bleibt die Textur ueberall gleich gross.
+   *
+   * Diese Fassung bucht die Geometrie **nicht** ein: sie wird gleich
+   * verschmolzen und danach weggeworfen.
    */
-  private boxGeometry(width: number, height: number, depth: number, tile: number): THREE.BoxGeometry {
+  private rawBoxGeometry(
+    width: number,
+    height: number,
+    depth: number,
+    tile: number
+  ): THREE.BoxGeometry {
     const geometry = new THREE.BoxGeometry(width, height, depth);
-    this.geometries.push(geometry);
 
     const uv = geometry.getAttribute('uv') as THREE.BufferAttribute;
     const faces: Array<[number, number]> = [
@@ -488,6 +532,13 @@ export class WorldRenderer {
     }
     uv.needsUpdate = true;
 
+    return geometry;
+  }
+
+  /** Box mit Weltmass-UVs, die beim `dispose()` mit aufgeraeumt wird. */
+  private boxGeometry(width: number, height: number, depth: number, tile: number): THREE.BoxGeometry {
+    const geometry = this.rawBoxGeometry(width, height, depth, tile);
+    this.geometries.push(geometry);
     return geometry;
   }
 

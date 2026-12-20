@@ -415,6 +415,31 @@ canvas {
   gap: 8px;
 }
 
+/* --- FPS-Anzeige --------------------------------------------------------- */
+/* Sitzt direkt unter dem Lebenspunkte-Panel, klein und ohne eigene Flaeche */
+#fps {
+  position: absolute;
+  left: 16px;
+  top: 158px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: rgba(10, 17, 30, 0.5);
+  border: 1px solid rgba(90, 130, 190, 0.2);
+  color: #8ea6c9;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.66rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+  opacity: 0.8;
+  pointer-events: none;
+  user-select: none;
+}
+
+#fps.low {
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
 /* --- Waffe ------------------------------------------------------------- */#weaponPanel {
   right: 16px;
   bottom: 16px;

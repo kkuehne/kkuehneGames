@@ -142,17 +142,20 @@ export class ChunkManager {
    * Chunks um den Spieler laden und entfernte entladen.
    *
    * Wird jeden Frame aufgerufen; die Arbeit passiert nur, wenn sich die
-   * Chunk-Zelle geaendert hat oder zum ersten Mal.
+   * Chunk-Zelle geaendert hat oder zum ersten Mal. Rueckgabe `true`, wenn ein
+   * Chunk dazugekommen oder verschwunden ist - dann muss die statische
+   * Schattenkarte neu gebacken werden.
    */
-  public update(position: THREE.Vector3, delta = 0): void {
+  public update(position: THREE.Vector3, delta = 0): boolean {
     this.time += delta;
+    let changed = false;
 
     const cx = this.indexFor(position.x);
     const cz = this.indexFor(position.z);
 
     for (let iz = cz - this.viewRadius; iz <= cz + this.viewRadius; iz += 1) {
       for (let ix = cx - this.viewRadius; ix <= cx + this.viewRadius; ix += 1) {
-        this.ensureChunk(ix, iz);
+        if (this.ensureChunk(ix, iz)) changed = true;
       }
     }
 
@@ -161,6 +164,7 @@ export class ChunkManager {
       const dz = Math.abs(entry.iz - cz);
       if (dx <= this.viewRadius && dz <= this.viewRadius) continue;
       this.unloadChunk(key, entry);
+      changed = true;
     }
 
     // Wasser: langsam rollende Wellen, ohne die Geometrie anzufassen
@@ -172,6 +176,8 @@ export class ChunkManager {
     const pulse = 0.85 + Math.sin(this.time * 2.4) * 0.15;
     for (const ring of this.padRings) ring.scale.setScalar(pulse);
     for (const core of this.padLights) core.scale.y = 0.8 + Math.sin(this.time * 3.1) * 0.25;
+
+    return changed;
   }
 
   public get activeChunks(): number {
@@ -190,12 +196,12 @@ export class ChunkManager {
     return Math.min(chunkCount() - 1, Math.max(0, raw));
   }
 
-  private ensureChunk(ix: number, iz: number): void {
+  private ensureChunk(ix: number, iz: number): boolean {
     const count = chunkCount();
-    if (ix < 0 || iz < 0 || ix >= count || iz >= count) return;
+    if (ix < 0 || iz < 0 || ix >= count || iz >= count) return false;
 
     const key = `${ix}:${iz}`;
-    if (this.chunks.has(key)) return;
+    if (this.chunks.has(key)) return false;
 
     const x = chunkExtent(ix);
     const z = chunkExtent(iz);
@@ -209,6 +215,7 @@ export class ChunkManager {
       : null;
 
     this.chunks.set(key, { key, ix, iz, ...bounds, renderer, collider });
+    return true;
   }
 
   private unloadChunk(key: string, entry: ChunkEntry): void {

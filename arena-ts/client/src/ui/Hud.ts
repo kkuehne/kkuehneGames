@@ -50,6 +50,8 @@ export class Hud {
   private readonly shieldValue: HTMLElement;
   private readonly interactHint: HTMLElement;
   private readonly pickupToast: HTMLElement;
+  private readonly fpsElement: HTMLElement;
+  private lastFpsText = '';
   private pickupTimer = 0;
   private lastShield = -1;
   private interactVisible = false;
@@ -97,6 +99,7 @@ export class Hud {
     this.shieldValue = Hud.require('shieldValue');
     this.interactHint = Hud.require('interactHint');
     this.pickupToast = Hud.require('pickupToast');
+    this.fpsElement = Hud.require('fps');
     this.hitmarker = Hud.require('hitmarker');
   }
 
@@ -308,6 +311,23 @@ export class Hud {
 
   public setStatus(text: string): void {
     this.statusElement.textContent = text;
+  }
+
+  /**
+   * Kleine FPS-Anzeige oben links (Erfolgskontrolle der Optimierung).
+   *
+   * Neben den Bildern pro Sekunde stehen die Draw-Calls des letzten Frames -
+   * daran sieht man direkt, ob das Verschmelzen der Bauwerke wirkt.
+   */
+  public setFps(fps: number, drawCalls = 0): void {
+    const value = Math.max(0, Math.round(fps));
+    const text = `${value} FPS · ${drawCalls} DC`;
+    if (text === this.lastFpsText) return;
+    this.lastFpsText = text;
+
+    this.fpsElement.textContent = text;
+    // Unter 40 fps wird die Anzeige rot - dann lohnt ein Blick auf die Regler
+    this.fpsElement.classList.toggle('low', value < 40);
   }
 
   public setConnected(connected: boolean): void {

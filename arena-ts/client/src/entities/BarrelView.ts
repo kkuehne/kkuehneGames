@@ -110,7 +110,8 @@ export class BarrelView {
     group.position.set(barrel.x, barrel.y, barrel.z);
 
     const body = new THREE.Mesh(this.bodyGeometry, this.bodyMaterial);
-    body.castShadow = true;
+    // Faesser rollen und fliegen - bei statischer Schattenkarte kein Wurf
+    body.castShadow = false;
     body.receiveShadow = true;
     group.add(body);
 

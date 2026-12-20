@@ -128,8 +128,16 @@ export class EnvironmentBuilder {
   }
 
   /** Wolken langsam ueber den Himmel ziehen lassen. */
-  public update(delta: number): void {
-    if (this.clouds) this.clouds.rotation.y += delta * 0.0035;
+  public update(delta: number, camera?: THREE.Camera): void {
+    if (!this.clouds) return;
+
+    // Die Wolken reisen mit der Kamera: sie sind "unendlich weit weg" und
+    // liegen damit immer innerhalb der Sichtweite (`camera.far`, 240 m).
+    // Ohne das wuerde die naechste Nebelgrenze die halbe Wolkendecke
+    // abschneiden, sobald man sich vom Kartenmittelpunkt entfernt.
+    if (camera) this.clouds.position.set(camera.position.x, 0, camera.position.z);
+
+    this.clouds.rotation.y += delta * 0.0035;
   }
 
   /** Sonnenrichtung aus Hoehe und Azimut. */
@@ -222,11 +230,13 @@ export class EnvironmentBuilder {
 
     for (let cluster = 0; cluster < clusters; cluster += 1) {
       const angle = random() * Math.PI * 2;
-      const radius = 190 + random() * 360;
+      // 70..160 m um die Kamera, 80..135 m hoch: auch die aeussersten Puffs
+      // bleiben innerhalb der 240-m-Sichtgrenze.
+      const radius = 70 + random() * 90;
       const cx = Math.cos(angle) * radius;
       const cz = Math.sin(angle) * radius;
-      const cy = 105 + random() * 85;
-      const size = 12 + random() * 22;
+      const cy = 80 + random() * 55;
+      const size = 10 + random() * 16;
 
       const puffs = 5 + Math.floor(random() * 4);
       for (let puff = 0; puff < puffs; puff += 1) {

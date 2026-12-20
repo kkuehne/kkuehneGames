@@ -24,9 +24,15 @@ export class BuildingView {
 
   constructor(private readonly scene: THREE.Scene) {}
 
-  /** Mit dem Schema abgleichen: neue Modelle bauen, verschwundene entfernen. */
-  public sync(buildings: Map<string, BuildingPieceSchema>): void {
+  /**
+   * Mit dem Schema abgleichen: neue Modelle bauen, verschwundene entfernen.
+   *
+   * Rueckgabe `true`, wenn sich der Bestand geaendert hat - dann muss die
+   * statische Schattenkarte neu gebacken werden.
+   */
+  public sync(buildings: Map<string, BuildingPieceSchema>): boolean {
     const seen = new Set<string>();
+    let changed = false;
 
     buildings.forEach((piece, id) => {
       seen.add(id);
@@ -65,6 +71,7 @@ export class BuildingView {
         this.groups.set(id, entry);
         this.cells.add(cellKeyOf(piece.gridX, piece.gridY, piece.gridZ));
         this.dirty = true;
+        changed = true;
       }
 
       this.applyHealth(entry.material, piece.hp, piece.maxHp);
@@ -77,6 +84,7 @@ export class BuildingView {
       entry.material.dispose();
       this.groups.delete(id);
       this.dirty = true;
+      changed = true;
     }
 
     if (this.dirty) {
@@ -86,6 +94,8 @@ export class BuildingView {
       });
       this.dirty = false;
     }
+
+    return changed;
   }
 
   public get size(): number {

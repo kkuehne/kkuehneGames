@@ -72,6 +72,36 @@ import { InputController } from './InputController.ts';
 import { NetworkManager } from './NetworkManager.ts';
 
 /**
+ * Sichtweite in Metern.
+ *
+ * `camera.far` und das Nebelende sind **dieselbe** Zahl: was geclippt wird,
+ * ist vorher schon vollstaendig in Nebelfarbe verschwunden. Alles jenseits von
+ * 240 m muss die GPU also gar nicht erst zeichnen - auf einem Laptop der
+ * groesste Einzelposten.
+ */
+const VIEW_FAR = 240;
+const FOG_NEAR = 150;
+const FOG_FAR = 240;
+
+/**
+ * Ab dieser Strecke zieht das Schattenfenster dem Spieler nach.
+ *
+ * Die Schattenkarte ist statisch (`shadowMap.autoUpdate = false`) - sie wird
+ * nur neu gebacken, wenn sich etwas geaendert hat. Ein Fenster von 155 m
+ * Radius deckt 40 m Wanderung locker ab, deshalb ist ein Nachziehen selten.
+ */
+const SHADOW_FOCUS_STEP = 40;
+
+/**
+ * Taktrate fuer alles, was DOM oder 2D-Canvas kostet (12,5 Hz).
+ *
+ * Minimap, Kompass, Punkte-Liste, Munition und Aktionsleiste aendern sich
+ * hoechstens ein paar Mal pro Sekunde. Bei 60 Hz waren das 60 Layout- und
+ * Canvas-Durchlaeufe fuer Zahlen, die stillstanden.
+ */
+const HUD_INTERVAL = 0.08;
+
+/**
  * GameApp - Orchestrierung.
  *
  * Besitzt Szene, Kamera, Renderer, Entities und den Netzwerkmanager. Rechnet die
@@ -106,6 +136,15 @@ export class GameApp {
   private worldSeed = -1;
   private readonly minimap = new Minimap();
   private readonly clock = new THREE.Clock();
+  /** Mittelpunkt des aktuellen Schattenfensters (x, z) - NaN = noch nie gesetzt */
+  private readonly shadowFocus = new THREE.Vector2(Number.NaN, Number.NaN);
+  /** true = die statische Schattenkarte muss im naechsten Frame neu gebacken werden */
+  private shadowDirty = true;
+  /** Sammelzeit fuer den HUD-Takt (siehe HUD_INTERVAL) */
+  private hudTick = 0;
+  /** FPS-Messung: gezaehlte Frames und verstrichene Zeit */
+  private fpsFrames = 0;
+  private fpsTime = 0;
   /** Waffe in der Egoperspektive (haengt an der Kamera) */
   private readonly viewWeapon: WeaponAttachment;
   private firstPerson = true;
@@ -179,8 +218,8 @@ export class GameApp {
       CAMERA.fov,
       window.innerWidth / window.innerHeight,
       0.1,
-      // 480 m Welt plus Berge: bis zum Horizont muss die Sicht reichen
-      1100
+      // 240 m reichen bei diesem Nebel: dahinter ist ohnehin alles Horizontfarbe
+      VIEW_FAR
     );
     this.camera.position.set(0, 5, 8);
     this.vfx = new VfxManager(this.scene, this.camera);
@@ -189,11 +228,12 @@ export class GameApp {
     this.graphics = new RenderPipeline(document.body);
 
     // Himmel und Umgebungslicht backen, Sonnenrichtung fuer den Schattenwurf.
-    // Die 120-m-Karte braucht mehr Sichtweite als die alte 56-m-Arena.
+    // Nebel und Sichtweite enden auf derselben Distanz (240 m), damit der
+    // Uebergang in den Himmel nirgends als harte Kante auffaellt.
     this.environment = new EnvironmentBuilder(this.graphics.renderer, this.scene, {
       ...DEFAULT_ENVIRONMENT,
-      fogNear: 240,
-      fogFar: 760,
+      fogNear: FOG_NEAR,
+      fogFar: FOG_FAR,
     });
     const { sunDirection } = this.environment.build();
     this.sunDirection = sunDirection;
@@ -551,8 +591,27 @@ export class GameApp {
     const delta = Math.min(this.clock.getDelta(), 0.05);
     this.update(delta);
     // Durch die Nachbearbeitung: RenderPass -> Bloom -> OutputPass (ACES)
+    this.graphics.beginFrame();
     this.graphics.render(this.scene, this.camera);
+    this.measureFps(delta);
   };
+
+  /**
+   * Kleine FPS-Anzeige oben links.
+   *
+   * Gezaehlt wird alle 0,5 s - ein Wert pro Frame wuerde selbst wieder DOM
+   * schreiben. Die Draw-Calls kommen aus `renderer.info` und zeigen direkt,
+   * ob das Verschmelzen der Bauwerke gewirkt hat.
+   */
+  private measureFps(delta: number): void {
+    this.fpsFrames += 1;
+    this.fpsTime += delta;
+    if (this.fpsTime < 0.5) return;
+
+    this.hud.setFps(this.fpsFrames / this.fpsTime, this.graphics.drawCalls);
+    this.fpsFrames = 0;
+    this.fpsTime = 0;
+  }
 
   private update(delta: number): void {
     const state = this.network?.state;
@@ -624,11 +683,18 @@ export class GameApp {
       if (entity === this.localEntity) this.localEntity = null;
     }
 
-    this.hud.setScoreboard(players, ownId);
-    this.hud.setDifficulty(getBotDifficulty(this.currentDifficulty()).name);
-    this.updateWeaponHud();
+    // Alles, was DOM oder 2D-Canvas kostet, laeuft mit 12,5 Hz statt pro Frame
+    this.hudTick += delta;
+    const hudDue = this.hudTick >= HUD_INTERVAL;
+    if (hudDue) this.hudTick = 0;
+
+    if (hudDue) {
+      this.hud.setScoreboard(players, ownId);
+      this.hud.setDifficulty(getBotDifficulty(this.currentDifficulty()).name);
+    }
+    this.updateWeaponHud(hudDue);
     this.updateScope();
-    this.updateActionBar();
+    if (hudDue) this.updateActionBar();
     this.updateTrigger(delta);
     this.viewWeapon.update(delta);
 
@@ -647,10 +713,12 @@ export class GameApp {
     this.updateLoot(state, delta);
     this.updateChests(state, delta);
     this.updateLocalMovement(delta);
-    // Chunks folgen dem Spieler: laden, was in Sicht kommt, entladen, was weg ist
-    this.chunks?.update(this.position, delta);
-    // Wolken ziehen langsam ueber den Himmel
-    this.environment.update(delta);
+    // Chunks folgen dem Spieler: laden, was in Sicht kommt, entladen, was weg ist.
+    // Neue Chunks veraendern den Schattenwurf, deshalb fordern sie ein neues
+    // Standbild der Schattenkarte an.
+    if (this.chunks?.update(this.position, delta)) this.shadowDirty = true;
+    // Wolken ziehen langsam ueber den Himmel (und reisen mit der Kamera)
+    this.environment.update(delta, this.camera);
     // Faesser: Schema -> Darstellung und lokale Kollisionskoerper
     this.barrelsView?.update(state, delta);
     this.updateProjectiles(delta);
@@ -658,12 +726,40 @@ export class GameApp {
     this.vfx.update(delta);
     this.updateCamera(delta);
     this.world?.update(performance.now() / 1000);
-    // Schattenfenster wandert mit - sonst waeren 480 m nur noch Matsch
-    this.world?.setShadowFocus(this.position.x, this.position.z);
-    this.updateMinimap(state);
-    this.updateCompass(state);
+    // Schattenfenster nachziehen (selten) und die statische Karte neu backen
+    this.updateShadowFocus();
+    if (hudDue) {
+      this.updateMinimap(state);
+      this.updateCompass(state);
+    }
     this.updateOverlayState();
     this.sendState(delta);
+  }
+
+  /**
+   * Schattenfenster nachziehen und die statische Schattenkarte erneuern.
+   *
+   * `renderer.shadowMap.autoUpdate` ist aus: die Schattenkarte wird nicht mehr
+   * in jedem Frame gezeichnet, sondern nur, wenn sich die Welt geaendert hat -
+   * neue Karte, gebautes oder zerstoertes Bauteil, geladener Chunk (`shadowDirty`)
+   * oder wenn das Fenster dem Spieler nachwandert.
+   */
+  private updateShadowFocus(): void {
+    const world = this.world;
+    if (!world) return;
+
+    const dx = this.position.x - this.shadowFocus.x;
+    const dz = this.position.z - this.shadowFocus.y;
+    if (!Number.isFinite(dx) || dx * dx + dz * dz > SHADOW_FOCUS_STEP * SHADOW_FOCUS_STEP) {
+      world.setShadowFocus(this.position.x, this.position.z);
+      this.shadowFocus.set(this.position.x, this.position.z);
+      this.shadowDirty = true;
+    }
+
+    if (this.shadowDirty) {
+      this.graphics.refreshShadows();
+      this.shadowDirty = false;
+    }
   }
 
   // --- Karte --------------------------------------------------------------
@@ -704,6 +800,10 @@ export class GameApp {
     this.world = new WorldRenderer(this.scene, this.sunDirection, this.terrain);
     this.world.build(map);
     this.minimap.setMap(map);
+
+    // Neue Welt, neues Schattenfenster: beim naechsten Frame einmal backen
+    this.shadowFocus.set(Number.NaN, Number.NaN);
+    this.shadowDirty = true;
 
     // Alte Collider haengen an der alten Welt - Liste leeren, nicht einzeln loeschen
     this.pieceBodies.clear();
@@ -1290,6 +1390,8 @@ export class GameApp {
         entity = new ChestEntity(chest);
         this.scene.add(entity.group);
         this.chestEntities.set(id, entity);
+        // Truhen stehen fest und werfen Schatten - einmal neu backen reicht
+        this.shadowDirty = true;
       }
 
       entity.setOpened(chest.isOpened);
@@ -1311,6 +1413,7 @@ export class GameApp {
       if (seen.has(id)) continue;
       entity.dispose();
       this.chestEntities.delete(id);
+      this.shadowDirty = true;
     }
 
     this.nearestChestId = nearest;
@@ -1331,7 +1434,9 @@ export class GameApp {
 
   // --- Bau-System ---------------------------------------------------------
   private updateBuilding(state: GameState): void {
-    this.buildingView.sync(state.buildings);
+    // Bauteile werfen Schatten: jedes neue oder zerstoerte Teil braucht ein
+    // neues Standbild der statischen Schattenkarte.
+    if (this.buildingView.sync(state.buildings)) this.shadowDirty = true;
     this.buildingView.refreshCollisionCache(state.buildings);
     this.syncPieceColliders(state);
 
@@ -1555,7 +1660,15 @@ export class GameApp {
     this.switchWeapon(nextWeaponId(current, direction));
   };
 
-  private updateWeaponHud(): void {
+  /**
+   * Waffen-HUD.
+   *
+   * `writeHud` ist false, wenn in diesem Frame kein HUD-Takt faellig war:
+   * Munition, Hitze und Schild werden dann nur berechnet, nicht ins DOM
+   * geschrieben. Das Waffenmodell, die Nachlade-Animation und der Ton laufen
+   * weiter in jedem Frame - Spielgefuehl bleibt bei 60 Hz.
+   */
+  private updateWeaponHud(writeHud: boolean): void {
     const network = this.network;
     const me = network?.state?.players.get(network.sessionId);
     if (!me) return;
@@ -1563,14 +1676,16 @@ export class GameApp {
     const weaponId: WeaponId = isWeaponId(me.currentWeaponId) ? me.currentWeaponId : DEFAULT_WEAPON_ID;
     const stats = getWeaponStats(weaponId);
 
-    this.hud.setWeapon({
-      name: stats.name,
-      ammo: me.ammo,
-      magazineSize: stats.magazineSize,
-      isReloading: me.isReloading,
-      reloadEndsAt: me.reloadEndsAt,
-      reloadDurationMs: stats.reloadTimeMs,
-    });
+    if (writeHud) {
+      this.hud.setWeapon({
+        name: stats.name,
+        ammo: me.ammo,
+        magazineSize: stats.magazineSize,
+        isReloading: me.isReloading,
+        reloadEndsAt: me.reloadEndsAt,
+        reloadDurationMs: stats.reloadTimeMs,
+      });
+    }
 
     // View-Waffe nur in der Egoperspektive
     this.viewWeapon.setWeapon(weaponId);
@@ -1586,11 +1701,11 @@ export class GameApp {
     // Minigun-Hitze: Balken unter dem Fadenkreuz, gluehende Laeufe, Zischen
     const heat = me.heat ?? 0;
     const overheated = Boolean(me.isOverheated);
-    this.hud.setHeat(heat, overheated);
+    if (writeHud) this.hud.setHeat(heat, overheated);
     this.viewWeapon.setHeat(heat);
     this.localEntity?.weapon.setHeat(heat);
 
-    this.hud.setShield(me.shield ?? 0, me.maxShield ?? 100);
+    if (writeHud) this.hud.setShield(me.shield ?? 0, me.maxShield ?? 100);
 
     // Raketenwerfer: Sprengkopf nur mit geladener Patrone in der Muendung
     if (this.wasReloading && !me.isReloading) {

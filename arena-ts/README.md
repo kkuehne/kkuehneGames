@@ -137,7 +137,7 @@ arena-ts/
 | `generateArenaMap` | würfelt aus einem Seed Bauwerke, Deckung, Spawns und Truhen der 120-m-Karte | Three.js, Rapier |
 | `TerrainGenerator` | Höhenkarte, Einebnung der Plateaus, Felsrücken, `getHeightAt` | Three.js, Rapier |
 | `FoliageGenerator` | Vegetation aus dem Seed (Bäume, Felsen, Gras) samt Blockadepunkten | Three.js, Rapier |
-| `WorldRenderer` | Meshes der Karte, bündelt Deckung und Deko in `InstancedMesh` | Netzwerk |
+| `WorldRenderer` | Meshes der Karte, Bauwerke je Material verschmolzen, Deckung als `InstancedMesh` | Netzwerk |
 | `TerrainRenderer` | Gelände-Mesh: Vertex-Höhen, Normalen, Farben nach Höhe/Neigung | Netzwerk |
 | `FoliageBuilder` | Bäume, Felsen und Gras als `InstancedMesh`, Stamm-/Fels-Collider | Netzwerk |
 | `Minimap` | runde Karte im HUD: Umrisse, Blickkegel, Blips, Schuss-Pings | Spielregeln |
@@ -167,12 +167,31 @@ Szene ──RenderPass──► HDR-Ziel (HalfFloat, 4× MSAA) ──UnrealBloom
   bewusst dezent: Es glühen Tracer, Mündungsfeuer, Explosionen, Loot-Ringe,
   die goldene Truhe und die Goldkanten des Turms – nicht die ganze Arena.
   Dafür bekommen diese Materialien HDR-Farben (Wert > 1), alles andere bleibt
-  darunter.
+  darunter. Der Bloom rechnet auf **halber Fenstergröße** (`BLOOM_SCALE`):
+  ein Glow hat keine Details, die fünf Durchgänge kosten so ein Viertel der
+  Pixel.
 - **Tonemapping**: `ACESFilmicToneMapping` mit Belichtung 1,0, angewendet im
   `OutputPass`. Die Zwischenziele bleiben linear, deshalb brennen Lichter weich
   aus, statt hart zu klippen.
-- **Schatten**: `PCFSoftShadowMap`, eine Sonne mit 2048er-Karte über die ganze
-  Arena, `normalBias` gegen Akne auf den großen Decks.
+- **Pixeldichte**: `renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5))`
+  (`MAX_PIXEL_RATIO`). Ein 4K-Laptop mit Faktor 2 würde sonst viermal so viele
+  Pixel rechnen wie ein 1080p-Schirm; 1.5 hält Kanten sauber und kostet
+  deutlich weniger GPU-Zeit.
+- **Schatten**: `PCFSoftShadowMap`, eine Sonne mit **1024er-Karte** und einem
+  Fenster von ~155 m, das dem Spieler nachwandert (`WorldRenderer.setShadowFocus`).
+  `renderer.shadowMap.autoUpdate = false`: die Karte wird nur neu gezeichnet,
+  wenn `RenderPipeline.refreshShadows()` es anfordert – also bei Kartenstart,
+  gebauten oder zerstörten Teilen, neuen Truhen, nachgeladenen Chunks und wenn
+  das Fenster weitergeschoben wurde. Das spart einen kompletten Renderdurchgang
+  pro Frame. Folge: Figuren, Explosiv-Fässer und Loot **werfen keinen Schatten**
+  mehr (ein Standbild würde sie am Startpunkt festfrieren).
+
+### Sichtweite
+
+`camera.far` ist **240 m** und endet genau dort, wo der Nebel voll deckt
+(`fogNear` 150 → `fogFar` 240). Was geclippt wird, ist vorher schon
+Horizontfarbe – man sieht keinen Schnitt. Die Wolken reisen mit der Kamera
+(70–160 m, 80–135 m hoch), damit sie innerhalb dieser Grenze bleiben.
 
 ### Texturen ohne Bilddateien
 
@@ -199,8 +218,8 @@ dem `PMREMGenerator` zu einer Environment-Map und setzt sie als
 damit den echten Himmel. Der sichtbare Hintergrund ist ein prozeduraler
 Sommerhimmelsverlauf mit hoher Sonne, tiefblauem Zenit und heller
 Horizontkante – er bleibt unter der Bloom-Schwelle, damit nicht der ganze
-Himmel milchig aufleuchtet. Ein linearer Nebel (150 → 700 m) gibt der
-480-m-Welt Tiefe.
+Himmel milchig aufleuchtet. Ein linearer Nebel (150 → 240 m) gibt der
+480-m-Welt Tiefe und deckt sich mit der Sichtweite der Kamera.
 
 Darüber ziehen **große, stilisierte Wolken**: 20 Cumulus-Cluster aus je 5–8
 abgeflachten Kugeln, alle in einem `InstancedMesh` (ein Draw-Call). Sie sind
@@ -461,8 +480,8 @@ ew-round bleibt in beiden Faellen moeglich.
 - Projektile fliegen bis y = 120 (Berge) und sterben erst unter dem Seegrund.
 - Bauteile tragen ihre Standhoehe (`baseY`) jetzt auch in Treffer- und
   Explosionspruefungen - sonst waere eine Rakete 12 m zu tief explodiert.
-- Das Schattenfenster der Sonne wandert mit dem Spieler (150 m statt 480 m
-  Kantenlaenge), der Nebel reicht bis 760 m.
+- Das Schattenfenster der Sonne wandert mit dem Spieler (155 m statt 480 m
+  Kantenlaenge), der Nebel reicht bis 240 m - genau so weit wie `camera.far`.
 - Die Minimap zeigt Blips bis 200 m.
 
 
@@ -1418,6 +1437,39 @@ pnpm test:weapons   # Sniper-Tracer, Minigun-Anlauf, Rakete zerstoert Bauteile i
 - Die große Karte kostet wenig: Bauwerke und Deckung laufen über
   `InstancedMesh` (ein Draw-Call je Bauart), die Minimap backt ihre Umrisse
   einmal je Karte in ein Offscreen-Canvas.
+
+## Performance: was ein normaler Laptop braucht
+
+Die Karte ist 480 x 480 m groß und voller Einzelsteine. Vier Stellschrauben
+halten die Frame-Zeit klein:
+
+| Was | Vorher | Jetzt |
+| --- | --- | --- |
+| Pixeldichte | `devicePixelRatio` bis 2 | `Math.min(dpr, 1.5)` (`MAX_PIXEL_RATIO`) |
+| Bloom | volle Fenstergröße | halbe (`BLOOM_SCALE` 0,5) |
+| Schattenkarte | 2048, jeder Frame neu | 1024, statisch (`shadowMap.autoUpdate = false`) |
+| Bauwerks-Draw-Calls | 86 (ein `InstancedMesh` je Steinmaß) | 14 (je Material und Schattenflag eine verschmolzene Geometrie) |
+| Sichtweite | `camera.far` 1100, Nebel bis 760 m | `camera.far` 240, Nebel 150 → 240 m |
+| HUD / Minimap | 60 Hz | 12,5 Hz (`HUD_INTERVAL`) |
+
+**Verschmelzen statt instanzieren.** `WorldRenderer.buildStructures()` hängt
+jede Box mit `applyMatrix4` in Weltkoordinaten und fügt sie je Material mit
+`mergeGeometries` (`three/examples/jsm/utils/BufferGeometryUtils.js`) zu einer
+Geometrie zusammen. 378 Blöcke aller Ring-, Bogen-, Tunnel- und
+Plateau-Steine ergeben 9.072 Vertices - ein Klacks für die GPU, aber 14
+Draw-Calls statt 86. Die Bäume, Palmen, Blumen, Felsen, Kisten und Fässer
+bleiben `InstancedMesh`: dort ist die Geometrie identisch und nur die Matrix
+unterschiedlich.
+
+**Statische Schatten.** `RenderPipeline.refreshShadows()` fordert ein neues
+Standbild an; aufgerufen wird es nur bei Kartenstart, gebauten oder zerstörten
+Bauteilen, neuen Truhen, nachgeladenen Chunks und wenn das Schattenfenster
+mehr als 40 m weiterzieht (`SHADOW_FOCUS_STEP`).
+
+**FPS-Anzeige.** Oben links unter den Lebenspunkten steht klein
+`58 FPS · 41 DC` - Bilder pro Sekunde und Draw-Calls des letzten Frames
+(`renderer.info`, über alle Composer-Durchgänge gezählt). Unter 40 fps wird
+der Text rot.
 
 ## Ideen für später
 

@@ -257,7 +257,10 @@ export class CharacterRig {
     this.geometries.push(geometry);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set(x, y, z);
-    mesh.castShadow = true;
+    // Kein Schattenwurf: die Schattenkarte ist statisch (siehe RenderPipeline).
+    // Ein stehendes Standbild wuerde fuer jede Figur einen eingefrorenen
+    // Schatten am Startpunkt hinterlassen.
+    mesh.castShadow = false;
     mesh.receiveShadow = true;
     parent.add(mesh);
     return mesh;
@@ -278,7 +281,7 @@ export class CharacterRig {
     this.geometries.push(geometry);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set(x, y, z);
-    mesh.castShadow = true;
+    mesh.castShadow = false;
     mesh.receiveShadow = true;
     parent.add(mesh);
     return mesh;
@@ -501,7 +504,7 @@ export class CharacterRig {
     const ballGeo = new THREE.SphereGeometry(0.075 * width, 10, 8);
     this.geometries.push(ballGeo);
     const ball = new THREE.Mesh(ballGeo, this.trim);
-    ball.castShadow = true;
+    ball.castShadow = false;
     sway.add(ball);
 
     this.box(0.115 * width, RIG.upperArm, 0.13 * width, this.primary, 0, -RIG.upperArm / 2, 0, sway);
