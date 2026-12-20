@@ -130,9 +130,16 @@ function stat(value, fallback = NaN) {
   check('Schrot faellt zwischen 5 und 16 m monoton',
     volley(5) > volley(10) && volley(10) > volley(15),
     `${volley(5).toFixed(1)} > ${volley(10).toFixed(1)} > ${volley(15).toFixed(1)}`);
-  check('Pistole verliert nur wenig',
-    damageAtDistance(25, 40, 16, 34, 0.7) === 25 * 0.7,
-    damageAtDistance(25, 40, 16, 34, 0.7).toFixed(2));
+  const pistolAt40 = damageAtDistance(
+    WEAPONS.pistol.damage,
+    40,
+    WEAPONS.pistol.damageFalloffStart,
+    WEAPONS.pistol.damageFalloffEnd,
+    WEAPONS.pistol.damageFalloffMin
+  );
+  check('Pistole faellt auf ihren Restwert',
+    Math.abs(pistolAt40 - WEAPONS.pistol.damage * WEAPONS.pistol.damageFalloffMin) < 1e-9,
+    pistolAt40.toFixed(2));
 }
 
 // --- Schwerkraft und Zuendung --------------------------------------------
@@ -213,7 +220,7 @@ function stat(value, fallback = NaN) {
     weapon.ammo === WEAPONS.minigun.magazineSize - 1,
     String(weapon.ammo));
 
-  check('Feuerrate greift (65 ms)', weapon.tryFire(470, context) === false);
+  check('Feuerrate greift (55 ms)', weapon.tryFire(470, context) === false);
 
   // Abzug loslassen: nach 280 ms faellt die Drehzahl
   weapon.update(800);
@@ -313,7 +320,9 @@ function stat(value, fallback = NaN) {
   check('Rakete startet langsam', rocket.projectileSpeed < rocket.maxSpeed,
     `${rocket.projectileSpeed} -> ${rocket.maxSpeed}`);
   check('Rakete zuendet mit acceleration', rocket.acceleration > 0, String(rocket.acceleration));
-  check('Rakete explodiert', rocket.explosionRadius > 0, String(rocket.explosionRadius));
+  check('Rakete explodiert grossflaechig', rocket.explosionRadius >= 5,
+    String(rocket.explosionRadius));
+  check('Rakete toetet mit einem Treffer', rocket.damage >= 100, String(rocket.damage));
 
   const shotgun: WeaponStats = WEAPONS.shotgun;
   check('Schrot feuert zwoelf Projektile', shotgun.projectilesPerShot === 12,
@@ -326,8 +335,10 @@ function stat(value, fallback = NaN) {
   check('Schrot-Garbe wiegt 144 Schaden', shotgun.damage * shotgun.projectilesPerShot === 144,
     String(shotgun.damage * shotgun.projectilesPerShot));
   check('Schrot durchschlaegt keine Wand', shotgun.pierce === 0, String(shotgun.pierce));
-  check('keine Waffe durchschlaegt Waende',
-    WEAPON_ORDER.every((id) => WEAPONS[id].pierce === 0));
+  check('nur die Minigun durchschlaegt Waende',
+    WEAPONS.minigun.pierce === 1 &&
+      WEAPON_ORDER.filter((id) => id !== 'minigun').every((id) => WEAPONS[id].pierce === 0),
+    String(WEAPONS.minigun.pierce));
   check('Schrot verliert massiv auf Distanz', shotgun.damageFalloffMin <= 0.15,
     String(shotgun.damageFalloffMin));
 
@@ -347,11 +358,13 @@ function stat(value, fallback = NaN) {
   const dps = (weapon: WeaponStats): number =>
     (weapon.damage * weapon.projectilesPerShot) / (weapon.fireRateMs / 1000);
 
-  check('Pistole liegt bei etwa 82 DPS', Math.abs(dps(WEAPONS.pistol) - 81.8) < 1.5,
+  check('Pistole liegt bei etwa 54 DPS', Math.abs(dps(WEAPONS.pistol) - 54.2) < 1,
     dps(WEAPONS.pistol).toFixed(1));
+  check('Pistole braucht acht Treffer fuer einen Abschuss',
+    Math.ceil(100 / WEAPONS.pistol.damage) === 8, String(WEAPONS.pistol.damage));
   check('Blaster liegt bei 120 DPS', Math.abs(dps(WEAPONS.blaster) - 120) < 1,
     dps(WEAPONS.blaster).toFixed(1));
-  check('Minigun liegt bei etwa 108 DPS', Math.abs(dps(WEAPONS.minigun) - 107.7) < 1.5,
+  check('Minigun liegt bei etwa 164 DPS', Math.abs(dps(WEAPONS.minigun) - 163.6) < 2,
     dps(WEAPONS.minigun).toFixed(1));
   check('Schrot bringt 160 DPS im Nahkampf', Math.abs(dps(WEAPONS.shotgun) - 160) < 1,
     dps(WEAPONS.shotgun).toFixed(1));

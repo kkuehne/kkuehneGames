@@ -27,7 +27,7 @@ const failures = [];
  * Frueher standen beide Spieler im Arenazentrum. Dort steht jetzt der
  * Wachturm: der Tunnel im Erdgeschoss hat niedrige Waende, die eine Kugel auf
  * Augenhoehe abfangen. Die Schusslinie liegt deshalb im freien Nordfeld -
- * getestet wird unveraendert dasselbe (18 Schaden, sechs Treffer, Respawn).
+ * getestet wird unveraendert dasselbe (13 Schaden, acht Treffer, Respawn).
  */
 const SHOT_A = { x: 0, z: 24 };
 const SHOT_B = { x: 0, z: 18 };
@@ -35,9 +35,9 @@ const SHOT_B = { x: 0, z: 18 };
 // Notbremse: offene Socket-Verbindungen halten Node sonst am Leben,
 // wenn ein Fehler mitten im Test auftritt.
 const watchdog = setTimeout(() => {
-  console.error('Abbruch: Gesamtlaufzeit ueberschritten (75 s)');
+  console.error('Abbruch: Gesamtlaufzeit ueberschritten (100 s)');
   process.exit(1);
-}, 75000);
+}, 100000);
 
 function check(label, condition, extra) {
   const mark = condition ? 'OK  ' : 'FAIL';
@@ -145,7 +145,7 @@ async function main() {
 
   const pistolShots = collectProjectiles(roomA.state);
   check('Pistole erzeugt ein Projektil', pistolShots.length === 1, String(pistolShots.length));
-  check('Pistole macht 18 Schaden', pistolShots[0]?.damage === 18, String(pistolShots[0]?.damage));
+  check('Pistole macht 13 Schaden', pistolShots[0]?.damage === 13, String(pistolShots[0]?.damage));
   check('Projektil kennt seine Waffe', pistolShots[0]?.weaponId === 'pistol', pistolShots[0]?.weaponId);
   const pistolSpeed = pistolShots[0]
     ? Math.hypot(pistolShots[0].vx, pistolShots[0].vy, pistolShots[0].vz)
@@ -261,9 +261,9 @@ async function main() {
   console.log('');
   console.log('-- ProjekTile beschaedigen Bauteile --');
 
-  // 18 Schaden je Treffer; das Magazin laedt automatisch nach, deshalb
+  // 13 Schaden je Treffer; das Magazin laedt automatisch nach, deshalb
   // zeitbasiert schiessen, bis die Wand faellt (hoechstens 10 s).
-  const wallDeadline = Date.now() + 10000;
+  const wallDeadline = Date.now() + 14000;
   while (findWall(roomA.state) && Date.now() < wallDeadline) {
     const shooter = roomA.state.players.get(roomA.sessionId);
     if (shooter && shooter.ammo === 0) roomA.send('reload', {});
@@ -288,9 +288,21 @@ async function main() {
     JSON.stringify(farBuild).slice(0, 90)
   );
 
-  // --- Treffer mit 18 Schaden ---
+  // --- Treffer mit 13 Schaden ---
   console.log('');
-  console.log('-- Schuss zieht 18 Lebenspunkte --');
+  console.log('-- Schuss zieht 13 Lebenspunkte --');
+
+  // Der Wandbeschuss kann das Magazin leergeschossen haben - erst nachladen,
+  // sonst faellt der naechste Schuss in die Nachladezeit und trifft nie.
+  await waitFor(
+    'Pistole ist geladen',
+    () => {
+      const me = roomA.state.players.get(roomA.sessionId);
+      if (!me.isReloading && me.ammo < 4) roomA.send('reload', {});
+      return me.ammo >= 4;
+    },
+    8000
+  ).catch(() => null);
 
   const hitPromise = once(roomA, 'player-hit');
 
@@ -303,13 +315,13 @@ async function main() {
 
   const hit = await hitPromise.catch((error) => ({ error: error.message }));
   check('Treffer wird gemeldet', !hit.error && hit.id === roomB.sessionId, JSON.stringify(hit));
-  check('Schaden betraegt 18', !hit.error && hit.hp === 82, String(hit.hp));
+  check('Schaden betraegt 13', !hit.error && hit.hp === 87, String(hit.hp));
 
-  await waitFor('HP 82 im Zustand', () => roomA.state.players.get(roomB.sessionId).hp === 82);
+  await waitFor('HP 87 im Zustand', () => roomA.state.players.get(roomB.sessionId).hp === 87);
 
   // --- Eliminierung ---
   console.log('');
-  console.log('-- Sechs Treffer eliminieren --');
+  console.log('-- Acht Treffer eliminieren --');
 
   const eliminatedPromise = once(roomA, 'player-eliminated');
 
@@ -317,8 +329,8 @@ async function main() {
   roomB.send('switch-weapon', { weaponId: 'shotgun' });
   await waitFor('B hat die Schrotflinte', () => roomB.state.players.get(roomB.sessionId).currentWeaponId === 'shotgun', 2000);
 
-  for (let shot = 0; shot < 5; shot += 1) {
-    await sleep(240);
+  for (let shot = 0; shot < 7; shot += 1) {
+    await sleep(260);
     if (shot < 2) roomB.send('state', { x: SHOT_B.x, y: 0, z: SHOT_B.z, ry: 0 });
     roomA.send('shoot', { x: SHOT_A.x, y: 1.15, z: SHOT_A.z, dx: 0, dy: 0, dz: -1 });
   }
@@ -329,7 +341,7 @@ async function main() {
 
   await waitFor('B ist tot im Zustand', () => roomA.state.players.get(roomB.sessionId).alive === false);
   const deadPlayer = roomA.state.players.get(roomB.sessionId);
-  check('0 HP nach sechs Treffern', deadPlayer.hp === 0, String(deadPlayer.hp));
+  check('0 HP nach acht Treffern', deadPlayer.hp === 0, String(deadPlayer.hp));
   check('respawnAt ist gesetzt', deadPlayer.respawnAt > Date.now() - 1000, new Date(deadPlayer.respawnAt).toISOString());
 
   // --- Toter Spieler ist eingefroren ---
@@ -441,10 +453,10 @@ async function main() {
   });
   check('Bots bewegen sich durch die Arena', moved >= 2, `${moved} von 3`);
 
-  // Einen Bot erlegen: ein Sniper-Treffer (105 Schaden) beendet ihn sofort.
-  // Auf der grossen Karte kaempfen die Bots auch gegeneinander - angezielt wird
-  // deshalb jeweils der naechste lebende Bot. Geprueft wird die Regel, nicht die
-  // Identitaet des Opfers: genau ein Punkt, und zwar fuer den Schuetzen.
+  // Einen Bot erlegen: Sniper-Schuss aus 18 m. Auf "leicht" schiessen Bots nur
+  // bis 14 m weit - der Testclient steht ausserhalb ihrer Reichweite, der
+  // Sniper trifft mit Scope trotzdem. Ist der Client gerade tot, wird der
+  // Versuch uebersprungen: tote Spieler duerfen nicht schiessen.
   const scoresBefore = new Map(
     [...botRoom.state.players.values()].map((player) => [player.id, player.score])
   );
@@ -452,29 +464,38 @@ async function main() {
   const eliminations = [];
   botRoom.onMessage('player-eliminated', (message) => eliminations.push(message));
 
-  const myScore = () => botRoom.state.players.get(botRoom.sessionId).score;
-
   botRoom.send('switch-weapon', { weaponId: 'sniper' });
   await sleep(300);
 
-  for (let attempt = 0; attempt < 8 && myScore() === myScoreBefore; attempt += 1) {
-    const target = [...botRoom.state.players.values()].find((player) => player.isBot && player.alive);
-    if (!target) break;
+  const myKill = () => eliminations.some((message) => message.byId === botRoom.sessionId);
 
-    // 0,9 m vor dem Bot: keine Wand eines Bot-Bauwerks (TURTLE-Box) passt dazwischen
-    botRoom.send('state', { x: target.x, y: 0, z: target.z + 0.9, ry: 0 });
-    await sleep(80);
-    // zoom: true -> Zielfernrohr-Streuung (0,001 rad), der Treffer sitzt
+  for (let attempt = 0; attempt < 12 && !myKill(); attempt += 1) {
+    const me = botRoom.state.players.get(botRoom.sessionId);
+    if (!me || !me.alive) {
+      await sleep(700);
+      continue;
+    }
+
+    const bots = [...botRoom.state.players.values()].filter((player) => player.isBot && player.alive);
+    const target = bots[attempt % Math.max(1, bots.length)];
+    if (!target) {
+      await sleep(300);
+      continue;
+    }
+
+    // 18 m vor dem Bot aufstellen und mit Scope schiessen
+    botRoom.send('state', { x: target.x, y: 0, z: target.z + 18, ry: 0 });
+    await sleep(90);
     botRoom.send('shoot', {
       x: target.x,
       y: 1.15,
-      z: target.z + 0.9,
+      z: target.z + 18,
       dx: 0,
       dy: 0,
       dz: -1,
       zoom: true,
     });
-    await sleep(420);
+    await sleep(650);
   }
 
   const meAfter = botRoom.state.players.get(botRoom.sessionId);
@@ -482,26 +503,19 @@ async function main() {
   const victim = kill ? botRoom.state.players.get(kill.id) : null;
 
   check('eigener Abschuss wird gemeldet', Boolean(kill), kill ? `${kill.name}` : 'keine Meldung');
-  check(
-    'Abschuss gibt genau einen Punkt',
+  check('Abschuss gibt genau einen Punkt',
     meAfter.score === myScoreBefore + 1,
-    `${myScoreBefore} -> ${meAfter.score}`
-  );
-  check(
-    'Eliminierter Bot liegt bei 0 HP',
+    `${myScoreBefore} -> ${meAfter.score}`);
+  check('Eliminierter Bot liegt bei 0 HP',
     Boolean(victim) && victim.alive === false && victim.hp === 0,
-    victim ? `${victim.hp} HP / alive=${victim.alive}` : 'kein Opfer'
-  );
+    victim ? `${victim.hp} HP / alive=${victim.alive}` : 'kein Opfer');
 
   await waitFor('Bot wird wiederbelebt', () => Boolean(victim) && victim.alive === true, 6000).catch(
     () => null
   );
-  check(
-    'Bot lebt nach drei Sekunden wieder',
+  check('Bot lebt nach drei Sekunden wieder',
     Boolean(victim) && victim.alive === true && victim.hp === 100,
-    victim ? `${victim.hp} HP / alive=${victim.alive}` : 'kein Opfer'
-  );
-
+    victim ? `${victim.hp} HP / alive=${victim.alive}` : 'kein Opfer');
   botRoom.leave(true);
 
   console.log('');

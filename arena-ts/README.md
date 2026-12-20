@@ -286,20 +286,20 @@ Drei Waffen, definiert in `shared/weapons/WeaponTypes.ts` (`WeaponStats`):
 
 | Waffe | Taste | Schaden | Feuerrate | Tempo | Magazin | Ballistik |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Pistole** | 1 | 18 | 220 ms | 55 | 12 | leichter Fall, Abfall ab 16 m · 82 DPS |
+| **Pistole** | 1 | 13 | 240 ms | 55 | 12 | Notnagel: acht Treffer pro Abschuss, Abfall ab 14 m auf 65 % · 54 DPS |
 | **Schrotflinte** | 2 | 12 × 12 | 900 ms | 30 | 6 | Garbe 144, starker Fall, ab 16 m nur 15 % · 160 DPS nah |
 | **Blaster** | 3 | 12 | 100 ms | 46 | 24 | gerade, kein Abfall, Dauerfeuer · 120 DPS |
 | **Scharfschütze** | 4 | 105 | 1450 ms | 120 | 5 | One-Shot, deutlicher Bullet Drop, nur im Scope präzise |
-| **Minigun** | 5 | 7 | 65 ms | 70 | 150 | 450 ms Anlauf, Dauerfeuer · 108 DPS |
-| **Raketenwerfer** | 6 | 75 + Splash | 1500 ms | 20 → 60 | 3 | Parabel + Zündung, Explosion mit 4,5 m Radius |
+| **Minigun** | 5 | 9 | 55 ms | 80 | 200 | 450 ms Anlauf, Durchschlag durch eine Wand · 164 DPS |
+| **Raketenwerfer** | 6 | 125 + Splash | 1600 ms | 18 → 60 | 3 | Parabel + Zündung, ein Treffer tötet, 5,5 m Radius |
 
 Die Schrotflinte ist die Nahkampf-Waffe: eine Garbe aus 12 Schroten macht auf
 kurze Distanz 144 Schaden (One-Shot) – ab 5 m verliert jedes Schrot linear bis
 16 m auf 15 % (1,8). Dafür 900 ms zwischen den Schüssen, und der Träger läuft
 6 % schneller, um den Nahkampf zu erzwingen. Der Blaster ist das Gegenteil: viele
-schnelle Schüsse ohne Abfall. Die Pistole ist bewusst die schwächste Waffe im
-Spiel (82 DPS), der Sniper tötet mit einem Treffer, ist ohne Zielfernrohr aber
-unbrauchbar gestreut.
+schnelle Schüsse ohne Abfall. Die Pistole ist der Notnagel: 13 Schaden, acht
+Treffer pro Abschuss (54 DPS). Der Sniper tötet mit einem Treffer, ist ohne
+Zielfernrohr aber unbrauchbar gestreut.
 
 ### Ballistik pro Projektil
 
@@ -329,10 +329,11 @@ Rapier-Collider. Wer auf einem zerstörten Boden oder einer Rampe stand, fällt 
 nächsten Physikschritt herunter. Die statischen Arena-Kisten und der Arena-Boden
 sind keine Bauteile und bleiben unzerstörbar.
 
-**Durchschlag:** Der Strahl *könnte* hinter einem Bauteil weiterlaufen
-(`traceShot`, `PIERCE_RETENTION = 0,6`), aber **keine Waffe nutzt das mehr** –
-`pierce` steht bei allen sechs auf 0. Eine gebaute Wand stoppt also jede Kugel,
-Schrot eingeschlossen, und schützt dahinter. Der Mechanismus bleibt für spätere
+**Durchschlag:** Der Strahl *kann* hinter einem Bauteil weiterlaufen
+(`traceShot`, `PIERCE_RETENTION = 0,6`). Nur die **Minigun** nutzt das
+(`pierce = 1`, 60 % Restenergie) — sie ist die Waffe gegen Kisten und
+turtelnde Bots. Die anderen fünf stoppen an der ersten Wand, Schrot
+eingeschlossen, und schützen dahinter. Der Mechanismus bleibt für spätere
 Waffen (z. B. panzerbrechend) im Code und ist getestet.
 
 Punkte gibt es pro **Eliminierung genau einen** (nie für Eigenbeschuss). Der
@@ -831,7 +832,7 @@ und Scoreboard funktionieren unverändert.
 
 ## Spielregeln
 
-- 100 HP, ein Treffer kostet 25 HP (vier Treffer eliminieren)
+- 100 HP, ein Pistolentreffer kostet 13 HP (acht Treffer eliminieren)
 - Bei 0 HP: „Eliminiert! Respawn in 3…", danach 100 HP an zufälligem Startpunkt
 - Eliminierte sind eingefroren: kein Laufen, kein Schießen, nicht treffbar
 - Über jedem Mitspieler schwebt ein Lebensbalken (grün → gelb → rot)
