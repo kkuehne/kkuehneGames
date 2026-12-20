@@ -76,6 +76,21 @@
         <h1>🎯 Arena TS</h1>
         <p class="join-label">Wie heißt du?</p>
         <input id="joinName" type="text" maxlength="16" autocomplete="off" placeholder="Spielername" />
+
+        <!-- Charakter-Auswahl: Skin, Akzentfarbe, Rucksack -->
+        <div class="join-look">
+          <p class="join-label small">Dein Charakter</p>
+          <div id="skinChoices" class="choice-row" role="group" aria-label="Skin"></div>
+          <div class="choice-line">
+            <span class="choice-caption">Akzent</span>
+            <div id="accentChoices" class="swatch-row" role="group" aria-label="Akzentfarbe"></div>
+          </div>
+          <div class="choice-line">
+            <span class="choice-caption">Rucksack</span>
+            <div id="backpackChoices" class="choice-row tight" role="group" aria-label="Rucksack"></div>
+          </div>
+        </div>
+
         <button id="joinButton">Arena betreten</button>
         <p id="joinError" class="join-error"></p>
         <p class="hint">Max. 16 Zeichen · wird gespeichert</p>

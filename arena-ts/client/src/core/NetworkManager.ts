@@ -85,7 +85,9 @@ export class NetworkManager {
     /** Nur fuer Tests: alle Waffen von Anfang an frei */
     unlockAll?: boolean,
     /** Fester Karten-Seed (Tests, Wiederholung einer Karte) */
-    seed?: number
+    seed?: number,
+    /** Aussehen der Figur (Skin, Akzentfarbe, Rucksack) */
+    look?: { skinId: string; accentColor: string; backpackId: string }
   ): Promise<Room<GameState>> {
     const room = await this.client.joinOrCreate<GameState>(NETWORK.roomName, {
       name: playerName,
@@ -93,6 +95,9 @@ export class NetworkManager {
       bots,
       unlockAll,
       seed,
+      skinId: look?.skinId,
+      accentColor: look?.accentColor,
+      backpackId: look?.backpackId,
     });
     this.room = room;
     return room;
@@ -104,6 +109,11 @@ export class NetworkManager {
 
   public get sessionId(): string {
     return this.room?.sessionId ?? '';
+  }
+
+  /** ID des aktuellen Raums (z. B. fuer Pruefskripte, die beitreten wollen). */
+  public get roomId(): string {
+    return this.room?.roomId ?? '';
   }
 
   public get connected(): boolean {

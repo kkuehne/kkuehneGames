@@ -8,6 +8,7 @@ import {
 } from '@arena/shared/ai/BotDifficulty';
 import type { CharacterHandle, PhysicsWorld } from '@arena/shared/physics/PhysicsWorld';
 import { WEAPONS, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
+import type { SkinConfig } from '@arena/shared/customization/SkinConfig';
 import { ALL_WEAPON_MASK } from '@arena/shared/loot/LootTypes';
 
 import { Player } from '../schema/GameState.ts';
@@ -43,6 +44,8 @@ export interface BotOptions {
   spawnZ: number;
   weaponId: WeaponId;
   difficulty?: BotDifficultyId;
+  /** Aussehen des Bots (Skin, Akzent, Rucksack) */
+  look?: Partial<SkinConfig>;
 }
 
 const TELEPORT_THRESHOLD = 3;
@@ -92,6 +95,11 @@ export class BotController {
     this.player.name = options.name;
     this.player.color = 0xef4444; // rote Figuren
     this.player.isBot = true;
+    // Skin unterscheidet die Bots zusaetzlich zur roten Teamfarbe
+    const look = options.look ?? {};
+    if (look.skinId) this.player.skinId = look.skinId;
+    if (look.accentColor) this.player.accentColor = look.accentColor;
+    if (look.backpackId) this.player.backpackId = look.backpackId;
     this.player.x = options.spawnX;
     this.player.y = 0;
     this.player.z = options.spawnZ;

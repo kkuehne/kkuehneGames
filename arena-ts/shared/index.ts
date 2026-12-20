@@ -6,3 +6,4 @@ export * from './building/BuildingConfig.ts';
 export * from './building/BuildingMath.ts';
 export * from './building/BuildSnapping.ts';
 export * from './ai/BotDifficulty.ts';
+export * from './customization/SkinConfig.ts';

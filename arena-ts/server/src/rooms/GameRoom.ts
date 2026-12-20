@@ -38,6 +38,7 @@ import {
   getBotDifficulty,
   isBotDifficultyId,
 } from '@arena/shared/ai/BotDifficulty';
+import { normalizeSkinConfig } from '@arena/shared/customization/SkinConfig';
 
 import { BuildingPieceSchema, GameState, Player, Projectile } from '../schema/GameState.ts';
 import { BuildingSystem, type BuildRejection, type BuildRequest } from '../building/BuildingSystem.ts';
@@ -95,6 +96,12 @@ export interface JoinOptions {
   unlockAll?: boolean;
   /** Fester Karten-Seed (Tests, Wiederholung einer Karte); sonst zufaellig */
   seed?: number;
+  /** Charakter-Skin: 'ranger' | 'cyber' | 'heavy' | 'scout' */
+  skinId?: string;
+  /** Akzentfarbe: 'cyan' | 'yellow' | 'magenta' | 'lime' | 'orange' | 'violet' */
+  accentColor?: string;
+  /** Rucksack: 'jetpack' | 'ammo_pack' | 'none' */
+  backpackId?: string;
 }
 
 /** Nachricht zum Umschalten der Schwierigkeit */
@@ -318,6 +325,15 @@ export class GameRoom extends Room<GameState> {
     player.id = client.sessionId;
     player.name = sanitizePlayerName(options.name, this.joinedCount);
     player.color = PLAYER_COLORS[(this.joinedCount - 1) % PLAYER_COLORS.length] ?? PLAYER_COLORS[0]!;
+    // Aussehen kommt vom Client; unbekannte Werte ersetzt der Normalisierer
+    const look = normalizeSkinConfig({
+      skinId: options.skinId,
+      accentColor: options.accentColor,
+      backpackId: options.backpackId,
+    });
+    player.skinId = look.skinId;
+    player.accentColor = look.accentColor;
+    player.backpackId = look.backpackId;
     player.x = spawn.x;
     player.y = 0;
     player.z = spawn.z;

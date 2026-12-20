@@ -66,6 +66,14 @@ export class Player extends Schema {
   /** Zeitstempel (ms), ab dem wiederbelebt wird; 0 = lebt */
   @type('number') respawnAt: number = 0;
 
+  // --- Aussehen ---------------------------------------------------------
+  /** Charakter-Skin: 'ranger' | 'cyber' | 'heavy' | 'scout' */
+  @type('string') skinId: string = 'ranger';
+  /** Akzentfarbe fuer Visier und Leisten: 'cyan' | 'yellow' | ... */
+  @type('string') accentColor: string = 'cyan';
+  /** Rucksack: 'jetpack' | 'ammo_pack' | 'none' */
+  @type('string') backpackId: string = 'ammo_pack';
+
   // --- Waffen -----------------------------------------------------------
   /** Aktive Waffe ('pistol' | 'shotgun' | 'blaster') */
   @type('string') currentWeaponId: string = 'pistol';

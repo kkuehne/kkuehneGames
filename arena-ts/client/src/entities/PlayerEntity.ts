@@ -2,20 +2,38 @@ import * as THREE from 'three';
 
 import { PLAYER } from '@arena/shared/config/GameConfig';
 import type { Player } from '@arena/shared/schema/GameState';
+import {
+  normalizeSkinConfig,
+  type SkinConfig,
+} from '@arena/shared/customization/SkinConfig';
 import { DEFAULT_WEAPON_ID, isWeaponId, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
 
 import { WeaponAttachment } from '../weapons/WeaponAttachment.ts';
 import { Nameplate3D } from '../components/Nameplate3D.ts';
 import { HealthBar3D } from './HealthBar3D.ts';
+import { CharacterRig } from './CharacterRig.ts';
+import { CharacterAnimator, type CharacterMotion } from './CharacterAnimator.ts';
 
-const COLOR_PENDING = 0xffffff;
+/** Was der Aufrufer ueber die Bewegung weiss (fehlt bei Mitspielern). */
+export interface PlayerVisualMotion {
+  grounded?: boolean;
+  verticalSpeed?: number;
+  /** Blickneigung, positiv = nach unten */
+  pitch?: number;
+}
+
+/** Ueber dieser Geschwindigkeit ist es ein Respawn/Teleport, kein Laufen. */
+const TELEPORT_SPEED = 25;
+/** Ab dieser Hoehendifferenz pro Frame gilt eine Figur als in der Luft. */
+const AIRBORNE_STEP = 0.12;
 
 /**
  * PlayerEntity - eine Spielfigur im 3D-Raum.
  *
- * Kapsel mit Visier, Schulterplatte, Namensschild und einem wiederverwendbaren
- * HealthBar3D. Fuer den eigenen Spieler laesst sich die Figur direkt setzen,
- * fuer Mitspieler wird zwischen den Server-Snapshots interpoliert.
+ * Statt einer Kapsel traegt sie einen modularen `CharacterRig` (Skin, Akzent,
+ * Rucksack) mit Waffe in der Hand, dazu Namensschild und Lebensbalken. Der
+ * `CharacterAnimator` laeuft, springt und zuckt bei Treffern anhand der
+ * tatsaechlichen Bewegung; die Hitbox bleibt die Rapier-Kapsel des Servers.
  */
 export class PlayerEntity {
   public readonly group: THREE.Group;
@@ -31,11 +49,19 @@ export class PlayerEntity {
   public name: string;
   public isBot = false;
   public weaponId: WeaponId = DEFAULT_WEAPON_ID;
+  /** Aktuell dargestellter Look */
+  public look: SkinConfig;
 
-  private readonly bodyMaterial: THREE.MeshStandardMaterial;
+  private rig: CharacterRig;
+  private animator: CharacterAnimator;
 
+  private color = 0xffffff;
   private readonly targetPosition = new THREE.Vector3();
   private targetRotationY = 0;
+
+  /** Fuer die Geschwindigkeitsmessung der Animation */
+  private readonly previousPosition = new THREE.Vector3();
+  private visualSpeed = 0;
 
   constructor(player: Player, isLocal: boolean) {
     this.id = player.id;
@@ -46,57 +72,31 @@ export class PlayerEntity {
 
     this.group = new THREE.Group();
     this.group.position.set(player.x, player.y, player.z);
+    this.previousPosition.copy(this.group.position);
 
-    this.bodyMaterial = new THREE.MeshStandardMaterial({
-      color: COLOR_PENDING,
-      roughness: 0.42,
-      metalness: 0.3,
-      emissive: COLOR_PENDING,
-      emissiveIntensity: 0.18,
+    this.look = normalizeSkinConfig({
+      skinId: player.skinId,
+      accentColor: player.accentColor,
+      backpackId: player.backpackId,
     });
 
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 0.8, 8, 18), this.bodyMaterial);
-    body.position.y = 0.98;
-    body.castShadow = true;
-    this.group.add(body);
+    this.rig = new CharacterRig(this.look, player.color);
+    this.group.add(this.rig.group);
+    this.animator = new CharacterAnimator(this.rig);
 
-    const visorMaterial = new THREE.MeshStandardMaterial({
-      color: 0x08111f,
-      emissive: 0xbfe9ff,
-      emissiveIntensity: 1.6,
-      roughness: 0.2,
-      metalness: 0.6,
-    });
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.2, 0.12), visorMaterial);
-    visor.position.set(0, 1.34, -0.34);
-    visor.castShadow = true;
-    this.group.add(visor);
-
-    const shoulderMaterial = new THREE.MeshStandardMaterial({
-      color: COLOR_PENDING,
-      roughness: 0.5,
-      metalness: 0.45,
-      emissive: COLOR_PENDING,
-      emissiveIntensity: 0.1,
-    });
-    const shoulder = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.16, 0.34), shoulderMaterial);
-    shoulder.position.set(0, 1.12, 0);
-    shoulder.castShadow = true;
-    this.group.add(shoulder);
-
-    const feetMaterial = new THREE.MeshStandardMaterial({ color: 0x101a2b, roughness: 0.7 });
-    const feet = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.42, 0.14, 16), feetMaterial);
-    feet.position.y = 0.07;
-    feet.castShadow = true;
-    this.group.add(feet);
+    // Waffe sitzt am Anhaengepunkt der Brust - der Rig haelt sie mit beiden Haenden
+    this.weapon = new WeaponAttachment(player.color);
+    this.weapon.group.position.set(0, 0, 0);
+    this.weapon.group.rotation.set(0, 0, 0);
+    this.rig.weaponMount.add(this.weapon.group);
 
     // Namensschild oberhalb des Lebensbalkens
-    this.nameplate = new Nameplate3D({ offsetY: 3.25 });
+    this.nameplate = new Nameplate3D({ offsetY: 2.3 });
     this.group.add(this.nameplate.sprite);
 
     // Lebensbalken (beim eigenen Spieler nicht noetig - der steht im HUD)
     this.healthBar = new HealthBar3D(PLAYER.maxHp, {
-      offsetY: 2.75,
+      offsetY: 2.02,
       initialValue: player.hp,
     });
     this.healthBar.setVisible(!isLocal);
@@ -105,8 +105,6 @@ export class PlayerEntity {
     this.setName(player.name);
     this.setColor(player.color);
 
-    this.weapon = new WeaponAttachment(player.color);
-    this.group.add(this.weapon.group);
     this.setWeapon(player.currentWeaponId);
 
     this.syncFromState(player, true);
@@ -124,16 +122,33 @@ export class PlayerEntity {
   }
 
   public setColor(color: number): void {
-    this.bodyMaterial.color.setHex(color);
-    this.bodyMaterial.emissive.setHex(color);
+    this.color = color;
+    this.rig.setColor(color);
     this.weapon?.setColor(color);
+  }
 
-    const shoulder = this.group.children[2];
-    if (shoulder instanceof THREE.Mesh) {
-      const material = shoulder.material as THREE.MeshStandardMaterial;
-      material.color.setHex(color);
-      material.emissive.setHex(color);
+  /**
+   * Skin, Akzentfarbe oder Rucksack wechseln.
+   *
+   * Ein neuer Skin baut den Rig neu (andere Masse), eine neue Akzentfarbe
+   * genuegt als Materialwechsel. Die Waffe wandert mit.
+   */
+  public setLook(next: SkinConfig): void {
+    const skinChanged = next.skinId !== this.look.skinId || next.backpackId !== this.look.backpackId;
+    const accentChanged = next.accentColor !== this.look.accentColor;
+
+    this.look = { ...next };
+    if (skinChanged) {
+      this.weapon.group.removeFromParent();
+      this.rig.dispose();
+      this.rig = new CharacterRig(this.look, this.color);
+      this.group.add(this.rig.group);
+      this.rig.weaponMount.add(this.weapon.group);
+      this.animator = new CharacterAnimator(this.rig);
+      return;
     }
+
+    if (accentChanged) this.rig.setAccent(next.accentColor);
   }
 
   /** Waffe anhand der Serverangabe wechseln (unbekannte Werte werden ignoriert). */
@@ -149,9 +164,16 @@ export class PlayerEntity {
   }
 
   public setAlive(alive: boolean): void {
+    if (alive === this.alive) return;
     this.alive = alive;
     this.group.visible = alive;
     this.healthBar.setVisible(alive && !this.isLocal);
+    if (alive) this.animator.reset();
+  }
+
+  /** Kurzes Zucken beim Treffer (Oberkoerper, Visier-Gluehen). */
+  public flinch(): void {
+    this.animator.flinch(1);
   }
 
   /** Uebernimmt Serverwerte. `immediate` setzt ohne Interpolation. */
@@ -162,12 +184,57 @@ export class PlayerEntity {
     if (immediate) {
       this.group.position.copy(this.targetPosition);
       this.group.rotation.y = this.targetRotationY;
+      this.previousPosition.copy(this.targetPosition);
     }
 
     this.setHealth(player.hp);
     this.setAlive(player.alive);
     this.setWeapon(player.currentWeaponId);
     this.setName(player.name, player.isBot);
+
+    const look = normalizeSkinConfig({
+      skinId: player.skinId,
+      accentColor: player.accentColor,
+      backpackId: player.backpackId,
+    });
+    if (
+      look.skinId !== this.look.skinId ||
+      look.accentColor !== this.look.accentColor ||
+      look.backpackId !== this.look.backpackId
+    ) {
+      this.setLook(look);
+    }
+  }
+
+  /**
+   * Animation und Waffenmechanik pro Frame.
+   *
+   * Die Geschwindigkeit wird aus der tatsaechlichen Positionsaenderung
+   * gemessen - so laufen eigene Figur, interpolierte Mitspieler und Bots mit
+   * demselben Code, ohne dass Tempo uebertragen werden muss.
+   */
+  public update(delta: number, motion: PlayerVisualMotion = {}): void {
+    const dx = this.group.position.x - this.previousPosition.x;
+    const dz = this.group.position.z - this.previousPosition.z;
+    const dy = this.group.position.y - this.previousPosition.y;
+    this.previousPosition.copy(this.group.position);
+
+    let speed = delta > 0 ? Math.hypot(dx, dz) / delta : 0;
+    if (speed > TELEPORT_SPEED) speed = 0;
+    this.visualSpeed += (speed - this.visualSpeed) * Math.min(1, delta * 12);
+
+    const grounded = motion.grounded ?? Math.abs(dy) < AIRBORNE_STEP;
+    const verticalSpeed = motion.verticalSpeed ?? (delta > 0 ? dy / delta : 0);
+
+    const state: CharacterMotion = {
+      speed: this.visualSpeed,
+      grounded,
+      verticalSpeed,
+      pitch: motion.pitch ?? 0,
+      alive: this.alive,
+    };
+    this.animator.update(delta, state);
+    this.weapon.update(delta);
   }
 
   /** Direkte Positionierung der eigenen Figur (Client-Vorhersage). */
@@ -192,9 +259,9 @@ export class PlayerEntity {
 
   public dispose(): void {
     this.weapon.dispose();
+    this.rig.dispose();
     this.nameplate.dispose();
     this.healthBar.dispose();
-    this.bodyMaterial.dispose();
     this.group.removeFromParent();
   }
 }

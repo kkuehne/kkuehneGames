@@ -43,7 +43,7 @@ import { RibbonTrail } from '../effects/RibbonTrail.ts';
 import { VfxManager } from '../effects/VfxManager.ts';
 import { AudioManager } from '../audio/AudioManager.ts';
 import { Hud, type ActionHint } from '../ui/Hud.ts';
-import { JoinOverlay } from '../ui/JoinOverlay.ts';
+import { JoinOverlay, loadSavedLook, type JoinSelection } from '../ui/JoinOverlay.ts';
 import { WorldRenderer } from '../map/WorldRenderer.ts';
 import { Minimap, type MinimapPlayer } from '../map/Minimap.ts';
 import { DEFAULT_ENVIRONMENT, EnvironmentBuilder } from '../graphics/EnvironmentBuilder.ts';
@@ -55,6 +55,7 @@ import { WeaponAttachment } from '../weapons/WeaponAttachment.ts';
 import { muzzleFlashColor, muzzleLightPeak } from '../weapons/WeaponMeshFactory.ts';
 import { WeaponJuice } from '../weapons/WeaponJuice.ts';
 import { LOOT, isWeaponUnlocked, rarityStyle, type LootRarity } from '@arena/shared/loot/LootTypes';
+import { normalizeSkinConfig, type SkinConfig } from '@arena/shared/customization/SkinConfig';
 import { CameraController } from './CameraController.ts';
 import { InputController } from './InputController.ts';
 import { NetworkManager } from './NetworkManager.ts';
@@ -215,6 +216,7 @@ export class GameApp {
           mapSize: this.map ? this.map.halfSize * 2 : 0,
           round: this.network?.state?.round ?? 0,
           roundEndsAt: this.network?.state?.roundEndsAt ?? 0,
+          roomId: this.network?.roomId ?? null,
           buildMode: this.buildController.active,
           firstPerson: this.firstPerson,
           hasCharacter: this.character !== null,
@@ -297,23 +299,36 @@ export class GameApp {
 
     this.network = new NetworkManager(GameApp.resolveServerUrl());
 
-    // Erst den Namen abfragen, dann verbinden (?name=... ueberspringt das Overlay)
-    const joinOverlay = new JoinOverlay();
+    // Erst den Namen und den Look abfragen, dann verbinden (?name=... ueberspringt das Overlay)
+    const joinOverlay = new JoinOverlay({
+      initialLook: GameApp.resolveLook(loadSavedLook()),
+    });
     const urlName = new URLSearchParams(window.location.search).get('name');
-    const playerName =
-      urlName && urlName.trim().length > 0
-        ? urlName.trim().slice(0, 16)
-        : await joinOverlay.waitForName();
+    let selection: JoinSelection;
+
+    if (urlName && urlName.trim().length > 0) {
+      selection = {
+        name: urlName.trim().slice(0, 16),
+        ...GameApp.resolveLook(loadSavedLook()),
+      };
+    } else {
+      selection = await joinOverlay.waitForSelection();
+    }
 
     joinOverlay.hide();
 
     try {
       await this.network.connect(
-        playerName,
+        selection.name,
         GameApp.resolveDifficulty(),
         GameApp.resolveBotCount(),
         GameApp.resolveUnlockAll(),
-        GameApp.resolveSeed()
+        GameApp.resolveSeed(),
+        {
+          skinId: selection.skinId,
+          accentColor: selection.accentColor,
+          backpackId: selection.backpackId,
+        }
       );
     } catch (error) {
       console.error('Verbindung fehlgeschlagen:', error);
@@ -343,6 +358,10 @@ export class GameApp {
       if (typeof message.shield === 'number') this.hud.setShield(message.shield);
       this.hud.flashDamage();
       this.hud.setStatus(`getroffen von ${message.byName}`);
+
+      // Treffer-Zucken an der Figur (in der Egoansicht unsichtbar, aber fuer
+      // Mitspieler und die Aussenansicht wichtig)
+      this.entities.get(message.id)?.flinch();
     });
 
     this.network.onEliminated((message) => {
@@ -527,8 +546,17 @@ export class GameApp {
         entity.interpolate(delta);
       }
 
-      // Waffenmechanik laeuft auch bei Mitspielern weiter
-      entity.weapon.update(delta);
+      // Animation aus der tatsaechlichen Bewegung; eigene Werte kommen direkt
+      // aus der Steuerung, damit Sprung und Blickneigung sofort stimmen.
+      if (entity.isLocal) {
+        entity.update(delta, {
+          grounded: this.grounded,
+          verticalSpeed: this.velocityY,
+          pitch: this.input?.pitch ?? 0,
+        });
+      } else {
+        entity.update(delta);
+      }
     });
 
     for (const [key, entity] of this.entities) {
@@ -1515,6 +1543,19 @@ export class GameApp {
 
     const parsed = Number(configured);
     return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : undefined;
+  }
+
+  /**
+   * Look aus der URL: ?skin=cyber&accent=yellow&pack=none.
+   * Ohne Angabe bleibt der gespeicherte Look (localStorage) stehen.
+   */
+  private static resolveLook(saved: SkinConfig): SkinConfig {
+    const params = new URLSearchParams(window.location.search);
+    return normalizeSkinConfig({
+      skinId: params.get('skin') ?? saved.skinId,
+      accentColor: params.get('accent') ?? saved.accentColor,
+      backpackId: params.get('pack') ?? saved.backpackId,
+    });
   }
 
   private static resolveServerUrl(): string {

@@ -8,6 +8,11 @@ import {
 } from '@arena/shared/ai/BotDifficulty';
 import type { PhysicsWorld } from '@arena/shared/physics/PhysicsWorld';
 import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
+import {
+  normalizeSkinConfig,
+  skinForBotName,
+  type SkinConfig,
+} from '@arena/shared/customization/SkinConfig';
 
 import type { GameState, Player } from '../schema/GameState.ts';
 import type { ShotSpec } from '../weapons/BaseWeapon.ts';
@@ -18,12 +23,18 @@ import type { NavGrid } from './NavGrid.ts';
 export interface BotSpawnConfig {
   name: string;
   weaponId: WeaponId;
+  /** Ohne Angabe entscheidet der Name (siehe `skinForBotName`) */
+  look?: Partial<SkinConfig>;
 }
 
+/**
+ * Die drei Standard-Bots. Der Look passt zur Rolle: Rusher schwer gepanzert,
+ * Architekt leicht mit gelbem Akzent, Schraeubchen als Neon-Ninja.
+ */
 const DEFAULT_BOTS: readonly BotSpawnConfig[] = [
   { name: '[BOT] Architekt', weaponId: 'pistol' },
   { name: '[BOT] Rusher', weaponId: 'shotgun' },
-  { name: '[BOT] Rekrut', weaponId: 'blaster' },
+  { name: '[BOT] Schräubchen', weaponId: 'blaster' },
 ];
 
 export interface BotWorldUpdate {
@@ -107,12 +118,16 @@ export class BotManager {
         spawnZ: spawn.z,
         weaponId: config.weaponId,
         difficulty: this.difficultyId,
+        // Reihenfolge: Name zuerst, dann die Angaben der Bot-Liste
+        look: normalizeSkinConfig({ ...skinForBotName(config.name), ...config.look }),
       });
 
       this.bots.set(id, bot);
       state.players.set(id, bot.player);
 
-      console.log(`[BotManager] ${bot.player.name} betritt die Arena (${bot.weaponName})`);
+      console.log(
+        `[BotManager] ${bot.player.name} betritt die Arena (${bot.weaponName}, Skin ${bot.player.skinId})`
+      );
     }
   }
 

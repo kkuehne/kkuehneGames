@@ -45,6 +45,7 @@ arena-ts/
 │   ├── building/BuildingMath.ts    begehbare Flaechen, Wandkollision, Treffer
 │   ├── building/BuildSnapping.ts   3D-Blickpunkt: welches Feld wird gebaut
 │   ├── ai/BotDifficulty.ts     Schwierigkeitsstufen der KI
+│   ├── customization/SkinConfig.ts  vier Skins, sechs Akzentfarben, drei Rucksaecke
 │   ├── physics/PhysicsWorld.ts Rapier-Kapsel: Collider, Charakter, Raycasts
 │   └── utils/ArenaMath.ts      Kollisionen, Kisten, Startpunkte, Streuung
 ├── server/
@@ -73,6 +74,8 @@ arena-ts/
 │       ├── map/Minimap.ts         runde Minimap: Umrisse, Blips, Schuss-Pings
 │       ├── world/ArenaBuilder.ts   Alt-Name, reicht an WorldRenderer weiter
 │       ├── entities/PlayerEntity.ts  Figur + Namensschild + Lebensbalken
+│       ├── entities/CharacterRig.ts  modulare Figur aus Einzelteilen (Skins, Rucksack)
+│       ├── entities/CharacterAnimator.ts  Lauf-Zyklus, Sprung, Vorbeugen, Treffer-Zucken
 │       ├── entities/HealthBar3D.ts   wiederverwendbarer 3D-Lebensbalken
 │       ├── weapons/WeaponAttachment.ts Waffe am Traeger: Mechanik und Animation
 │       ├── weapons/WeaponMeshFactory.ts Bauteile und PBR-Materialien der Waffen
@@ -91,6 +94,7 @@ arena-ts/
 │       └── ui/Hud.ts           HP, Punkte, Waffe/Munition, Baumodus, Todes-Overlay
 ├── scripts/smoke-test.mjs      automatischer Test mit zwei echten Clients
 ├── scripts/world.test.ts       Generator, Spawns, Truhen, Laufwege, Collider
+├── scripts/skin.test.ts        Skins, Akzentfarben, Rucksaecke, Bot-Zuordnung, Schema
 └── scripts/map-round.smoke.mjs Rundenwechsel am echten Server
 ```
 
@@ -108,7 +112,9 @@ arena-ts/
 | `TextureFactory` | prozedurale PBR-Texturen (Beton, Metall, Holz, Gold) als Canvas | Spielregeln |
 | `EnvironmentBuilder` | Sky → PMREM-Environment, Himmelsverlauf, Distanznebel | Netzwerk |
 | `RenderPipeline` | Renderer, `EffectComposer` mit Bloom und ACES-Ausgabe | Spielregeln |
-| `PlayerEntity` | Figur, Farbe, Name, Lebensbalken, Waffe, Interpolation | Netzwerk |
+| `PlayerEntity` | Rig, Skin, Name, Lebensbalken, Waffe, Interpolation, Animation | Netzwerk |
+| `CharacterRig` | Figur aus Einzelteilen: Gelenke, IK-Arme, Helm, Rucksack | Animation, Netzwerk |
+| `CharacterAnimator` | Lauf-Zyklus, Sprung, Vorbeugen, Treffer-Zucken aus der Bewegung | Netzwerk |
 | `HealthBar3D` | Sprite mit Canvas-Textur, Farbe nach HP-Anteil | alles andere |
 | `WeaponAttachment` | 3D-Waffenmodell, tauscht sich beim Waffenwechsel (Körper **und** View-Modell) | Netzwerk, Munition |
 | `Hud` | DOM über der Szene: HP, Punkte, Waffe, Munition, Tod | Three.js |
@@ -280,6 +286,70 @@ hinter der Figur, FOV 72°, der eigene Körper und die getragene Waffe werden si
 Der Blickbereich unterscheidet sich bewusst — in der Egoansicht darf man deutlich
 weiter nach oben und unten schauen (bis ±1,25 rad) als im Orbit der Außenansicht.
 
+## Charaktere: Skins, Akzente, Rucksäcke
+
+Die Spielfigur ist kein Kapsel-Platzhalter mehr, sondern ein **modularer Rig**
+aus Einzelteilen. Die Rapier-Kapsel bleibt die Hitbox – der Rig ist reine
+Darstellung und kostet keine Physik.
+
+`shared/customization/SkinConfig.ts` beschreibt alles in einer Tabelle, die
+Server und Client teilen:
+
+| Skin | Rolle | Bauform |
+| --- | --- | --- |
+| **Ranger** | Taktik-Soldat | Plattenweste, Visierband, Feldrucksack |
+| **Cyber** | Neon-Ninja | schlank, durchgehendes Visier, Stirnfinnen, leuchtende Kanten |
+| **Heavy** | Gepanzerter Juggernaut | breiter Torso, gestapelte Pauldrons, Visierschlitz |
+| **Scout** | Tech-Aufklärer | leichtes Gerüst, Datenbrille, Antenne mit Leuchtspitze |
+
+Dazu **sechs Akzentfarben** (Cyan, Gelb, Magenta, Limette, Orange, Violett) für
+Visier, Zierleisten, Gürtelschnalle und Triebwerksdüsen sowie **drei Rucksäcke**
+(`jetpack` mit zwei Tanks, `ammo_pack` als Munitionskiste mit Gurten, `none`).
+
+Gelenkpositionen sind für alle Skins gleich; nur die Maße der Meshes
+unterscheiden sich. Deshalb sitzen die Hände bei jedem Charakter exakt an der
+Waffe. Die Waffe hängt am `weaponMount` der Brust und wird über eine
+Zwei-Knochen-IK (Ober-/Unterarm, Ellbogen zeigen nach außen) mit **beiden**
+Händen gehalten.
+
+### Server
+
+`Player` trägt drei zusätzliche Felder: `skinId`, `accentColor`, `backpackId`.
+Der Client schickt sie beim Join mit (`joinOrCreate`), `GameRoom` prüft sie mit
+`normalizeSkinConfig()` – unbekannte Werte werden einzeln ersetzt, nie der
+ganze Look verworfen.
+
+Die Bots bekommen ihren Look automatisch nach Namen (`skinForBotName`) oder aus
+der Bot-Liste: **Rusher** = Heavy, **Architekt** = Scout mit gelbem Akzent,
+**Schräubchen** = Cyber mit Jetpack.
+
+### Animation
+
+`CharacterAnimator` erzeugt alles prozedural aus der tatsächlichen Bewegung –
+keine Keyframes, nichts zu synchronisieren:
+
+- **Lauf-Zyklus** über Hüft- und Kniegelenke, Schrittfrequenz aus der
+  Geschwindigkeit (gemessen an der Positionsänderung pro Frame)
+- **Sprung-Pose** in der Luft (Beine angezogen, Arme leicht gehoben)
+- **Sprinten**: Oberkörper neigt sich nach vorn, Hüfte dreht mit
+- **Hoch-/Runterschauen**: Torso und Kopf neigen sich der Blickrichtung nach
+- **Treffer-Zucken**: kurzer Ausschlag in Torso und Kopf, Visier und
+  Akzentleisten glühen für 0,3 s auf
+
+Weil die Geschwindigkeit gemessen wird, laufen eigene Figur, interpolierte
+Mitspieler und Bots mit demselben Code.
+
+### Start-Menü
+
+Unter dem Namensfeld sitzt eine kompakte Auswahl: vier Skin-Chips, sechs
+Farbkreise und drei Rucksack-Chips. Name **und** Look landen in `localStorage`
+(`arena-ts.player-look`), damit der eigene Charakter beim nächsten Start schon
+eingestellt ist. Für Prüfungen lässt sich der Look auch per URL setzen:
+`?skin=cyber&accent=yellow&pack=jetpack`.
+
+`pnpm test:skin` prüft die Tabelle, die Normalisierung, die Bot-Zuordnung und
+die Schema-Vorgaben ohne Server.
+
 ## Waffen-System
 
 Drei Waffen, definiert in `shared/weapons/WeaponTypes.ts` (`WeaponStats`):
@@ -361,7 +431,8 @@ Respawn (dort komplett: Waffe zurück auf Pistole, Munition voll).
 ### Schema
 
 `Player` trägt vier Felder, die automatisch zu allen Clients laufen:
-`currentWeaponId`, `ammo`, `isReloading`, `reloadEndsAt`. Aus `reloadEndsAt`
+`currentWeaponId`, `ammo`, `isReloading`, `reloadEndsAt` – dazu `skinId`,
+`accentColor` und `backpackId` für das Aussehen (siehe *Charaktere*). Aus `reloadEndsAt`
 berechnet der Client seinen Fortschrittsbalken, ohne eigene Timer-Logik.
 `Projectile` trägt Geschwindigkeit (`vx/vy/vz`), Ballistik, Flugstrecke, Optik-Typ
 und Explosionsradius – deshalb fliegt und trifft jede Kugel anders.
@@ -924,6 +995,7 @@ pnpm test:blueprint # 58 Pruefungen: Reihenfolge, 220-ms-Takt, Tor, Festung am R
 pnpm test:follower  # 6 Pruefungen: Follower laeuft in echter Physik um die Kiste
 pnpm test:arena-nav # 26 Pruefungen: Tunnel, Rampe aufs Deck, Bruecke, Ebenen
 pnpm test:ballistics # 81 Pruefungen: Abfall, Schwerkraft, Zuendung, DPS, Scope, Anlauf, Hitze
+pnpm test:skin      # 41 Pruefungen: Skins, Akzentfarben, Rucksaecke, Bot-Looks, Schema
 ```
 
 Navigation im echten Server (Server muss laufen):
