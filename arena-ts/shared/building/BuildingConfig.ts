@@ -74,6 +74,19 @@ export const BUILD_ORDER: readonly BuildPieceType[] = ['wall', 'floor', 'ramp'];
 export const MAX_PIECES = 240;
 
 /**
+ * Turbo-Bau: solange die linke Maustaste im Bau-Modus gehalten wird, setzt der
+ * Client alle 150 ms das naechste gueltige Feld. Der Server benutzt denselben
+ * Wert als Takt, damit nicht jeder zweite Auftrag an der Bremse haengt.
+ */
+export const TURBO_BUILD_INTERVAL_MS = 150;
+
+/** Wie weich die Bauvorschau zwischen zwei Rasterpunkten nachzieht (ms). */
+export const BUILD_PREVIEW_LERP_MS = 60;
+
+/** Einrast-Animation eines frisch platzierten Teils im Client (ms). */
+export const BUILD_PIECE_SNAP_MS = 80;
+
+/**
  * Rasterfelder je Richtung: 60 m Halbbreite / 4 m Feld = 15 Felder.
  *
  * Das Raster ist bei 0 verankert (Feld g reicht von g*4 bis (g+1)*4), deshalb

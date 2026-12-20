@@ -41,7 +41,8 @@ import {
   normalizeBuildAim,
   type BuildAim,
 } from '@arena/shared/building/BuildSnapping';
-import { gridBase, gridCenter } from '@arena/shared/building/BuildingConfig';
+import { gridBase, gridCenter, GRID_HEIGHT, type BuildPieceType } from '@arena/shared/building/BuildingConfig';
+import { TURBO_BUILD_INTERVAL_MS } from '@arena/shared/building/BuildingConfig';
 import { isWeaponId, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
 import {
   ALL_WEAPON_MASK,
@@ -64,7 +65,6 @@ import {
 import { resolveFallLanding, teamHasGliderCarrier } from '@arena/shared/customization/FallDamage';
 import {
   TEAMS,
-  TEAM_KILLS_TO_WIN,
   awardTeamKill,
   isFriendly,
   normalizeGameMode,
@@ -72,7 +72,6 @@ import {
   normalizeTeamId,
   pickBalancedTeam,
   teamName,
-  winningTeam,
   type GameModeId,
   type MatchTeamId,
   type TeamChoice,
@@ -81,6 +80,7 @@ import {
 
 import { BuildingPieceSchema, GameState, Player, Projectile, TeamPack } from '../schema/GameState.ts';
 import { BuildingSystem, type BuildRejection, type BuildRequest } from '../building/BuildingSystem.ts';
+import { MATCH, MatchManager, type MatchPlayerSnapshot, type MatchResult } from '../match/MatchManager.ts';
 import { CharacterMotor, type FallEvent } from './CharacterMotor.ts';
 import { BotManager } from '../ai/BotManager.ts';
 import { NavGrid } from '../ai/NavGrid.ts';
@@ -202,9 +202,6 @@ const WORLD_ACTIVITY = {
   statsMs: 10_000,
 } as const;
 
-/** So lange bleibt der Endstand nach einem Team-Sieg stehen (ms). */
-const TEAM_VICTORY_PAUSE_MS = 3000;
-
 /**
  * GameRoom - die Spielregeln.
  *
@@ -261,11 +258,8 @@ export class GameRoom extends Room<GameState> {
   private friendlyFire = false;
   /** Aktueller Spielmodus (steht auch im Schema) */
   private gameMode: GameModeId = 'ffa';
-  /**
-   * Zeitpunkt, ab dem nach einem Team-Sieg die naechste Runde startet.
-   * 0 = kein Sieg offen.
-   */
-  private teamVictoryAt = 0;
+  /** Runden-Loop: Siegbedingung, Siegerpodest (10 s) und Arena-Reset */
+  private readonly match = new MatchManager();
   /** Eine neue Runde wurde angefordert - wird im naechsten Tick ausgefuehrt */
   private roundRequested = false;
   /** Bots in der Naehe eines Spielers - nur die rechnen ihren Zustandsautomaten */
@@ -284,6 +278,7 @@ export class GameRoom extends Room<GameState> {
     this.state.friendlyFire = this.friendlyFire;
     this.state.blueScore = 0;
     this.state.redScore = 0;
+    this.state.matchPhase = 'playing';
     this.maxClients = ROOM.maxClients;
     this.setPatchRate(1000 / ROOM.patchRateHz);
     this.setSimulationInterval((deltaMs) => this.simulate(deltaMs / 1000), 1000 / ROOM.simulationHz);
@@ -440,12 +435,12 @@ export class GameRoom extends Room<GameState> {
   /**
    * Elimination fuer das Team des Schuetzen verbuchen.
    *
-   * Bei 25 Team-Kills steht der Sieger fest: der Endstand bleibt kurz stehen,
-   * danach startet der naechste Vergleich mit neuer Karte.
+   * Der Sieg selbst wird danach in `checkMatchEnd()` entschieden - so gibt es
+   * nur eine Stelle, an der ein Match endet (FFA und Teammodus gemeinsam).
    */
   private scoreTeamKill(killer: Player): void {
     if (this.gameMode !== 'team') return;
-    if (this.teamVictoryAt > 0) return;
+    if (!this.match.isPlaying()) return;
 
     const killerTeam = normalizeTeamId(killer.team);
     if (killerTeam === 'none') return;
@@ -456,23 +451,58 @@ export class GameRoom extends Room<GameState> {
     );
     this.state.blueScore = next.blue;
     this.state.redScore = next.red;
+  }
 
-    const winner = winningTeam(next.blue, next.red);
-    if (!winner) return;
+  /**
+   * Siegbedingung pruefen: 15 Kills im FFA, 25 Team-Kills im Teammodus.
+   *
+   * Bei einem Sieg wechselt das Match in die Phase `ended`, das Siegerpodest
+   * laeuft 10 s, danach setzt `resetArena()` die Arena zurueck.
+   */
+  private checkMatchEnd(): void {
+    if (!this.match.isPlaying()) return;
 
-    this.teamVictoryAt = Date.now() + TEAM_VICTORY_PAUSE_MS;
-    this.broadcast('team-victory', {
-      team: winner,
-      name: TEAMS[winner].name,
-      blueScore: next.blue,
-      redScore: next.red,
-      target: TEAM_KILLS_TO_WIN,
-      restartIn: TEAM_VICTORY_PAUSE_MS / 1000,
+    const now = Date.now();
+    const players: MatchPlayerSnapshot[] = [];
+    this.state.players.forEach((player) => {
+      players.push({
+        id: player.id,
+        name: player.name,
+        isBot: player.isBot,
+        team: normalizeTeamId(player.team),
+        score: player.score,
+        deaths: player.deaths,
+      });
     });
 
+    const result = this.match.evaluate(now, this.gameMode, players, {
+      blue: this.state.blueScore,
+      red: this.state.redScore,
+    });
+    if (!result) return;
+
+    this.match.begin(result);
+    this.state.matchPhase = 'ended';
+
+    this.broadcast('match-ended', this.matchEndedPayload(result));
+
     console.log(
-      `[GameRoom] ${TEAMS[winner].name} gewinnt ${next.blue}:${next.red} - neue Runde in ${TEAM_VICTORY_PAUSE_MS / 1000} s`
+      `[GameRoom] ${result.winner.name} gewinnt (${result.winner.kills}/${result.target}) - ` +
+        `Arena-Reset in ${MATCH.podiumMs / 1000} s`
     );
+  }
+
+  /** Nutzlast des Siegerpodests - auch fuer Nachzuegler waehrend der 10 s. */
+  private matchEndedPayload(result: MatchResult) {
+    return {
+      mode: result.mode,
+      winner: result.winner,
+      standings: result.standings,
+      target: result.target,
+      endedAt: result.endedAt,
+      restartAt: result.restartAt,
+      durationMs: result.durationMs,
+    };
   }
 
   /**
@@ -571,7 +601,10 @@ export class GameRoom extends Room<GameState> {
     this.selfHealAccumulator.clear();
 
     this.state.players.forEach((player) => {
-      if (resetScores) player.score = 0;
+      if (resetScores) {
+        player.score = 0;
+        player.deaths = 0;
+      }
 
       const spawn = randomSpawnFrom(player.isBot ? this.map.botSpawns : this.map.spawnPoints);
       // Plateau-Startpunkte bringen ihre Deckhoehe mit, Gelaende-Spawns nicht.
@@ -616,10 +649,11 @@ export class GameRoom extends Room<GameState> {
     });
 
     if (resetScores) {
-      // Neuer Vergleich: Team-Punkte, Siegespause und Einzelpunkte zurueck
+      // Neuer Vergleich: Team-Punkte, Einzelpunkte und Match-Phase zurueck
       this.state.blueScore = 0;
       this.state.redScore = 0;
-      this.teamVictoryAt = 0;
+      this.match.reset();
+      this.state.matchPhase = 'playing';
     }
 
     // Teams nach dem Umbau neu ausgleichen (Bot-Zahl kann sich geaendert haben)
@@ -635,6 +669,63 @@ export class GameRoom extends Room<GameState> {
     });
 
     console.log(`[GameRoom] Runde ${this.state.round} - ${describeWorld(this.openWorld)}`);
+  }
+
+  /**
+   * Arena-Reset nach dem Siegerpodest.
+   *
+   * Gleiche Karte, gleicher Seed - aber alles Gebaute ist weg, die Truhen sind
+   * wieder voll, Punkte und HP stehen auf Anfang und alle starten neu. Der
+   * Client baut seine Welt **nicht** neu auf (der Seed aendert sich nicht),
+   * das Podest geht also in dieselbe Arena ueber, in der gespielt wurde.
+   */
+  private resetArena(): void {
+    const now = Date.now();
+
+    // 1. Bauteile: Rapier, NavGrid, Schema
+    for (const collider of this.pieceColliders.values()) this.physics?.removeCollider(collider);
+    this.pieceColliders.clear();
+    for (const piece of this.building.all) this.nav.removePiece(piece.id);
+    this.building.clear();
+    for (const id of [...this.state.buildings.keys()]) this.state.buildings.delete(id);
+    this.pieceCountByOwner.clear();
+
+    // 2. Fliegendes und Abgeworfenes
+    for (const id of [...this.state.projectiles.keys()]) this.state.projectiles.delete(id);
+    for (const id of [...this.state.teamPacks.keys()]) this.state.teamPacks.delete(id);
+    this.lastBuildAt.clear();
+    this.lastDamageAt.clear();
+    this.selfHealAccumulator.clear();
+
+    // 3. Truhen und Loot neu fuellen
+    this.loot.reset(this.map, this.terrain);
+
+    // 4. Match und Punkte zurueck
+    this.match.reset();
+    this.state.matchPhase = 'playing';
+    this.state.blueScore = 0;
+    this.state.redScore = 0;
+    this.state.round += 1;
+    this.state.endless = this.endless;
+    this.state.roundEndsAt = this.endless ? 0 : now + ROUND.lengthMs;
+
+    // 5. Alle mit vollen HP an neue Startpunkte (respawn setzt Waffen und
+    //    Fallzustand ebenfalls zurueck)
+    this.state.players.forEach((player) => {
+      player.score = 0;
+      player.deaths = 0;
+      this.respawn(player);
+    });
+
+    this.bots.applyTeams(this.state, this.gameMode);
+
+    this.broadcast('match-started', {
+      round: this.state.round,
+      seed: this.state.mapSeed,
+      roundEndsAt: this.state.roundEndsAt,
+    });
+
+    console.log(`[GameRoom] Arena-Reset - Runde ${this.state.round} startet (gleiche Karte)`);
   }
 
   public override onJoin(client: Client, options: JoinOptions = {}): void {
@@ -700,6 +791,12 @@ export class GameRoom extends Room<GameState> {
 
     // Neuer Mensch im Team: Bots der Gegenseite nachziehen, damit es fair bleibt
     this.bots.applyTeams(this.state, this.gameMode);
+
+    // Nachzuegler waehrend des Siegerpodests sehen es sofort
+    const ongoing = this.match.result;
+    if (this.match.isEnded() && ongoing) {
+      this.clients.getById(client.sessionId)?.send('match-ended', this.matchEndedPayload(ongoing));
+    }
 
     const teamNote =
       this.gameMode === 'team' ? ` · ${teamName(normalizeTeamId(player.team))}` : '';
@@ -799,6 +896,8 @@ export class GameRoom extends Room<GameState> {
     const inventory = this.inventories.get(client.sessionId);
     if (!player || !inventory || !player.alive) return;
     if (!message) return;
+    // Waehrend des Siegerpodests faellt kein Schuss
+    if (!this.match.isPlaying()) return;
 
     if (
       !isFiniteNumber(message.x) ||
@@ -1356,11 +1455,21 @@ export class GameRoom extends Room<GameState> {
     if (!player || !player.alive) return;
     if (!message) return;
 
-    // Bau-Takt: normal 180 ms, mit Baupaket-Buff rund 100 ms. Ohne diese
-    // Sperre waere der Buff nur ein groesserer HP-Bonus.
+    // Waehrend des Siegerpodests wird nicht gebaut
+    if (!this.match.isPlaying()) {
+      this.clients.getById(client.sessionId)?.send('build-rejected', { reason: 'runde-beendet' });
+      return;
+    }
+
+    // Bau-Takt: normal 180 ms, mit Baupaket-Buff rund 100 ms. Turbo-Bau
+    // (gehaltene Maustaste) laeuft fest im 150-ms-Takt und darf nicht an der
+    // normalen Bremse haengen - sonst wuerde jeder zweite Auftrag verworfen.
     const now = Date.now();
     const buffed = now < player.buildBuffEndsAt;
-    const interval = buildIntervalMs(buffed);
+    const turbo = message.turbo === true;
+    const interval = turbo
+      ? Math.min(buildIntervalMs(buffed), TURBO_BUILD_INTERVAL_MS)
+      : buildIntervalMs(buffed);
     const last = this.lastBuildAt.get(player.id) ?? 0;
     if (now - last < interval) {
       this.clients.getById(client.sessionId)?.send('build-rejected', { reason: 'cooldown' });
@@ -1402,6 +1511,9 @@ export class GameRoom extends Room<GameState> {
    * Genutzt von Spielern (Nachricht 'build') und von Bots (TURTLE/FORTIFY).
    */
   private placePiece(ownerId: string, request: BuildRequest): BuildRejection | null {
+    // Waehrend des Siegerpodests baut niemand - auch die Bots nicht.
+    if (!this.match.isPlaying()) return 'runde-beendet';
+
     // Rucksack des Besitzers: Bau-Rucksack (+30 % HP, +2 m Reichweite) und
     // ein laufender Baupaket-Buff (+30 % HP) gelten fuer Menschen und Bots.
     const owner = this.state.players.get(ownerId);
@@ -1410,6 +1522,11 @@ export class GameRoom extends Room<GameState> {
       maxHpMultiplier: owner ? buildHpMultiplier(owner.backpackId, buffed) : 1,
       aimDistance:
         BUILD_AIM_DISTANCE + (owner ? backpackDefinition(owner.backpackId).buildReachBonus : 0),
+      // Verbindungs-Pruefung: nur an einem Stuetzpunkt bauen. Die Vorschau des
+      // Clients rechnet mit derselben Funktion gruen/rot.
+      requireSupport: true,
+      staticSupport: (gridX, gridY, gridZ, type) =>
+        this.hasStaticSupport(gridX, gridY, gridZ, type),
     });
     if (!result.ok || !result.piece) return result.reason ?? 'ungueltig';
 
@@ -1442,6 +1559,35 @@ export class GameRoom extends Room<GameState> {
 
     this.broadcast('build-placed', data);
     return null;
+  }
+
+  /**
+   * Statisches Bauwerk unter einem Rasterfeld?
+   *
+   * Decks, Mauern und Kisten der Karte stehen nicht im Bau-System - deshalb
+   * fragt der Raum seine Physik: ein kurzer Strahl durch die Zellsaeule, der
+   * auf Gelaende oder ein Bauwerk trifft, traegt das Bauteil. Bauteile selbst
+   * und Figuren zaehlen nicht, die deckt die Nachbarschaftspruefung ab.
+   */
+  private hasStaticSupport(
+    gridX: number,
+    gridY: number,
+    gridZ: number,
+    _type: BuildPieceType
+  ): boolean {
+    const physics = this.physics;
+    if (!physics) return false;
+
+    const base = gridY * GRID_HEIGHT;
+    const hit = physics.raycast(
+      { x: gridCenter(gridX), y: base + GRID_HEIGHT - 0.3, z: gridCenter(gridZ) },
+      { x: 0, y: -1, z: 0 },
+      GRID_HEIGHT + 1.2
+    );
+
+    if (!hit) return false;
+    if (hit.kind === 'piece' || hit.kind === 'player' || hit.kind === 'barrel') return false;
+    return true;
   }
 
   /**
@@ -1546,13 +1692,14 @@ export class GameRoom extends Room<GameState> {
       return;
     }
 
-    if (this.state.roundEndsAt > 0 && now >= this.state.roundEndsAt) {
-      this.beginRound(randomMapSeed(), true);
+    // Siegerpodest abgelaufen: Arena sauber zuruecksetzen (gleiche Karte)
+    if (this.match.shouldReset(now)) {
+      this.resetArena();
       return;
     }
 
-    // Team-Sieg: Endstand kurz stehen lassen, dann neuer Vergleich
-    if (this.teamVictoryAt > 0 && now >= this.teamVictoryAt) {
+    // Rundentimer nur, solange gespielt wird - waehrend des Podests steht die Uhr
+    if (this.match.isPlaying() && this.state.roundEndsAt > 0 && now >= this.state.roundEndsAt) {
       this.beginRound(randomMapSeed(), true);
       return;
     }
@@ -2040,6 +2187,8 @@ export class GameRoom extends Room<GameState> {
   private applyDamage(victim: Player, shooterId: string, damage: number): void {
     if (!victim.alive) return;
     if (damage <= 0) return;
+    // Waehrend des Siegerpodests zaehlt kein Schaden mehr
+    if (!this.match.isPlaying()) return;
 
     // Freundschutz: im Teammodus kein Schaden unter Teamkameraden.
     // Hier laufen Kugeln, Explosionen und Explosiv-Faesser zusammen - ein
@@ -2070,6 +2219,7 @@ export class GameRoom extends Room<GameState> {
     if (victim.hp > 0) return;
 
     victim.alive = false;
+    victim.deaths += 1;
     victim.respawnAt = Date.now() + RESPAWN.delayMs;
     // Waffen-Freischaltungen gehen beim Tod verloren
     victim.weaponMask = this.unlockAll ? ALL_WEAPON_MASK : STARTER_WEAPON_MASK;
@@ -2083,6 +2233,9 @@ export class GameRoom extends Room<GameState> {
       shooter.score += 1;
       this.scoreTeamKill(shooter);
     }
+
+    // Siegbedingung: 15 Kills (FFA) bzw. 25 Team-Kills
+    this.checkMatchEnd();
 
     this.broadcast('player-eliminated', {
       id: victim.id,

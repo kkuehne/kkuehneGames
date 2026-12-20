@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 import {
+  BUILD_PIECE_SNAP_MS,
   getPieceConfig,
   isBuildPieceType,
   type BuildPieceType,
@@ -17,8 +18,18 @@ import { cellKeyOf, createPieceGroup } from './pieceMesh.ts';
  * beschaedigt = roetlich). Die begehbaren Flaechen liefert placedPieces().
  */
 export class BuildingView {
-  private readonly groups = new Map<string, { group: THREE.Group; material: THREE.MeshStandardMaterial }>();
+  private readonly groups = new Map<
+    string,
+    {
+      group: THREE.Group;
+      material: THREE.MeshStandardMaterial;
+      /** Zeitpunkt (ms), an dem das Teil erschienen ist - fuer die Einrast-Animation */
+      spawnedAt: number;
+    }
+  >();
   private readonly cells = new Set<string>();
+  /** Zelle -> Typ (fuer Stuetzpunkt-Pruefung und Rampen-Erkennung) */
+  private readonly types = new Map<string, BuildPieceType>();
   private cachedPlaced: PlacedPiece[] = [];
   private dirty = true;
 
@@ -67,7 +78,10 @@ export class BuildingView {
         });
 
         this.scene.add(group);
-        entry = { group, material };
+        entry = { group, material, spawnedAt: performance.now() };
+        // Einrast-Animation: das Teil kommt kurz kleiner zur Welt und springt
+        // in 80 ms auf seine Groesse - das Auge sieht, wo es entstanden ist.
+        group.scale.setScalar(0.82);
         this.groups.set(id, entry);
         this.cells.add(cellKeyOf(piece.gridX, piece.gridY, piece.gridZ));
         this.dirty = true;
@@ -89,13 +103,40 @@ export class BuildingView {
 
     if (this.dirty) {
       this.cells.clear();
+      this.types.clear();
       buildings.forEach((piece) => {
-        this.cells.add(cellKeyOf(piece.gridX, piece.gridY, piece.gridZ));
+        if (!isBuildPieceType(piece.type)) return;
+        const key = cellKeyOf(piece.gridX, piece.gridY, piece.gridZ);
+        this.cells.add(key);
+        this.types.set(key, piece.type);
       });
       this.dirty = false;
     }
 
     return changed;
+  }
+
+  /**
+   * Einrast-Animation fortschreiben (einmal pro Frame aufrufen).
+   *
+   * Frisch platzierte Teile wachsen in 80 ms von 82 % auf 100 % und werden
+   * dabei kurz etwas hoeher gezogen - ein weiches "Klick" statt eines
+   * ploppenden Quaders.
+   */
+  public update(now: number = performance.now()): void {
+    for (const entry of this.groups.values()) {
+      const age = now - entry.spawnedAt;
+
+      if (age >= BUILD_PIECE_SNAP_MS) {
+        if (entry.group.scale.x !== 1) entry.group.scale.setScalar(1);
+        continue;
+      }
+
+      const t = Math.max(0, Math.min(1, age / BUILD_PIECE_SNAP_MS));
+      // easeOutCubic von 0.82 auf 1.0
+      const scale = 0.82 + 0.18 * (1 - Math.pow(1 - t, 3));
+      entry.group.scale.set(scale, scale, scale);
+    }
   }
 
   public get size(): number {
@@ -105,6 +146,31 @@ export class BuildingView {
   /** Ist dieses Rasterfeld schon belegt? */
   public isCellOccupied(gridX: number, gridY: number, gridZ: number): boolean {
     return this.cells.has(cellKeyOf(gridX, gridY, gridZ));
+  }
+
+  /** Typ des Bauteils in dieser Zelle (null = leer). */
+  public pieceTypeAt(gridX: number, gridY: number, gridZ: number): BuildPieceType | null {
+    return this.types.get(cellKeyOf(gridX, gridY, gridZ)) ?? null;
+  }
+
+  /**
+   * Etage einer Rampe in dieser Saeule (null = keine).
+   *
+   * Damit rastet die Bodenplatte am oberen Rampenende auf `gridY + 1` ein -
+   * dieselbe Abfrage benutzt der Server.
+   */
+  public rampLevelAt(gridX: number, gridZ: number): number | null {
+    let best: number | null = null;
+
+    this.types.forEach((type, key) => {
+      if (type !== 'ramp') return;
+      const parts = key.split(',');
+      if (Number(parts[0]) !== gridX || Number(parts[2]) !== gridZ) return;
+      const level = Number(parts[1]);
+      if (best === null || level > best) best = level;
+    });
+
+    return best;
   }
 
   /** Alle Bauteile als Kollisionsdaten (fuer Laufen und Hochklettern). */
@@ -138,6 +204,7 @@ export class BuildingView {
     }
     this.groups.clear();
     this.cells.clear();
+    this.types.clear();
     this.cachedPlaced = [];
   }
 

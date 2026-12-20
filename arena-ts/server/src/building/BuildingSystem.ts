@@ -8,6 +8,7 @@ import {
   type BuildPieceType,
 } from '@arena/shared/building/BuildingConfig';
 import { snapBuildTarget, normalizeBuildAim, type BuildAim } from '@arena/shared/building/BuildSnapping';
+import { isSupportedPlacement } from '@arena/shared/building/BuildSupport';
 import { pointInsidePiece } from '@arena/shared/building/BuildingMath';
 import { pieceGroundHeight, type TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
 
@@ -25,6 +26,8 @@ export interface BuildRequest {
    * ignoriert die mitgeschickten Rasterkoordinaten.
    */
   aim?: BuildAim;
+  /** true = Auftrag kommt aus dem Turbo-Bau (gehaltene Maustaste, 150 ms) */
+  turbo?: boolean;
 }
 
 export type BuildRejection =
@@ -32,7 +35,10 @@ export type BuildRejection =
   | 'ausserhalb'
   | 'belegt'
   | 'limit'
-  | 'ungueltig';
+  | 'ungueltig'
+  | 'kein-halt'
+  /** Das Match steht auf `ended` (Siegerpodest) - es wird nicht gebaut. */
+  | 'runde-beendet';
 
 export interface BuildResult {
   ok: boolean;
@@ -51,6 +57,14 @@ export interface BuildOptions {
    * muessen dieselbe Zahl benutzen, sonst baut man neben die Vorschau.
    */
   aimDistance?: number;
+  /**
+   * Nur an gueltigen Stuetzpunkten bauen (Boden, Gelaende, statisches Bauwerk
+   * oder angrenzendes Bauteil). Das Spiel setzt das immer; die reine
+   * Rasterpruefung der Unit-Tests laesst es weg.
+   */
+  requireSupport?: boolean;
+  /** Statisches Bauwerk unter dem Feld (kommt vom Raum aus seiner Physik) */
+  staticSupport?: (gridX: number, gridY: number, gridZ: number, type: BuildPieceType) => boolean;
 }
 
 export interface DamageResult {
@@ -101,6 +115,29 @@ export class BuildingSystem {
     return !this.occupancy.has(cellKey(gridX, gridY, gridZ));
   }
 
+  /** Typ des Bauteils in einer Zelle (null = leer). */
+  public pieceTypeAt(gridX: number, gridY: number, gridZ: number): BuildPieceType | null {
+    const id = this.occupancy.get(cellKey(gridX, gridY, gridZ));
+    if (!id) return null;
+    return this.pieces.get(id)?.type ?? null;
+  }
+
+  /**
+   * Etage einer Rampe in dieser Saeule - Basis fuer das Einrasten von
+   * Bodenplatten am oberen Rampenende.
+   */
+  public rampLevelAt(gridX: number, gridZ: number): number | null {
+    let best: number | null = null;
+
+    for (const piece of this.pieces.values()) {
+      if (piece.type !== 'ramp') continue;
+      if (piece.gridX !== gridX || piece.gridZ !== gridZ) continue;
+      if (best === null || piece.gridY > best) best = piece.gridY;
+    }
+
+    return best;
+  }
+
   /** Baut ein Bauteil, wenn Raster frei und innerhalb der Arena. */
   public place(ownerId: string, request: BuildRequest, options: BuildOptions = {}): BuildResult {
     if (!request || !isBuildPieceType(request.type)) return { ok: false, reason: 'unbekannter-typ' };
@@ -118,17 +155,36 @@ export class BuildingSystem {
     // des Clients. Ohne (brauchbare) Blickdaten - Bots, alte Clients, Unsinn in
     // der Nachricht - gilt das Feld aus der Nachricht.
     const aim = normalizeBuildAim(request.aim);
+    // Die Rampe bei steilem Blick nach unten bestimmt ihre Drehung selbst.
+    let suggestedRotation: number | null = null;
     if (aim) {
-      const snapped = snapBuildTarget(request.type, aim, options.aimDistance);
+      const snapped = snapBuildTarget(request.type, aim, options.aimDistance, {
+        rampLevelAt: (gridX, gridZ) => this.rampLevelAt(gridX, gridZ),
+      });
       gridX = snapped.gridX;
       gridY = snapped.gridY;
       gridZ = snapped.gridZ;
+      suggestedRotation = snapped.rotationY;
     }
 
     if (!isGridInsideArena(gridX, gridY, gridZ)) return { ok: false, reason: 'ausserhalb' };
     if (!this.isFree(gridX, gridY, gridZ)) return { ok: false, reason: 'belegt' };
 
-    const rotationY = normalizeRotation(Number(request.rotationY ?? 0));
+    const rotationY = normalizeRotation(Number(suggestedRotation ?? request.rotationY ?? 0));
+
+    // Verbindungs-Pruefung: nur an einem Stuetzpunkt bauen. Dieselbe Funktion
+    // entscheidet im Client ueber gruen/rot - die Vorschau kann also nicht
+    // luegen.
+    if (options.requireSupport) {
+      const supported = isSupportedPlacement(request.type, gridX, gridY, gridZ, {
+        hasPiece: (x, y, z) => !this.isFree(x, y, z),
+        pieceTypeAt: (x, y, z) => this.pieceTypeAt(x, y, z),
+        groundY: (x, z) => this.groundYAt(x, z, request.type, rotationY),
+        staticSupportAt: options.staticSupport,
+      });
+
+      if (!supported) return { ok: false, reason: 'kein-halt' };
+    }
 
     // Auf Huegeln und in Senken steht das Bauteil auf dem Boden des Feldes,
     // nicht auf dem Nullniveau - sonst schwebt eine Wand ueber dem Hang.

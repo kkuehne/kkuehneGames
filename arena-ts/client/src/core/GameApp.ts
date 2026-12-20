@@ -3,7 +3,10 @@
 import { CAMERA, NETWORK, PLAYER, WORLD } from '@arena/shared/config/GameConfig';
 import {
   BUILD_ORDER,
+  GRID_HEIGHT,
+  TURBO_BUILD_INTERVAL_MS,
   getPieceConfig,
+  gridCenter,
   isBuildPieceType,
   type BuildPieceType,
 } from '@arena/shared/building/BuildingConfig';
@@ -14,7 +17,7 @@ import type { GameState } from '@arena/shared/schema/GameState';
 import { clampToArena } from '@arena/shared/utils/ArenaMath';
 import { buildMapChests, buildMapPhysics } from '@arena/shared/map/MapGenerator';
 import type { ArenaMap } from '@arena/shared/map/MapTemplates';
-import { TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
+import { TerrainGenerator, pieceGroundHeight } from '@arena/shared/terrain/TerrainGenerator';
 import { generateFoliage } from '@arena/shared/terrain/FoliageGenerator';
 import {
   MOVEMENT,
@@ -54,6 +57,7 @@ import { RibbonTrail } from '../effects/RibbonTrail.ts';
 import { VfxManager } from '../effects/VfxManager.ts';
 import { AudioManager } from '../audio/AudioManager.ts';
 import { Hud, type ActionHint } from '../ui/Hud.ts';
+import { MatchEndOverlay } from '../ui/MatchEndOverlay.ts';
 import {
   JoinOverlay,
   loadSavedLook,
@@ -64,7 +68,7 @@ import { WorldRenderer } from '../map/WorldRenderer.ts';
 import { Minimap, type MinimapPlayer } from '../map/Minimap.ts';
 import { DEFAULT_ENVIRONMENT, EnvironmentBuilder } from '../graphics/EnvironmentBuilder.ts';
 import { RenderPipeline } from '../graphics/RenderPipeline.ts';
-import { BuildController } from '../building/BuildController.ts';
+import { BuildController, type BuildTarget } from '../building/BuildController.ts';
 import { BuildPreview } from '../building/BuildPreview.ts';
 import { BuildingView } from '../building/BuildingView.ts';
 import { WeaponAttachment } from '../weapons/WeaponAttachment.ts';
@@ -83,6 +87,7 @@ import {
   teamHasGliderCarrier,
 } from '@arena/shared/customization/FallDamage';
 import { BUILD_AIM_DISTANCE } from '@arena/shared/building/BuildSnapping';
+import { findSupport, type SupportKind } from '@arena/shared/building/BuildSupport';
 import {
   normalizeGameMode,
   normalizeTeamChoice,
@@ -124,6 +129,18 @@ const SHADOW_FOCUS_STEP = 40;
  */
 const HUD_INTERVAL = 0.08;
 
+/** Klartext fuer die Ablehnungsgruende des Servers (Statuszeile). */
+const BUILD_REJECTION_LABELS: Readonly<Record<string, string>> = {
+  'kein-halt': 'kein Halt - erst Boden, Gelaende oder Bauteil darunter',
+  belegt: 'Feld belegt',
+  ausserhalb: 'ausserhalb der Arena',
+  limit: 'Bauteil-Limit erreicht',
+  cooldown: 'zu schnell',
+  'runde-beendet': 'Runde beendet',
+  ungueltig: 'ungueltiges Feld',
+  'unbekannter-typ': 'unbekanntes Bauteil',
+};
+
 /**
  * GameApp - Orchestrierung.
  *
@@ -133,6 +150,8 @@ const HUD_INTERVAL = 0.08;
  */
 export class GameApp {
   private readonly hud = new Hud();
+  /** Siegerpodest zwischen zwei Runden (Top 3, 10 s) */
+  private readonly matchOverlay = new MatchEndOverlay();
   /** Kompass-Leiste oben: Himmelsrichtungen, Mitspieler, Festungen */
   private readonly compass = new CompassHUD();
   private readonly scene = new THREE.Scene();
@@ -177,6 +196,8 @@ export class GameApp {
   private readonly buildController = new BuildController();
   /** Rechtsklick gehalten: Vorschau laeuft, Loslassen baut */
   private quickPreview = false;
+  /** Naechster Turbo-Bau (gehaltene linke Maustaste) - performance.now() */
+  private turboBuildAt = 0;
   /** Rechtsklick waermt das Laufbuendel vor (Minigun) */
   private spinHeld = false;
 
@@ -520,12 +541,21 @@ export class GameApp {
       this.hud.setStatus('wieder im Spiel');
     });
 
-    // Teammodus: ein Team hat 25 Kills - der Server startet kurz danach neu
-    this.network.onTeamVictory((message) => {
-      const winner = message.name;
+    // Runden-Loop: Siegerpodest mit Top 3 und Countdown bis zum Arena-Reset
+    this.network.onMatchEnded((message) => {
+      this.matchOverlay.show(message);
       this.hud.setStatus(
-        `${winner} gewinnt ${message.blueScore}:${message.redScore} - neue Runde in ${Math.round(message.restartIn)} s`
+        `${message.winner.name} gewinnt · ${message.winner.kills}/${message.target} - Arena-Reset in ${Math.round(
+          message.durationMs / 1000
+        )} s`
       );
+    });
+
+    // Nach dem Reset: gleiche Karte, Punkte und HP zurueck
+    this.network.onMatchStarted((message) => {
+      this.matchOverlay.hide();
+      this.hud.hideDeath();
+      this.hud.setStatus(`Neue Arena · Runde ${message.round}`);
     });
 
     this.network.onLeave(() => {
@@ -535,7 +565,8 @@ export class GameApp {
     });
 
     this.network.onBuildRejected((message) => {
-      this.hud.setStatus(`Bauen abgelehnt: ${message.reason}`);
+      const label = BUILD_REJECTION_LABELS[message.reason] ?? message.reason;
+      this.hud.setStatus(`Bauen abgelehnt: ${label}`);
     });
 
     this.network.onExplosion((message) => {
@@ -611,6 +642,7 @@ export class GameApp {
 
     // Neue Runde: die Welt baut sich im naechsten Frame ueber den neuen Seed neu auf
     this.network.onRoundStarted((message) => {
+      this.matchOverlay.hide();
       this.hud.hideDeath();
       this.hud.setStatus(`Neue Karte · Runde ${message.round}`);
     });
@@ -846,6 +878,9 @@ export class GameApp {
         teamMode: state.gameMode === 'team',
       });
 
+      // Sichheitsnetz: laeuft die Phase wieder, darf das Podest nicht stehen bleiben
+      if (state.matchPhase !== 'ended' && this.matchOverlay.visible) this.matchOverlay.hide();
+
       const me = state.players.get(ownId);
       if (me) this.updateBackpackHud(me);
     }
@@ -866,7 +901,8 @@ export class GameApp {
     }
     this.juice.setMovement(this.moveSpeedRatio);
     this.juice.update(delta);
-    this.updateBuilding(state);
+    this.updateBuilding(state, delta);
+    this.updateTurboBuild();
     this.updateLoot(state, delta);
     this.updateChests(state, delta);
     this.updateLocalMovement(delta);
@@ -1645,11 +1681,13 @@ export class GameApp {
   };
 
   // --- Bau-System ---------------------------------------------------------
-  private updateBuilding(state: GameState): void {
+  private updateBuilding(state: GameState, delta = 1 / 60): void {
     // Bauteile werfen Schatten: jedes neue oder zerstoerte Teil braucht ein
     // neues Standbild der statischen Schattenkarte.
     if (this.buildingView.sync(state.buildings)) this.shadowDirty = true;
     this.buildingView.refreshCollisionCache(state.buildings);
+    // 80-ms-Einrast-Animation der frisch platzierten Teile
+    this.buildingView.update();
     this.syncPieceColliders(state);
 
     // Vorschau auch beim gehaltenen Rechtsklick (Schnellbau ohne Baumodus)
@@ -1665,17 +1703,120 @@ export class GameApp {
       this.position,
       this.input?.yaw ?? 0,
       this.input?.pitch ?? 0,
-      this.buildReach()
+      this.buildReach(),
+      this.buildNeighbourhood()
     );
-    const occupied = this.buildingView.isCellOccupied(target.gridX, target.gridY, target.gridZ);
-    const valid = target.insideArena && !occupied;
+    const valid = this.canBuildTarget(target);
 
-    this.buildPreview.update(this.buildController.pieceType, target, valid);
+    // Weicher 60-ms-Lerp zwischen zwei Rasterpunkten, rot bei ungueltigem Platz
+    this.buildPreview.update(this.buildController.pieceType, target, valid, delta);
     this.hud.setBuildMode(
       this.buildController.active,
       this.buildController.pieceName,
-      this.buildController.rotationY
+      target.rotationY
     );
+  }
+
+  /** Rampen in der Naehe - gemeinsam mit `snapBuildTarget` fuer `gridY + 1`. */
+  private buildNeighbourhood() {
+    return {
+      rampLevelAt: (gridX: number, gridZ: number) => this.buildingView.rampLevelAt(gridX, gridZ),
+    };
+  }
+
+  /**
+   * Stuetzpunkt eines Zielfeldes - dieselbe Funktion wie im Server.
+   *
+   * Boden/Gelaende/statisches Bauwerk oder ein angrenzendes Bauteil. Ohne Halt
+   * ist die Vorschau rot und der Turbo-Bau ueberspringt das Feld.
+   */
+  private placementSupport(target: BuildTarget): SupportKind | null {
+    const pieceType = this.buildController.pieceType;
+
+    return findSupport(pieceType, target.gridX, target.gridY, target.gridZ, {
+      hasPiece: (gridX, gridY, gridZ) => this.buildingView.isCellOccupied(gridX, gridY, gridZ),
+      pieceTypeAt: (gridX, gridY, gridZ) => this.buildingView.pieceTypeAt(gridX, gridY, gridZ),
+      groundY: (gridX, gridZ) =>
+        this.terrain ? pieceGroundHeight(this.terrain, pieceType, gridX, gridZ, target.rotationY) : 0,
+      staticSupportAt: (gridX, gridY, gridZ, type) => this.hasStaticSupport(gridX, gridY, gridZ, type),
+    });
+  }
+
+  /**
+   * Statisches Bauwerk unter dem Feld (Deck, Mauer, Kiste).
+   *
+   * Der Client haelt dieselben Karten-Collider wie der Server - ein kurzer
+   * Strahl durch die Zellsaeule beantwortet die Frage lokal, ohne Rundreise.
+   */
+  private hasStaticSupport(
+    gridX: number,
+    gridY: number,
+    gridZ: number,
+    _type: BuildPieceType
+  ): boolean {
+    const physics = this.physics;
+    if (!physics) return false;
+
+    const base = gridY * GRID_HEIGHT;
+    const hit = physics.raycast(
+      { x: gridCenter(gridX), y: base + GRID_HEIGHT - 0.3, z: gridCenter(gridZ) },
+      { x: 0, y: -1, z: 0 },
+      GRID_HEIGHT + 1.2
+    );
+
+    if (!hit) return false;
+    return hit.kind !== 'piece' && hit.kind !== 'player' && hit.kind !== 'barrel';
+  }
+
+  /** Darf an diesem Feld gebaut werden? (Arena, frei, Stuetzpunkt) */
+  private canBuildTarget(target: BuildTarget): boolean {
+    if (!target.insideArena) return false;
+    if (this.buildingView.isCellOccupied(target.gridX, target.gridY, target.gridZ)) return false;
+    return this.placementSupport(target) !== null;
+  }
+
+  /**
+   * Turbo-Bau: linke Maustaste im Baumodus halten.
+   *
+   * Alle `TURBO_BUILD_INTERVAL_MS` (150 ms) wird das aktuelle Zielfeld gebaut -
+   * beim Laufen und Schwenken wandert es von selbst weiter, also entsteht eine
+   * Wand oder ein Boden ohne Einzelklicks. Ungueltige Felder (belegt, ohne
+   * Halt, ausserhalb) werden uebersprungen; der Server hoert nur echte Auftraege.
+   */
+  private updateTurboBuild(): void {
+    if (!this.buildController.active) {
+      this.turboBuildAt = 0;
+      return;
+    }
+
+    const input = this.input;
+    if (!input || !input.triggerHeld) {
+      this.turboBuildAt = 0;
+      return;
+    }
+
+    const now = performance.now();
+    if (this.turboBuildAt === 0) {
+      // Der Klick selbst hat schon gebaut - der naechste Takt ist in 150 ms.
+      this.turboBuildAt = now;
+      return;
+    }
+
+    if (now - this.turboBuildAt < TURBO_BUILD_INTERVAL_MS) return;
+
+    const target = this.buildController.computeTarget(
+      this.position,
+      input.yaw,
+      input.pitch,
+      this.buildReach(),
+      this.buildNeighbourhood()
+    );
+
+    // Kein gueltiges Feld: Takt stehen lassen, im naechsten Frame erneut pruefen
+    if (!this.canBuildTarget(target)) return;
+
+    this.turboBuildAt = now;
+    this.placeBuild(true);
   }
 
   /** Bauteile als echte Collider in die lokale Physik uebernehmen. */
@@ -1714,16 +1855,22 @@ export class GameApp {
   }
 
   /** Baut das gewaehlte Teil vor der Figur. true = Auftrag ging an den Server. */
-  private placeBuild = (): boolean => {
+  private placeBuild = (turbo = false): boolean => {
     const network = this.network;
     const me = network?.state?.players.get(network.sessionId ?? '');
     if (!network || !me || !me.alive) return false;
 
     const yaw = this.input?.yaw ?? 0;
     const pitch = this.input?.pitch ?? 0;
-    const target = this.buildController.computeTarget(this.position, yaw, pitch, this.buildReach());
+    const target = this.buildController.computeTarget(
+      this.position,
+      yaw,
+      pitch,
+      this.buildReach(),
+      this.buildNeighbourhood()
+    );
     if (!target.insideArena) {
-      this.hud.setStatus('Bauen nicht moeglich: ausserhalb der Arena');
+      if (!turbo) this.hud.setStatus('Bauen nicht moeglich: ausserhalb der Arena');
       return false;
     }
 
@@ -1732,9 +1879,11 @@ export class GameApp {
       gridX: target.gridX,
       gridY: target.gridY,
       gridZ: target.gridZ,
-      rotationY: this.buildController.rotationY,
+      // Bei der abwaerts gerichteten Rampe bestimmt das Einrasten die Drehung
+      rotationY: target.rotationY,
       // Der Server rechnet mit denselben Blickdaten dasselbe Feld nach.
       aim: this.buildController.computeAim(this.position, yaw, pitch),
+      turbo,
     });
 
     return true;
@@ -1830,6 +1979,8 @@ export class GameApp {
 
     if (this.buildController.active) {
       this.placeBuild();
+      // Gehaltene Maustaste: ab hier uebernimmt der Turbo-Bau (150 ms)
+      this.turboBuildAt = performance.now();
       return;
     }
     this.shoot();
@@ -2049,7 +2200,7 @@ export class GameApp {
         { keys: ['2', 'X'], label: 'Boden', active: current === 'floor' },
         { keys: ['3', 'C'], label: 'Rampe', active: current === 'ramp' },
         { keys: ['Rechtsklick', 'R'], label: 'Drehen' },
-        { keys: ['Linksklick'], label: 'Bauen' },
+        { keys: ['Linksklick'], label: 'Bauen · halten = Turbo' },
         { keys: ['B'], label: 'Zurück zu Waffen' },
       ]);
       return;

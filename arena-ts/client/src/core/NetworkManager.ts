@@ -6,7 +6,7 @@ import type { BuildPieceType } from '@arena/shared/building/BuildingConfig';
 import type { BuildAim } from '@arena/shared/building/BuildSnapping';
 import type { GameState } from '@arena/shared/schema/GameState';
 import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
-import type { GameModeId, TeamChoice } from '@arena/shared/teams/TeamConfig';
+import type { GameModeId, TeamChoice, TeamId } from '@arena/shared/teams/TeamConfig';
 
 export interface HitMessage {
   id: string;
@@ -68,6 +68,28 @@ export interface ProjectileImpactMessage {
   weaponId: WeaponId;
   /** Wer geschossen hat (fuer den Strahl vom Lauf zum Einschlag) */
   byId: string;
+}
+
+/** Ein Podestplatz aus dem `match-ended`-Ereignis. */
+export interface MatchStandingMessage {
+  rank: number;
+  id: string;
+  name: string;
+  isBot: boolean;
+  team: TeamId;
+  kills: number;
+  deaths: number;
+}
+
+/** Ende einer Runde: Sieger, Top 3 und Countdown bis zum Arena-Reset. */
+export interface MatchEndedMessage {
+  mode: GameModeId;
+  winner: { kind: 'player' | 'team'; id: string; name: string; team: TeamId; kills: number };
+  standings: MatchStandingMessage[];
+  target: number;
+  endedAt: number;
+  restartAt: number;
+  durationMs: number;
 }
 
 /**
@@ -362,7 +384,7 @@ export class NetworkManager {
     this.room?.onMessage('weapon-locked', callback);
   }
 
-  /** Bauteil platzieren. Der Server prueft Raster und Limit. */
+  /** Bauteil platzieren. Der Server prueft Raster, Limit und Stuetzpunkt. */
   public sendBuild(request: {
     type: BuildPieceType;
     gridX: number;
@@ -371,6 +393,8 @@ export class NetworkManager {
     rotationY: number;
     /** Blickdaten - der Server rechnet damit dasselbe Feld nach */
     aim?: BuildAim;
+    /** true = Auftrag aus dem Turbo-Bau (gehaltene Maustaste, 150 ms) */
+    turbo?: boolean;
   }): void {
     this.room?.send('build', request);
   }
@@ -422,18 +446,24 @@ export class NetworkManager {
     this.room?.onMessage<EliminatedMessage>('player-eliminated', callback);
   }
 
-  /** Ein Team hat das Ziel erreicht (Endstand, danach neue Runde). */
-  public onTeamVictory(
-    callback: (message: {
-      team: string;
-      name: string;
-      blueScore: number;
-      redScore: number;
-      target: number;
-      restartIn: number;
-    }) => void
+  /**
+   * Eine Runde ist entschieden: Sieger, Top 3 und Countdown bis zum Reset.
+   *
+   * Ersetzt das fruehere `team-victory`: FFA (15 Kills) und Teammodus
+   * (25 Team-Kills) laufen ueber denselben geschlossenen Runden-Loop.
+   */
+  public onMatchEnded(callback: (message: MatchEndedMessage) => void): void {
+    this.room?.onMessage<MatchEndedMessage>('match-ended', callback);
+  }
+
+  /** Nach dem Arena-Reset: gleiche Karte, neue Runde, Punkte zurueck. */
+  public onMatchStarted(
+    callback: (message: { round: number; seed: number; roundEndsAt: number }) => void
   ): void {
-    this.room?.onMessage('team-victory', callback);
+    this.room?.onMessage<{ round: number; seed: number; roundEndsAt: number }>(
+      'match-started',
+      callback
+    );
   }
 
   public onRespawned(callback: (message: RespawnedMessage) => void): void {

@@ -34,6 +34,19 @@ export const FLOOR_STEEP_DOWN_DEG = 35;
 export const FLOOR_LOOK_UP_DEG = 25;
 
 /**
+ * Steiler Blick nach unten (< -30 Grad): an einer Abbruchkante rastet eine
+ * Rampe eine Etage tiefer ein und zeigt mit der hohen Kante zum Spieler -
+ * sie fuehrt also nach vorn hinunter.
+ */
+export const RAMP_DOWN_DEG = 30;
+
+/**
+ * So nah muss der Spieler an der Rampenoberkante stehen, damit eine Bodenplatte
+ * ueber der Rampe auf der naechsten Etage einrastet (Meter).
+ */
+export const RAMP_TOP_TOLERANCE = 1.25;
+
+/**
  * Wie weit die vom Client gemeldete Fussposition von der Serversicht abweichen
  * darf, damit der Server sie fuer das Snapping uebernimmt. Innerhalb dieser
  * Toleranz ist die Vorschau exakt das, was gebaut wird; darueber gilt die
@@ -44,6 +57,7 @@ export const BUILD_AIM_TRUST_RADIUS = 2.5;
 const DEG = Math.PI / 180;
 const STEEP_DOWN_RAD = FLOOR_STEEP_DOWN_DEG * DEG;
 const LOOK_UP_RAD = FLOOR_LOOK_UP_DEG * DEG;
+const RAMP_DOWN_RAD = RAMP_DOWN_DEG * DEG;
 const HALF_PI = Math.PI / 2;
 
 export interface BuildAim {
@@ -61,11 +75,30 @@ export interface SnappedBuildTarget {
   gridX: number;
   gridY: number;
   gridZ: number;
+  /**
+   * Vorgeschlagene Drehung, wenn das Einrasten sie selbst bestimmt (abwaerts
+   * gerichtete Rampe). `null` = der Spieler dreht wie gewaehlt (R / Rechtsklick).
+   */
+  rotationY: number | null;
+  /** true = die Rampe rastet eine Etage tiefer (Blick steil nach unten). */
+  rampDown: boolean;
   insideArena: boolean;
   /** 3D-Zielpunkt vor dem Einrasten (Augen + Blick * BUILD_AIM_DISTANCE) */
   aimX: number;
   aimY: number;
   aimZ: number;
+}
+
+/**
+ * Nachbarschaft des Zielfeldes - optionales Zusatzwissen fuer das Einrasten.
+ *
+ * Der reine Blickpunkt weiss nicht, ob unter den Fuessen eine Rampe steht.
+ * Client und Server fuellen diese Abfrage aus ihrer Bauteil-Liste, damit die
+ * Bodenplatte am oberen Rampenende sicher auf `gridY + 1` landet.
+ */
+export interface BuildNeighbourhood {
+  /** Etage einer Rampe in dieser Zelle (null = keine Rampe) */
+  rampLevelAt?: (gridX: number, gridZ: number) => number | null;
 }
 
 /** Augenhoehe ueber den Fuessen - fuer Client und Server derselbe Wert. */
@@ -119,18 +152,65 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 /**
+ * Drehung fuer eine Rampe, die nach vorn hinunter fuehrt.
+ *
+ * Die hohe Kante zeigt zum Spieler (also entgegen dem Blick), die niedrige
+ * Kante nach vorn. Konvention wie im Modell: 0 = hoch nach -Z, 90 = hoch nach
+ * -X, 180 = hoch nach +Z, 270 = hoch nach +X.
+ */
+export function rampDownRotation(yaw: number): number {
+  const highX = Math.sin(yaw);
+  const highZ = Math.cos(yaw);
+
+  if (Math.abs(highX) >= Math.abs(highZ)) return highX > 0 ? 270 : 90;
+  return highZ > 0 ? 180 : 0;
+}
+
+/**
+ * Bodenplatte ueber dem oberen Rampenende.
+ *
+ * Steht der Spieler oben auf einer Rampe (Feld der Fuesse), gehoert die Platte
+ * vor ihm auf die naechste Etage - sonst wuerde sie in die Schraege ragen.
+ * Gibt `null` zurueck, wenn keine Rampe unter den Fuessen liegt oder der
+ * Spieler noch zu weit unten steht.
+ */
+function rampTopFloorLevel(
+  neighbourhood: BuildNeighbourhood | undefined,
+  aim: BuildAim,
+  levelFromAim: number
+): number | null {
+  const rampLevelAt = neighbourhood?.rampLevelAt;
+  if (!rampLevelAt) return null;
+
+  const rampLevel = rampLevelAt(worldToGrid(aim.feetX), worldToGrid(aim.feetZ));
+  if (rampLevel === null) return null;
+
+  const rampTopY = (rampLevel + 1) * GRID_HEIGHT;
+  if (aim.feetY < rampTopY - RAMP_TOP_TOLERANCE) return null;
+
+  return Math.max(levelFromAim, rampLevel + 1);
+}
+
+/**
  * Feld, in das gebaut wird - dieselbe Rechnung fuer Vorschau und Server.
  *
  * Bodenplatten folgen dem 3D-Blick (waagerecht also 3,8 m * cos(pitch)); Waende
  * und Rampen bleiben wie bisher eine Zelle vor der Figur auf der eigenen
  * Fussebene, damit ein flacher Blick nach unten sie nicht in die eigene Zelle
  * zieht.
+ *
+ * Zwei Sonderfaelle fuer das Hoch- und Runterbauen:
+ * - Bodenplatte am oberen Rampenende: eine Etage hoeher (`gridY + 1`).
+ * - Rampe bei steilem Blick nach unten (< -30 Grad): eine Etage tiefer
+ *   (`gridY - 1`) und mit der hohen Kante zum Spieler.
  */
 export function snapBuildTarget(
   pieceType: BuildPieceType,
   aim: BuildAim,
   /** Reichweite des Zielpunkts in Metern (Bau-Rucksack: +2 m) */
-  aimDistance: number = BUILD_AIM_DISTANCE
+  aimDistance: number = BUILD_AIM_DISTANCE,
+  /** Nachbarschaft fuer das Einrasten am Rampenende (optional) */
+  neighbourhood?: BuildNeighbourhood
 ): SnappedBuildTarget {
   const yaw = wrapAngle(aim.yaw);
   const pitchUp = clamp(aim.pitchUp, -HALF_PI, HALF_PI);
@@ -149,24 +229,39 @@ export function snapBuildTarget(
   let gridX: number;
   let gridY: number;
   let gridZ: number;
+  let rotationY: number | null = null;
+  let rampDown = false;
 
   if (pieceType === 'floor') {
     gridX = worldToGrid(aimX);
     gridZ = worldToGrid(aimZ);
     gridY = floorLevelForAim(pitchUp, aimY, aim.feetY);
+
+    const rampTop = rampTopFloorLevel(neighbourhood, aim, gridY);
+    if (rampTop !== null) gridY = rampTop;
   } else {
     // Waende und Rampen: waagerecht volle Reichweite, Hoehe = eigene Fussebene
     const horizontalX = -Math.sin(yaw) * reach;
     const horizontalZ = -Math.cos(yaw) * reach;
     gridX = worldToGrid(aim.feetX + horizontalX);
     gridZ = worldToGrid(aim.feetZ + horizontalZ);
-    gridY = feetLevelOf(aim.feetY);
+
+    if (pieceType === 'ramp' && pitchUp <= -RAMP_DOWN_RAD) {
+      // Abbruchkante: die Rampe haengt eine Etage tiefer und fuehrt hinunter
+      gridY = feetLevelOf(aim.feetY) - 1;
+      rotationY = rampDownRotation(yaw);
+      rampDown = true;
+    } else {
+      gridY = feetLevelOf(aim.feetY);
+    }
   }
 
   return {
     gridX,
     gridY,
     gridZ,
+    rotationY,
+    rampDown,
     insideArena: isGridInsideArena(gridX, gridY, gridZ),
     aimX,
     aimY,

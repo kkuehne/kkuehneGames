@@ -80,6 +80,8 @@ export class Player extends Schema {
   @type('number') ry: number = 0;
   @type('number') hp: number = 100;
   @type('number') score: number = 0;
+  /** Eigene Eliminierungen (Statistik fuer Siegerpodest und Runden-Reset) */
+  @type('number') deaths: number = 0;
   @type('boolean') alive: boolean = true;
   /** true = KI-Gegner, false = menschlicher Spieler */
   @type('boolean') isBot: boolean = false;
@@ -244,4 +246,13 @@ export class GameState extends Schema {
    * Im FFA ohne Bedeutung, weil dort niemand ein Team traegt.
    */
   @type('boolean') friendlyFire: boolean = false;
+  /**
+   * Phase des Matches: 'playing' oder 'ended'.
+   * In `ended` steht das Siegerpodest, danach setzt der Server die Arena
+   * zurueck (Bauteile weg, Truhen voll, Punkte und HP zurueck).
+   */
+  @type('string') matchPhase: MatchPhaseId = 'playing';
 }
+
+/** Wie in `server/match/MatchManager.ts` - hier nur als Schema-Typ. */
+export type MatchPhaseId = 'playing' | 'ended';

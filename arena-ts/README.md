@@ -64,7 +64,8 @@ arena-ts/
 │   ├── weapons/WeaponTypes.ts  WeaponStats + WEAPONS (pistol, shotgun, blaster)
 │   ├── building/BuildingConfig.ts  Raster, Bauteil-Typen, Einrasten
 │   ├── building/BuildingMath.ts    begehbare Flaechen, Wandkollision, Treffer
-│   ├── building/BuildSnapping.ts   3D-Blickpunkt: welches Feld wird gebaut
+│   ├── building/BuildSnapping.ts   3D-Blickpunkt, Hoch-/Runter-Snapping
+│   ├── building/BuildSupport.ts    Stuetzpunkte: Boden, Gelaende, Bauwerk, Bauteil
 │   ├── ai/BotDifficulty.ts     Schwierigkeitsstufen der KI
 │   ├── customization/SkinConfig.ts  vier Skins, sechs Akzentfarben
 │   ├── customization/BackpackConfig.ts  vier Rucksaecke, Faehigkeiten, Cooldowns
@@ -81,6 +82,7 @@ arena-ts/
 │       ├── index.ts            Colyseus-Server, bindet an 0.0.0.0:2567
 │       ├── rooms/GameRoom.ts   Spielregeln: Treffer, HP, Respawn, Waffen, Rucksaecke
 │       ├── rooms/CharacterMotor.ts  peakFallY je Spieler, Landung und Ausnahmen
+│       ├── match/MatchManager.ts  Runden-Loop: Phase, Siegbedingung, Top 3, Reset
 │       ├── schema/GameState.ts Re-Export der Schema-Klassen
 │       ├── weapons/            BaseWeapon + Pistol/Shotgun/Blaster/Sniper/
 │       │                       Minigun/Rocket + Inventory
@@ -123,14 +125,17 @@ arena-ts/
 │       ├── entities/ChestEntity.ts     Truhe mit Schloss und aufklappendem Deckel
 │       ├── entities/BarrelView.ts      rote Explosiv-Faesser aus dem Schema
 │       ├── building/BuildController.ts Modus, Bauteil, Drehung, Zielfeld
-│       ├── building/BuildPreview.ts    halbtransparente Vorschau
-│       ├── building/BuildingView.ts    platzierte Bauteile aus dem Zustand
+│       ├── building/BuildPreview.ts    halbtransparente Vorschau, 60-ms-Lerp
+│       ├── building/BuildingView.ts    platzierte Bauteile aus dem Zustand, 80-ms-Einrasten
+│       ├── ui/MatchEndOverlay.ts   Siegerpodest: Sieger, Top 3, Countdown
 │       └── ui/Hud.ts           HP, Punkte, Waffe/Munition, Baumodus, Todes-Overlay
 ├── scripts/smoke-test.mjs      automatischer Test mit zwei echten Clients
 ├── scripts/world.test.ts       Generator, Spawns, Truhen, Laufwege, Collider
 ├── scripts/skin.test.ts        Skins, Akzentfarben, Rucksaecke, Bot-Zuordnung, Schema
 ├── scripts/backpack.test.ts    Rucksaecke, Munition, Fallschaden, Motor, Cooldowns
 ├── scripts/backpack-smoke.mjs  Rucksaecke am echten Server (startet eigenen Server)
+├── scripts/build-turbo.test.ts Turbo-Bau, Hoch-/Runter-Snapping, Stuetzpunkte, Runden-Loop
+├── scripts/build-live-smoke.mjs Bauen am echten Server (Turbo-Takt, kein-halt, Stapeln)
 ├── scripts/team.test.ts        Teammodus: Zuweisung, Freundschutz, Punkte, KI-Regeln
 ├── scripts/map-round.smoke.mjs Rundenwechsel am echten Server
 └── scripts/team-smoke.mjs      Teammodus am echten Server (startet eigenen Server)
@@ -160,6 +165,9 @@ arena-ts/
 | `HealthBar3D` | Sprite mit Canvas-Textur, Farbe nach HP-Anteil | alles andere |
 | `WeaponAttachment` | 3D-Waffenmodell, tauscht sich beim Waffenwechsel (Körper **und** View-Modell) | Netzwerk, Munition |
 | `Hud` | DOM über der Szene: HP, Punkte, Waffe, Munition, Tod | Three.js |
+| `MatchEndOverlay` | Siegerpodest: Sieger, Top 3 (Kills/Tode), Countdown bis zum Reset | Three.js |
+| `BuildSupport` | Stützpunkte: Boden, Gelände, statisches Bauwerk, angrenzendes Bauteil | Three.js, Colyseus |
+| `MatchManager` | Phasen, Siegbedingung (15 FFA / 25 Team), Top 3, 10-s-Podest, Reset | Colyseus, Rapier |
 | `GameRoom` | Treffer, Schaden, Tod, Respawn, Projektile, Waffenanbindung | Darstellung |
 | `CharacterMotor` | `peakY` je Spieler, Landung, Gleiter-/Pad-/Boden-Ausnahmen | Darstellung, Netzwerk |
 | `BackpackConfig` | vier Rucksäcke: Multiplikatoren, Fähigkeiten, Cooldowns | Three.js, Colyseus |
@@ -672,7 +680,65 @@ Rand-Zonen statt frei positionierter Einzelboxen. Alle Zonen haben
 
 Temporäre Hinweise (`[E] Loot-Kiste öffnen`, `[Leertaste] Gleitschirm`,
 Pickup-Meldungen) liegen in einer eigenen Zone direkt unter dem Fadenkreuz und
-haben eine höhere Z-Ebene als die Rand-Zonen.
+haben eine höhere Z-Ebene als die Rand-Zonen. Das **Siegerpodest**
+(`MatchEndOverlay`) liegt als eigene Ebene darüber und fängt keine Klicks ab.
+
+## Geschlossener Runden-Loop
+
+Eine Runde läuft nicht mehr aus, sie wird **entschieden**. `server/match/MatchManager.ts`
+hält die Phase, der Raum führt sie aus:
+
+```
+playing ──(Siegbedingung)──► ended (10 s Siegerpodest) ──► Arena-Reset ──► playing
+```
+
+| Modus | Siegbedingung | Ziel |
+| --- | --- | --- |
+| **Jeder gegen jeden** | ein Spieler erreicht die Kills | **15** (`MATCH.ffaKillsToWin`) |
+| **Blau gegen Rot** | ein Team erreicht die Team-Kills | **25** (`MATCH.teamKillsToWin`) |
+
+### Phase im Schema
+
+`GameState.matchPhase` ist `'playing'` oder `'ended'`. In `ended` gilt:
+
+- **kein Schaden** mehr (`applyDamage` steigt aus), **kein Schuss** und **kein Bau**
+  (auch die Bots nicht) — die Bots laufen nur noch aus.
+- Der Rundentimer steht; es kann kein Kartenwechsel dazwischenfunken.
+
+### Siegerpodest (10 s)
+
+`MatchManager.evaluate()` liefert bei einem Sieg ein `MatchResult`:
+
+- **Sieger** — Spieler (FFA) oder Team (Blau/Rot), samt Kills und Ziel,
+- **Top 3** — nach Kills absteigend, bei Gleichstand weniger Tode zuerst,
+  mit `kills` und `deaths` je Platz,
+- **`restartAt`** — Serveruhr, `now + MATCH.podiumMs` (10 000 ms).
+
+Der Raum schickt das als `match-ended` an alle; `MatchEndOverlay` zeigt den
+Sieger, die drei Podestplätze (2 - 1 - 3) und einen Countdown bis zum Reset.
+`deaths` steht dafür zusätzlich im `Player`-Schema und wird bei jeder Eliminierung
+erhöht.
+
+### Arena-Reset
+
+Nach den 10 s ruft `GameRoom.resetArena()` auf — **gleiche Karte, gleicher Seed**:
+
+1. **alle Bauteile löschen** — Schema, `NavGrid` und Rapier-Collider,
+2. Projektile und abgeworfene Team-Pakete räumen,
+3. **Truhen neu füllen** (`LootManager.reset` — alle wieder geschlossen),
+4. **Punkte/HP zurück**: `score`/`deaths` = 0, `blueScore`/`redScore` = 0,
+   volle HP, Schild 0, Waffen wie beim Start,
+5. **neu spawnen**: alle an zufällige Startpunkte, Bots mit neuer Kapsel.
+
+Danach steht `matchPhase` wieder auf `'playing'`, `round` ist eins weiter und
+`roundEndsAt` neu gesetzt (`endless` bleibt aus). Der Client baut seine Welt
+**nicht** neu auf — der Seed ändert sich nicht —, nur das Podest verschwindet
+(`match-started`). Ein Rundenwechsel per `new-round` oder Rundentimer wirfelt
+dagegen wie bisher eine **neue** Karte.
+
+```bash
+pnpm test:turbo    # Hoch-/Runter-Snapping, Stützpunkte, Siegbedingung, Podest, Reset
+```
 
 ## Steuerung
 
@@ -681,7 +747,7 @@ haben eine höhere Z-Ebene als die Rand-Zonen.
 | **W A S D** / Pfeiltasten | laufen (relativ zur Blickrichtung) |
 | **Leertaste** | springen, auch auf Kisten · im Fall ab 3,5 m: Gleitschirm (Paragleiter-Rucksack) |
 | **Maus** | umsehen, Klick ins Bild fängt die Maus (Pointer Lock) |
-| **Linksklick** | schießen (im Baumodus: bauen) |
+| **Linksklick** | schießen (im Baumodus: bauen · gehalten: Turbo-Bau) |
 | **Rechtsklick halten** | Schnellbau – immer, mit jeder Waffe (Vorschau, Rad wechselt, R dreht, loslassen baut) |
 | **1 - 7** | Spitzhacke, Pistole, Schrotflinte, Blaster, Sniper, Minigun, Rakete (im Baumodus: Wand, Boden, Rampe) |
 | **Mausrad** | Waffe durchschalten (im Baumodus oder bei Schnellbau: Bauteil) |
@@ -908,9 +974,9 @@ Explosiv-Fässer alle dort landen, kann kein Pfad den Schutz umgehen. Ein Schuss
 auf sich selbst (Rocket-Jump) bleibt erlaubt.
 
 Jede Eliminierung zählt einen Punkt für den Schützen **und** einen Team-Kill für
-dessen Team. Bei 25 steht der Sieger fest: der Endstand bleibt 3 Sekunden stehen
-(`team-victory`), danach startet der nächste Vergleich mit neuer Karte und
-0:0. Der normale Rundenwechsel setzt die Team-Punkte ebenfalls zurück.
+dessen Team. Bei **25 Team-Kills** steht der Sieger fest - das übernimmt der
+Runden-Loop (siehe *Geschlossener Runden-Loop*): 10 s Siegerpodest, dann
+Arena-Reset mit 0:0 und vollen Truhen.
 
 ### Team-KI
 
@@ -1141,7 +1207,7 @@ mit dem Zustand umschaltet statt feste Tastenlisten zu zeigen:
 | Modus | Einträge |
 | --- | --- |
 | **Waffen** | Shift Sprint · Leertaste Springen · R Nachladen · V Perspektive · B Baumodus · Rechtsklick Schnellbau, dazu bei Sniper „F Zielfernrohr" und bei Minigun „F Vorwärmen" |
-| **Bauen** | 1/Y Wand · 2/X Boden · 3/C Rampe (aktives Teil leuchtet) · Rechtsklick/R Drehen · Linksklick Bauen · B zurück |
+| **Bauen** | 1/Y Wand · 2/X Boden · 3/C Rampe (aktives Teil leuchtet) · Rechtsklick/R Drehen · Linksklick Bauen (gehalten = Turbo) · B zurück |
 
 `Hud` baut das DOM nur neu, wenn sich die Belegung wirklich ändert (Signatur-
 Vergleich pro Frame). Die alten statischen Hinweise in Waffen- und Bau-Panel
@@ -1209,8 +1275,21 @@ schaffen oder auf Kisten und Bauwerke zu kommen.
 | **1 / 2 / 3** oder **Y / X / C** | Wand · Boden · Rampe |
 | **Mausrad** | Bauteil durchschalten (im Waffenmodus: Waffe) |
 | **R** | Bauteil um 90° drehen (im Waffenmodus: nachladen) |
-| **Linksklick** | bauen (im Waffenmodus: schießen) |
+| **Linksklick** | bauen (im Waffenmodus: schießen) · **gehalten** = Turbo-Bau |
 | **Rechtsklick halten** | Drehen (wie R); im Waffenmodus Schnellbau |
+
+### Turbo-Bau (gehaltene Maustaste)
+
+Im Baumodus baut ein **Klick** ein Teil. Bleibt die linke Maustaste gedrückt,
+baut der Client alle **150 ms** (`TURBO_BUILD_INTERVAL_MS`) das aktuelle Zielfeld
+nach. Beim Laufen und Schwenken wandert das Feld von selbst weiter — eine Wand
+oder ein Boden entsteht also im Rutsch, ohne Einzelklicks. Ungültige Felder
+(belegt, ohne Halt, außerhalb der Arena) werden übersprungen; der Server sieht
+nur echte Aufträge.
+
+Der Server hat zwei Takte: **180 ms** für Einzelklicks (`BUILD_INTERVAL_MS`) und
+**150 ms** für Aufträge mit `turbo: true`. Das Baupaket verkürzt beide auf 99 ms.
+Ohne den zweiten Takt würde jeder zweite Turbo-Auftrag an der Bremse hängen.
 
 ### Schnellbau per Rechtsklick
 
@@ -1238,12 +1317,24 @@ dasselbe Feld nach, statt dem Client zu glauben.
 | flach | nächstgelegene Etage: `Math.round(aimY / GRID_HEIGHT)` |
 | steil nach unten (< 35°) | auf der Etage **unter den Füßen** – Abfangen im Fall |
 | nach oben (> 25°) | mindestens **eine Etage höher** |
+| oberes Rampenende | **eine Etage über der Rampe** (`gridY + 1`) |
 
 Beim Hochlaufen einer Rampe liegt der Zielpunkt am oberen Ende schon auf der
-nächsten Etage – die Platte landet dort und nicht unten auf dem Boden. Wände und
+nächsten Etage – die Platte landet dort und nicht unten auf dem Boden. Zusätzlich
+kennt das Einrasten die Rampe selbst (`BuildNeighbourhood.rampLevelAt`): steht man
+oben auf ihr, gilt `Rampenetage + 1` auch bei steilem Blick nach unten. Wände und
 Rampen bleiben bewusst auf der eigenen Fußebene und eine Zelle voraus; dort zählt
 der Blickwinkel nicht mit, sonst würde man beim Schrägschauen in die eigene Zelle
 bauen.
+
+### Runterbauen an der Abbruchkante
+
+Zeigt der Blick **steiler als 30° nach unten** (`RAMP_DOWN_DEG`) und ist eine
+**Rampe** gewählt, rastet sie eine Etage tiefer ein (`gridY - 1`) und richtet sich
+selbst aus: die hohe Kante zeigt zum Spieler, die niedrige nach vorn — man läuft
+die Kante also hinunter statt daran zu hängen. Wände und Böden behalten ihre
+bisherige Höhe; die Drehung der Rampe kommt aus `rampDownRotation(yaw)` und wird
+im selben Feld an den Server geschickt.
 
 Wichtig für die Höhen: `pitchUp` in `shared/` zählt **positiv nach oben**.
 `InputController.pitch` zählt positiv nach unten und wird erst an der Grenze
@@ -1272,22 +1363,51 @@ ausserhalb der Arena (`ausserhalb`) und mehr als 240 Teile (`limit`).
 Das Raster reicht bis zum Kartenrand: 60 m Halbbreite / 4 m = 15 Felder je
 Seite, also Feld -15 bis 14 — beide Kanten liegen exakt auf der Arenakante.
 
+### Verbindungs-Prüfung (Stützpunkte)
+
+Ein Bauteil hängt nicht in der Luft. `shared/building/BuildSupport.ts` beantwortet
+die Frage „darf hier gebaut werden?“ mit vier Quellen:
+
+| Stützpunkt | Bedingung |
+| --- | --- |
+| **Boden** | Etage 0 |
+| **Gelände** | Feld liegt bis 0,9 m (`SUPPORT_TERRAIN_TOLERANCE`) über der Geländehöhe |
+| **Statik** | Deck, Mauer oder Kiste der Karte — der Raum fragt seine Rapier-Welt per Strahl durch die Zellsäule |
+| **Bauteil** | direkt darunter, waagerecht daneben auf derselben Etage, oder als **Kante** eine Etage tiefer (Dach auf Wänden, Platte über der Rampe) |
+
+Wände brauchen eine Fläche unter sich oder eine Wand neben sich — eine bloße
+Kante trägt sie nicht. Client und Server rufen dieselbe Funktion auf: die
+Vorschau ist **rot**, wo der Server mit `kein-halt` ablehnen würde, und der
+Turbo-Bau überspringt solche Felder.
+
+### Weiche Vorschau und Einrast-Animation (Client)
+
+- `BuildPreview` springt nicht mehr von Rasterpunkt zu Rasterpunkt, sondern zieht
+  mit einem **60-ms-Lerp** (`BUILD_PREVIEW_LERP_MS`) hinterher. Beim Laufen und
+  Schwenken wirkt das Bauen dadurch butterweich; ungültige Plätze sind rot und
+  etwas blasser, gültige grün.
+- `BuildingView` lässt jedes neue Teil in **80 ms** (`BUILD_PIECE_SNAP_MS`) von
+  82 % auf 100 % wachsen — ein kurzes Einrasten statt eines ploppenden Quaders.
+  Der Maßstab läuft pro Frame in `BuildingView.update(now)`.
+
 ### Server
 
 `BuildingPiece` haelt Rasterposition, Drehung und HP. `BuildingSystem` verwaltet
 alle Teile: `place()` prueft das Feld, `damageAtPoint()` wendet Projektil-Schaden an
 und entfernt das Teil bei 0 HP. Traegt die Nachricht Blickdaten, rechnet `place()`
 das Feld mit `snapBuildTarget()` aus `shared/` neu – dieselbe Funktion wie die
-Vorschau des Clients. Die Client-Darstellung laeuft als
+Vorschau des Clients. Mit `requireSupport` lehnt es zusätzlich Felder ohne
+Stützpunkt ab (`kein-halt`); `rampLevelAt()` liefert die Rampenetage fürs
+Hoch-Snapping. Die Client-Darstellung laeuft als
 `MapSchema<BuildingPieceSchema>` im `GameState` – neue und zerstoerte Teile kommen
 somit ohne Zusatznachricht bei allen an.
 
 ### Client
 
 - `BuildController` – Modus, Bauteil, Drehung, Zielfeld vor der Figur (Blickdaten
-  für `snapBuildTarget()`)
-- `BuildPreview` – halbtransparentes Modell, grün wenn frei, rot wenn belegt
-- `BuildingView` – Modelle der platzierten Teile, faerbt sie nach HP ein
+  für `snapBuildTarget()`; eine abwärts gerichtete Rampe bringt ihre Drehung mit)
+- `BuildPreview` – halbtransparentes Modell, grün wenn frei **und** getragen, rot sonst
+- `BuildingView` – Modelle der platzierten Teile, faerbt sie nach HP ein, 80-ms-Einrasten
 - Physik: `sampleBuildingSurface()` liefert die begehbare Flaeche, `moveAlongSurfaces()`
   schiebt entlang steiler Kanten, `resolvePieceCollisions()` schiebt aus Wänden heraus
 
@@ -1641,6 +1761,8 @@ pnpm test:map       # 123 Pruefungen: Symmetrie, Startpunkte, Truhen auf Grund,
 pnpm test:ramp      # 20 Pruefungen: Steigung, Drehung, Stufen, Kleben
 pnpm test:building  # 49 Pruefungen: 3D-Blickpunkt, Etagenrundung, Blick hoch/runter,
                     #                   Client = Server, Naht Rampe/obere Platte
+pnpm test:turbo     # Turbo-Bau (150 ms), Hoch-/Runter-Snapping, Stuetzpunkte,
+                    #                   Siegbedingung 15/25, Podest, Arena-Reset
 pnpm test:physics   # 38 Pruefungen: Rapier, Raycasts, Splash-Deckung, Durchschlag, Explosionsradius
 pnpm test:brain     # 50 Pruefungen: Sensorik, TURTLE/FORTIFY, Waffenwahl, Pfade, Bau-Budget, Anti-Feststecken
 pnpm test:pathing   # 36 Pruefungen: 2-m-NavGrid, A*, Ecken, Waende, gebaute Rampe
@@ -1661,6 +1783,7 @@ pnpm test:nav       # drei Bots, 20 s: Strecke, Stillstand, Arena-Grenze
 pnpm test:round     # Karten-Seed, Truhen, Rundenwechsel (neuer Seed, neue Spawns)
 pnpm test:weapons   # Sniper-Tracer, Minigun-Anlauf, Rakete zerstoert Bauteile im Radius
 pnpm test:team-live # Teammodus am echten Server (startet eigenen Server auf 2599)
+pnpm test:build-live # Bauen am echten Server (2603): Turbo-Takt, kein-halt, Stapeln
 pnpm test:ammo-live # Spitzhacke, Trockenklick/Auto-Wechsel und Kill-Drop am echten Server (2602)
 pnpm test:backpack-live # Rucksaecke am echten Server (2598): Paket, Aufheben, Sturz, Gleiter, Sani
 ```

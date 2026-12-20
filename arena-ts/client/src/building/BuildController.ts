@@ -11,6 +11,7 @@ import {
   BUILD_AIM_DISTANCE,
   snapBuildTarget,
   type BuildAim,
+  type BuildNeighbourhood,
 } from '@arena/shared/building/BuildSnapping';
 import { pieceGroundHeight, type TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
 
@@ -18,10 +19,13 @@ export interface BuildTarget {
   gridX: number;
   gridY: number;
   gridZ: number;
+  /** Drehung, mit der gebaut wird (Rampe an der Abbruchkante dreht sich selbst) */
   rotationY: number;
   /** Gelaendehoehe unter dem Feld (0 auf flachem Grund) */
   baseY: number;
   insideArena: boolean;
+  /** true = Rampe rastet eine Etage tiefer ein (Blick steil nach unten) */
+  rampDown: boolean;
 }
 
 /**
@@ -90,20 +94,31 @@ export class BuildController {
     yaw: number,
     pitch = 0,
     /** Bau-Reichweite in Metern (Bau-Rucksack: +2 m) */
-    reach: number = BUILD_AIM_DISTANCE
+    reach: number = BUILD_AIM_DISTANCE,
+    /** Rampen in der Naehe (fuer das Einrasten am oberen Rampenende) */
+    neighbourhood?: BuildNeighbourhood
   ): BuildTarget {
-    const snapped = snapBuildTarget(this.pieceType, this.computeAim(position, yaw, pitch), reach);
+    const snapped = snapBuildTarget(
+      this.pieceType,
+      this.computeAim(position, yaw, pitch),
+      reach,
+      neighbourhood
+    );
+    // Die abwaerts gerichtete Rampe bringt ihre Drehung selbst mit, sonst gilt
+    // die vom Spieler gewaehlte (R / Rechtsklick).
+    const rotationY = normalizeRotation(snapped.rotationY ?? this.rotationY);
     const baseY = this.terrain
-      ? pieceGroundHeight(this.terrain, this.pieceType, snapped.gridX, snapped.gridZ, this.rotationY)
+      ? pieceGroundHeight(this.terrain, this.pieceType, snapped.gridX, snapped.gridZ, rotationY)
       : 0;
 
     return {
       gridX: snapped.gridX,
       gridY: snapped.gridY,
       gridZ: snapped.gridZ,
-      rotationY: this.rotationY,
+      rotationY,
       baseY,
       insideArena: snapped.insideArena,
+      rampDown: snapped.rampDown,
     };
   }
 
