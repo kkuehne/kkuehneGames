@@ -39,6 +39,47 @@ export const MATCH = {
 
 export type MatchPhase = 'playing' | 'ended';
 
+/**
+ * Kill-Limit des Modus. 15 im FFA, 25 im Teammodus (die Team-Kills zaehlen,
+ * nicht die Kills eines einzelnen Spielers).
+ */
+export function killLimitFor(mode: GameModeId): number {
+  return mode === 'team' ? MATCH.teamKillsToWin : MATCH.ffaKillsToWin;
+}
+
+/**
+ * Beendet das Erreichen des Kill-Limits die Runde?
+ *
+ * Im Endlosmodus nicht - dort wechselt nur `new-round` oder der Rundentimer
+ * die Welt. Beide Seiten (GameRoom und Tests) benutzen dieselbe Antwort.
+ */
+export function killsEndRound(endless: boolean): boolean {
+  return !endless;
+}
+
+/**
+ * Naechster Welt-Seed fuer den Runden-Reset.
+ *
+ * Immer eine andere uint32 als der bisherige Seed - auch wenn `Math.random`
+ * (Tests, schlechter Zufall) denselben Wert liefert. Damit ist garantiert,
+ * dass der Client den Wechsel an `state.worldSeed` erkennt und die Welt
+ * wirklich neu baut.
+ */
+export function nextWorldSeed(previous: number, random: () => number = Math.random): number {
+  const before = previous >>> 0;
+  // Einmal wuerfeln reicht in der Praxis; die Schleife faengt Pech auf.
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const candidate = Math.floor(random() * 0xffffffff) >>> 0;
+    if (candidate !== 0 && candidate !== before) return candidate;
+  }
+  return ((before + 0x9e3779b9) >>> 0) || 1;
+}
+
+/** Titel des Rundensiegers fuer Schema und Overlay. */
+export function winnerTitleFor(mode: GameModeId, winner: MatchWinner): string {
+  return mode === 'team' ? `Team-Sieg: ${winner.name}` : `Rundensieg: ${winner.name}`;
+}
+
 /** Was der Raum aus dem Schema an den MatchManager gibt. */
 export interface MatchPlayerSnapshot {
   readonly id: string;
@@ -47,6 +88,8 @@ export interface MatchPlayerSnapshot {
   readonly team: TeamId;
   readonly score: number;
   readonly deaths: number;
+  /** Support-Punkte (Assists, Heilung, Team-Pakete) */
+  readonly support?: number;
 }
 
 /** Ein Podestplatz. */
@@ -58,6 +101,8 @@ export interface MatchStanding {
   readonly team: TeamId;
   readonly kills: number;
   readonly deaths: number;
+  /** Support-Punkte: Assists, Heilungen, aufgehobene Team-Pakete */
+  readonly support: number;
 }
 
 /** Wer hat gewonnen? Ein Spieler (FFA) oder ein Team (Blau/Rot). */
@@ -73,6 +118,8 @@ export interface MatchWinner {
 export interface MatchResult {
   readonly mode: GameModeId;
   readonly winner: MatchWinner;
+  /** Anzeigetitel des Siegers ("Anna gewinnt die Runde") */
+  readonly winnerTitle: string;
   /** Top 3 nach Kills (bei Gleichstand weniger Tode zuerst) */
   readonly standings: readonly MatchStanding[];
   /** Ziel, das erreicht wurde (15 bzw. 25) */
@@ -100,6 +147,9 @@ export function rankStandings(
     .sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
       if (a.deaths !== b.deaths) return a.deaths - b.deaths;
+      const supportA = a.support ?? 0;
+      const supportB = b.support ?? 0;
+      if (supportB !== supportA) return supportB - supportA;
       return a.name.localeCompare(b.name);
     })
     .slice(0, Math.max(0, Math.floor(size)));
@@ -112,6 +162,7 @@ export function rankStandings(
     team: player.team,
     kills: Math.max(0, Math.round(player.score)),
     deaths: Math.max(0, Math.round(player.deaths)),
+    support: Math.max(0, Math.round(player.support ?? 0)),
   }));
 }
 
@@ -190,6 +241,13 @@ export class MatchManager {
           team: winnerTeam,
           kills: winnerTeam === 'blue' ? teamScore.blue : teamScore.red,
         },
+        winnerTitle: winnerTitleFor(mode, {
+          kind: 'team',
+          id: winnerTeam,
+          name: TEAMS[winnerTeam].name,
+          team: winnerTeam,
+          kills: winnerTeam === 'blue' ? teamScore.blue : teamScore.red,
+        }),
         standings,
         target: MATCH.teamKillsToWin,
         endedAt: now,
@@ -210,6 +268,13 @@ export class MatchManager {
         team: best.team,
         kills: best.score,
       },
+      winnerTitle: winnerTitleFor(mode, {
+        kind: 'player',
+        id: best.id,
+        name: best.name,
+        team: best.team,
+        kills: best.score,
+      }),
       standings,
       target: MATCH.ffaKillsToWin,
       endedAt: now,

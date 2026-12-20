@@ -26,6 +26,7 @@
     "test:ramp": "tsx --tsconfig ./tsconfig.base.json scripts/ramp-math.test.ts",
     "test:building": "tsx --tsconfig ./tsconfig.base.json scripts/build-snap.test.ts",
     "test:turbo": "tsx --tsconfig ./tsconfig.base.json scripts/build-turbo.test.ts",
+    "test:round-loop": "tsx --tsconfig ./tsconfig.base.json scripts/round-loop.test.ts",
     "test:build-live": "node scripts/build-live-smoke.mjs",
     "test:physics": "tsx --tsconfig ./tsconfig.base.json scripts/physics.test.ts",
     "test:brain": "tsx --tsconfig ./tsconfig.base.json scripts/bot-brain.test.ts",

@@ -80,7 +80,7 @@ import {
 
 import { BuildingPieceSchema, GameState, Player, Projectile, TeamPack } from '../schema/GameState.ts';
 import { BuildingSystem, type BuildRejection, type BuildRequest } from '../building/BuildingSystem.ts';
-import { MATCH, MatchManager, type MatchPlayerSnapshot, type MatchResult } from '../match/MatchManager.ts';
+import { MATCH, MatchManager, killLimitFor, killsEndRound, nextWorldSeed, type MatchPlayerSnapshot, type MatchResult } from '../match/MatchManager.ts';
 import { CharacterMotor, type FallEvent } from './CharacterMotor.ts';
 import { BotManager } from '../ai/BotManager.ts';
 import { NavGrid } from '../ai/NavGrid.ts';
@@ -202,6 +202,9 @@ const WORLD_ACTIVITY = {
   statsMs: 10_000,
 } as const;
 
+/** So lange zaehlt ein Treffer als Assist, wenn das Opfer faellt (ms). */
+const ASSIST_WINDOW_MS = 8_000;
+
 /**
  * GameRoom - die Spielregeln.
  *
@@ -264,6 +267,11 @@ export class GameRoom extends Room<GameState> {
   private roundRequested = false;
   /** Bots in der Naehe eines Spielers - nur die rechnen ihren Zustandsautomaten */
   private readonly awakeBots = new Set<string>();
+  /**
+   * Letzte Schaeden je Opfer: Angreifer-ID -> Zeitstempel (ms).
+   * Daraus werden beim Abschuss die Support-Punkte fuer Assists vergeben.
+   */
+  private readonly damageContributors = new Map<string, Map<string, number>>();
   private lastActivityAt = 0;
   private lastStatsAt = 0;
 
@@ -279,6 +287,9 @@ export class GameRoom extends Room<GameState> {
     this.state.blueScore = 0;
     this.state.redScore = 0;
     this.state.matchPhase = 'playing';
+    this.state.killLimit = killLimitFor(this.gameMode);
+    this.state.winnerTitle = '';
+    this.state.resetCountdown = 0;
     this.maxClients = ROOM.maxClients;
     this.setPatchRate(1000 / ROOM.patchRateHz);
     this.setSimulationInterval((deltaMs) => this.simulate(deltaMs / 1000), 1000 / ROOM.simulationHz);
@@ -454,13 +465,52 @@ export class GameRoom extends Room<GameState> {
   }
 
   /**
+   * Merkt sich einen Treffer fuer die Assist-Wertung.
+   *
+   * Es bleibt nur der jeweils letzte Treffer je Angreifer, hoechstens
+   * `ASSIST_WINDOW_MS` alt - so waechst die Map nicht unbegrenzt.
+   */
+  private noteDamageContributor(victimId: string, attackerId: string, now: number): void {
+    let entry = this.damageContributors.get(victimId);
+    if (!entry) {
+      entry = new Map<string, number>();
+      this.damageContributors.set(victimId, entry);
+    }
+    entry.set(attackerId, now);
+
+    for (const [id, at] of entry) {
+      if (now - at > ASSIST_WINDOW_MS) entry.delete(id);
+    }
+  }
+
+  /**
+   * Support-Punkte fuer Assists: jeder andere Schaediger der letzten Sekunden
+   * bekommt einen Punkt. Der Killer selbst nicht - der hat seinen Kill.
+   */
+  private awardAssists(victimId: string, killerId: string, now: number): void {
+    const entry = this.damageContributors.get(victimId);
+    this.damageContributors.delete(victimId);
+    if (!entry) return;
+
+    for (const [attackerId, at] of entry) {
+      if (attackerId === killerId) continue;
+      if (now - at > ASSIST_WINDOW_MS) continue;
+      const assistant = this.state.players.get(attackerId);
+      if (assistant) assistant.support += 1;
+    }
+  }
+
+  /**
    * Siegbedingung pruefen: 15 Kills im FFA, 25 Team-Kills im Teammodus.
    *
    * Bei einem Sieg wechselt das Match in die Phase `ended`, das Siegerpodest
-   * laeuft 10 s, danach setzt `resetArena()` die Arena zurueck.
+   * laeuft 10 s, danach wuerfelt `resetArena()` eine neue Welt.
    */
   private checkMatchEnd(): void {
     if (!this.match.isPlaying()) return;
+    // Endlosmodus: das Kill-Limit beendet die Runde nicht - nur `new-round`
+    // oder der Rundentimer wuerfeln dann eine neue Welt.
+    if (!killsEndRound(this.endless)) return;
 
     const now = Date.now();
     const players: MatchPlayerSnapshot[] = [];
@@ -472,6 +522,7 @@ export class GameRoom extends Room<GameState> {
         team: normalizeTeamId(player.team),
         score: player.score,
         deaths: player.deaths,
+        support: player.support,
       });
     });
 
@@ -483,6 +534,8 @@ export class GameRoom extends Room<GameState> {
 
     this.match.begin(result);
     this.state.matchPhase = 'ended';
+    this.state.winnerTitle = result.winnerTitle;
+    this.state.resetCountdown = Math.ceil(MATCH.podiumMs / 1000);
 
     this.broadcast('match-ended', this.matchEndedPayload(result));
 
@@ -497,6 +550,7 @@ export class GameRoom extends Room<GameState> {
     return {
       mode: result.mode,
       winner: result.winner,
+      winnerTitle: result.winnerTitle,
       standings: result.standings,
       target: result.target,
       endedAt: result.endedAt,
@@ -517,6 +571,8 @@ export class GameRoom extends Room<GameState> {
     // weil die Plateaus aus der Hoehenkarte kommen muessen.
     this.openWorld = generateOpenWorld(seed);
     this.map = this.openWorld.map;
+    this.state.worldSeed = this.map.seed;
+    // Altname fuer aeltere Clients: derselbe Wert.
     this.state.mapSeed = this.map.seed;
 
     this.terrain = this.openWorld.terrain;
@@ -604,6 +660,7 @@ export class GameRoom extends Room<GameState> {
       if (resetScores) {
         player.score = 0;
         player.deaths = 0;
+        player.support = 0;
       }
 
       const spawn = randomSpawnFrom(player.isBot ? this.map.botSpawns : this.map.spawnPoints);
@@ -652,8 +709,12 @@ export class GameRoom extends Room<GameState> {
       // Neuer Vergleich: Team-Punkte, Einzelpunkte und Match-Phase zurueck
       this.state.blueScore = 0;
       this.state.redScore = 0;
+      this.state.winnerTitle = '';
+      this.state.resetCountdown = 0;
+      this.damageContributors.clear();
       this.match.reset();
       this.state.matchPhase = 'playing';
+      this.state.killLimit = killLimitFor(this.gameMode);
     }
 
     // Teams nach dem Umbau neu ausgleichen (Bot-Zahl kann sich geaendert haben)
@@ -674,58 +735,35 @@ export class GameRoom extends Room<GameState> {
   /**
    * Arena-Reset nach dem Siegerpodest.
    *
-   * Gleiche Karte, gleicher Seed - aber alles Gebaute ist weg, die Truhen sind
-   * wieder voll, Punkte und HP stehen auf Anfang und alle starten neu. Der
-   * Client baut seine Welt **nicht** neu auf (der Seed aendert sich nicht),
-   * das Podest geht also in dieselbe Arena ueber, in der gespielt wurde.
+   * **Neue Welt, neue Runde.** Nach den 10 s Podest wird ein neuer `worldSeed`
+   * gewuerfelt und die komplette Open World sauber neu aufgebaut
+   * (`beginRound`): Gelaende, Festungen, Felsbogen, Truhen, NavGrid, Rapier-
+   * Collider, Explosiv-Faesser - alles aus dem neuen Seed. Die alte Welt
+   * inklusive ihrer Collider und Bauwerke verschwindet dabei vollstaendig.
+   *
+   * Clients erkennen den Wechsel an `state.worldSeed` und bauen Chunks,
+   * Pflanzen, Schatten, Minimap und Entity-Caches ebenfalls neu auf.
    */
   private resetArena(): void {
-    const now = Date.now();
+    // Immer ein *anderer* Seed: sonst wuerde kein Client die Welt neu bauen.
+    const seed = nextWorldSeed(this.state.worldSeed);
+    this.state.winnerTitle = '';
+    this.state.resetCountdown = 0;
 
-    // 1. Bauteile: Rapier, NavGrid, Schema
-    for (const collider of this.pieceColliders.values()) this.physics?.removeCollider(collider);
-    this.pieceColliders.clear();
-    for (const piece of this.building.all) this.nav.removePiece(piece.id);
-    this.building.clear();
-    for (const id of [...this.state.buildings.keys()]) this.state.buildings.delete(id);
-    this.pieceCountByOwner.clear();
-
-    // 2. Fliegendes und Abgeworfenes
-    for (const id of [...this.state.projectiles.keys()]) this.state.projectiles.delete(id);
-    for (const id of [...this.state.teamPacks.keys()]) this.state.teamPacks.delete(id);
-    this.lastBuildAt.clear();
-    this.lastDamageAt.clear();
-    this.selfHealAccumulator.clear();
-
-    // 3. Truhen und Loot neu fuellen
-    this.loot.reset(this.map, this.terrain);
-
-    // 4. Match und Punkte zurueck
-    this.match.reset();
-    this.state.matchPhase = 'playing';
-    this.state.blueScore = 0;
-    this.state.redScore = 0;
-    this.state.round += 1;
-    this.state.endless = this.endless;
-    this.state.roundEndsAt = this.endless ? 0 : now + ROUND.lengthMs;
-
-    // 5. Alle mit vollen HP an neue Startpunkte (respawn setzt Waffen und
-    //    Fallzustand ebenfalls zurueck)
-    this.state.players.forEach((player) => {
-      player.score = 0;
-      player.deaths = 0;
-      this.respawn(player);
-    });
-
-    this.bots.applyTeams(this.state, this.gameMode);
+    // Neue Welt + alle Spieler/Bots auf sichere Land-Positionen der neuen Map.
+    // `beginRound` raeumt Bauteile, Projektile, Team-Pakete, Truhen und Punkte.
+    this.beginRound(seed, true);
 
     this.broadcast('match-started', {
       round: this.state.round,
-      seed: this.state.mapSeed,
+      seed: this.state.worldSeed,
       roundEndsAt: this.state.roundEndsAt,
     });
 
-    console.log(`[GameRoom] Arena-Reset - Runde ${this.state.round} startet (gleiche Karte)`);
+    console.log(
+      `[GameRoom] Arena-Reset - Runde ${this.state.round} startet mit neuer Welt - ` +
+        `${describeWorld(this.openWorld)}`
+    );
   }
 
   public override onJoin(client: Client, options: JoinOptions = {}): void {
@@ -1135,6 +1173,8 @@ export class GameRoom extends Room<GameState> {
           const amount = MEDIC_HEAL.allyAmount;
           ally.hp = Math.min(PLAYER.maxHp, ally.hp + amount);
           player.abilityCooldownEndsAt = now + ability.cooldownMs;
+          // Team-Heilung ist Support: sie steht auf dem Siegerpodest.
+          player.support += 1;
 
           this.broadcast('player-heal', {
             id: ally.id,
@@ -1278,6 +1318,11 @@ export class GameRoom extends Room<GameState> {
       }
 
       done.push(key);
+      // Der Werfer bekommt den Support-Punkt, nicht der Aufheber.
+      if (pack.ownerId !== recipient.id) {
+        const owner = this.state.players.get(pack.ownerId);
+        if (owner) owner.support += 1;
+      }
       this.broadcast('team-pack-picked', {
         packId: pack.id,
         kind: pack.kind,
@@ -1692,10 +1737,16 @@ export class GameRoom extends Room<GameState> {
       return;
     }
 
-    // Siegerpodest abgelaufen: Arena sauber zuruecksetzen (gleiche Karte)
+    // Siegerpodest abgelaufen: kompletter Arena-Reset mit neuer Welt
     if (this.match.shouldReset(now)) {
       this.resetArena();
       return;
+    }
+
+    // Restzeit des Podests steht im Schema - Overlay und HUD lesen sie dort.
+    // So stimmen alle Clients ueberein, auch wenn ein Ereignis verloren geht.
+    if (this.match.isEnded()) {
+      this.state.resetCountdown = Math.ceil(this.match.remainingMs(now) / 1000);
     }
 
     // Rundentimer nur, solange gespielt wird - waehrend des Podests steht die Uhr
@@ -2207,6 +2258,12 @@ export class GameRoom extends Room<GameState> {
 
     const shooter = this.state.players.get(shooterId);
 
+    // Assist-Buchhaltung: wer das Opfer zuletzt getroffen hat, bekommt beim
+    // Abschuss einen Support-Punkt (auch wenn ein anderer den Rest macht).
+    if (shooter && shooter.id !== victim.id) {
+      this.noteDamageContributor(victim.id, shooter.id, Date.now());
+    }
+
     this.broadcast('player-hit', {
       id: victim.id,
       hp: victim.hp,
@@ -2232,6 +2289,7 @@ export class GameRoom extends Room<GameState> {
     if (shooter && shooter.id !== victim.id) {
       shooter.score += 1;
       this.scoreTeamKill(shooter);
+      this.awardAssists(victim.id, shooter.id, Date.now());
     }
 
     // Siegbedingung: 15 Kills (FFA) bzw. 25 Team-Kills

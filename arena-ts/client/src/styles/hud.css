@@ -269,6 +269,9 @@
   display: flex;
   justify-content: center;
   width: 100%;
+  /* Platz fuer die Meter-Zahlen ueber den Markern - sonst schneidet die
+     Kompassleiste die oberste Zeile ab. */
+  padding-top: 6px;
   filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.45));
 }
 
@@ -1280,6 +1283,17 @@
 .match-step.rank-1 .match-place {
   color: #facc15;
   text-shadow: 0 0 18px rgba(250, 204, 21, 0.65);
+}
+
+/* Silber und Bronze: Platz 2 und 3 bleiben klar unterscheidbar. */
+.match-step.rank-2 .match-place {
+  color: #d7e0ec;
+  text-shadow: 0 0 14px rgba(215, 224, 236, 0.5);
+}
+
+.match-step.rank-3 .match-place {
+  color: #d99a5b;
+  text-shadow: 0 0 14px rgba(217, 154, 91, 0.45);
 }
 
 .match-name {

@@ -541,21 +541,21 @@ export class GameApp {
       this.hud.setStatus('wieder im Spiel');
     });
 
-    // Runden-Loop: Siegerpodest mit Top 3 und Countdown bis zum Arena-Reset
+    // Siegerehrung: Podest mit Top 3 und Countdown bis zur neuen Welt
     this.network.onMatchEnded((message) => {
       this.matchOverlay.show(message);
       this.hud.setStatus(
-        `${message.winner.name} gewinnt · ${message.winner.kills}/${message.target} - Arena-Reset in ${Math.round(
-          message.durationMs / 1000
-        )} s`
+        `${message.winnerTitle || `${message.winner.name} gewinnt`} · ${message.winner.kills}/${
+          message.target
+        } - neue Welt in ${Math.round(message.durationMs / 1000)} s`
       );
     });
 
-    // Nach dem Reset: gleiche Karte, Punkte und HP zurueck
+    // Nach dem Reset: neue Welt, Punkte und HP zurueck
     this.network.onMatchStarted((message) => {
       this.matchOverlay.hide();
       this.hud.hideDeath();
-      this.hud.setStatus(`Neue Arena · Runde ${message.round}`);
+      this.hud.setStatus(`Neue Welt wird geladen · Runde ${message.round}`);
     });
 
     this.network.onLeave(() => {
@@ -795,8 +795,9 @@ export class GameApp {
     // Der Zustand kann in den ersten Frames noch unvollstaendig sein.
     if (!state.players || !state.projectiles) return;
 
-    // Neue Karte (erster Frame oder Rundenwechsel): Welt, Physik und Minimap
-    this.ensureWorld(state.mapSeed);
+    // Neue Welt (erster Frame oder Runden-Reset): Welt, Physik und Minimap
+    // `worldSeed` ist die aktuelle Quelle; `mapSeed` bleibt als Altname lesbar.
+    this.ensureWorld(state.worldSeed || state.mapSeed);
 
     const ownId = this.network.sessionId;
     const players: Player[] = [];
@@ -960,10 +961,12 @@ export class GameApp {
   // --- Karte --------------------------------------------------------------
 
   /**
-   * Baut die Welt auf, wenn der Server einen neuen Karten-Seed meldet.
+   * Baut die Welt auf, wenn der Server einen neuen Welt-Seed meldet.
    *
    * Der Seed steht im Zustand - dadurch klappt es auch, wenn das Ereignis
-   * `round-started` verloren geht.
+   * `round-started` verloren geht. Ein neuer Seed bedeutet immer eine
+   * vollstaendig neu generierte Open World (Terrain, Festungen, Truhen,
+   * Pflanzen, Chunks, Minimap).
    */
   private ensureWorld(seed: number): void {
     if (!seed || seed === this.worldSeed) return;
@@ -1520,6 +1523,8 @@ export class GameApp {
 
     const me = network.state?.players.get(network.sessionId);
     if (!me || !me.alive) return;
+    // Siegerehrung: Waffen schweigen bis zur neuen Welt.
+    if (network.state?.matchPhase === 'ended') return;
 
     // Feuerrate kommt aus der Waffenkonfiguration (der Server prueft zusaetzlich)
     const weaponId: WeaponId = isWeaponId(me.currentWeaponId) ? me.currentWeaponId : DEFAULT_WEAPON_ID;
@@ -1690,8 +1695,10 @@ export class GameApp {
     this.buildingView.update();
     this.syncPieceColliders(state);
 
-    // Vorschau auch beim gehaltenen Rechtsklick (Schnellbau ohne Baumodus)
-    const previewing = this.buildController.active || this.quickPreview;
+    // Vorschau auch beim gehaltenen Rechtsklick (Schnellbau ohne Baumodus);
+    // waehrend der Siegerehrung bleibt sie aus.
+    const previewing =
+      state.matchPhase !== 'ended' && (this.buildController.active || this.quickPreview);
 
     if (!previewing) {
       this.buildPreview.setVisible(false);
@@ -1859,6 +1866,8 @@ export class GameApp {
     const network = this.network;
     const me = network?.state?.players.get(network.sessionId ?? '');
     if (!network || !me || !me.alive) return false;
+    // Waehrend des Siegerpodests wird nicht gebaut (der Server lehnt es ab).
+    if (network.state?.matchPhase === 'ended') return false;
 
     const yaw = this.input?.yaw ?? 0;
     const pitch = this.input?.pitch ?? 0;

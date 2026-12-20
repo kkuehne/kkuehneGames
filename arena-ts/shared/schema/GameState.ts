@@ -82,6 +82,11 @@ export class Player extends Schema {
   @type('number') score: number = 0;
   /** Eigene Eliminierungen (Statistik fuer Siegerpodest und Runden-Reset) */
   @type('number') deaths: number = 0;
+  /**
+   * Support-Punkte: Beihilfen (Assist am Abschuss, Team-Heilung, eigenes
+   * Team-Paket, das ein Kamerad aufhebt). Stehen auf dem Siegerpodest.
+   */
+  @type('number') support: number = 0;
   @type('boolean') alive: boolean = true;
   /** true = KI-Gegner, false = menschlicher Spieler */
   @type('boolean') isBot: boolean = false;
@@ -225,8 +230,14 @@ export class GameState extends Schema {
   /** Wie viele KI-Gegner gerade im Raum sind (aenderbar zur Laufzeit) */
   @type('number') bots: number = 0;
   /**
-   * Seed der aktuellen Karte. Aendert er sich, bauen alle Clients ihre Welt neu
-   * auf (Rundenwechsel). Der Server ist die einzige Quelle dieses Werts.
+   * Seed der aktuellen Open World. Aendert er sich, bauen alle Clients ihre
+   * Welt vollstaendig neu auf (Runden-Reset). Der Server ist die einzige
+   * Quelle dieses Werts.
+   */
+  @type('number') worldSeed: number = 0;
+  /**
+   * Altname von `worldSeed`. Bleibt im Schema, damit aeltere Clients und Tests
+   * weiter funktionieren; der Server schreibt immer denselben Wert in beide.
    */
   @type('number') mapSeed: number = 0;
   /** Laufende Rundennummer, beginnt bei 1 */
@@ -252,6 +263,18 @@ export class GameState extends Schema {
    * zurueck (Bauteile weg, Truhen voll, Punkte und HP zurueck).
    */
   @type('string') matchPhase: MatchPhaseId = 'playing';
+  /**
+   * Kills, die die aktuelle Runde entscheiden: 15 im FFA, 25 im Teammodus.
+   * Steht im Schema, damit HUD und Clients dasselbe Ziel anzeigen.
+   */
+  @type('number') killLimit: number = 15;
+  /** Titel des Rundensiegers ("Anna gewinnt die Runde"); '' = keine Entscheidung */
+  @type('string') winnerTitle: string = '';
+  /**
+   * Restzeit des Siegerpodests in ganzen Sekunden. 0 = kein Reset offen.
+   * Der Client zeigt daraus "Neue Welt wird generiert in Xs ...".
+   */
+  @type('number') resetCountdown: number = 0;
 }
 
 /** Wie in `server/match/MatchManager.ts` - hier nur als Schema-Typ. */

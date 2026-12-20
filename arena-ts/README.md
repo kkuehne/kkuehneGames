@@ -127,7 +127,7 @@ arena-ts/
 │       ├── building/BuildController.ts Modus, Bauteil, Drehung, Zielfeld
 │       ├── building/BuildPreview.ts    halbtransparente Vorschau, 60-ms-Lerp
 │       ├── building/BuildingView.ts    platzierte Bauteile aus dem Zustand, 80-ms-Einrasten
-│       ├── ui/MatchEndOverlay.ts   Siegerpodest: Sieger, Top 3, Countdown
+│       ├── ui/MatchEndOverlay.ts   Siegerehrung: Sieger/Team, Top 3, Support, Countdown
 │       └── ui/Hud.ts           HP, Punkte, Waffe/Munition, Baumodus, Todes-Overlay
 ├── scripts/smoke-test.mjs      automatischer Test mit zwei echten Clients
 ├── scripts/world.test.ts       Generator, Spawns, Truhen, Laufwege, Collider
@@ -135,6 +135,7 @@ arena-ts/
 ├── scripts/backpack.test.ts    Rucksaecke, Munition, Fallschaden, Motor, Cooldowns
 ├── scripts/backpack-smoke.mjs  Rucksaecke am echten Server (startet eigenen Server)
 ├── scripts/build-turbo.test.ts Turbo-Bau, Hoch-/Runter-Snapping, Stuetzpunkte, Runden-Loop
+├── scripts/round-loop.test.ts  Kill-Limit, Sieger-Titel, neuer worldSeed, Welt-Neubau
 ├── scripts/build-live-smoke.mjs Bauen am echten Server (Turbo-Takt, kein-halt, Stapeln)
 ├── scripts/team.test.ts        Teammodus: Zuweisung, Freundschutz, Punkte, KI-Regeln
 ├── scripts/map-round.smoke.mjs Rundenwechsel am echten Server
@@ -165,7 +166,7 @@ arena-ts/
 | `HealthBar3D` | Sprite mit Canvas-Textur, Farbe nach HP-Anteil | alles andere |
 | `WeaponAttachment` | 3D-Waffenmodell, tauscht sich beim Waffenwechsel (Körper **und** View-Modell) | Netzwerk, Munition |
 | `Hud` | DOM über der Szene: HP, Punkte, Waffe, Munition, Tod | Three.js |
-| `MatchEndOverlay` | Siegerpodest: Sieger, Top 3 (Kills/Tode), Countdown bis zum Reset | Three.js |
+| `MatchEndOverlay` | Siegerehrung: Sieger/Team, Top 3 (Kills/Tode/Support), 10-s-Countdown | Three.js |
 | `BuildSupport` | Stützpunkte: Boden, Gelände, statisches Bauwerk, angrenzendes Bauteil | Three.js, Colyseus |
 | `MatchManager` | Phasen, Siegbedingung (15 FFA / 25 Team), Top 3, 10-s-Podest, Reset | Colyseus, Rapier |
 | `GameRoom` | Treffer, Schaden, Tod, Respawn, Projektile, Waffenanbindung | Darstellung |
@@ -635,13 +636,15 @@ beides: `new NavGrid()` = Alt-Arena (28 × 28 Zellen),
 
 ## Karten-Seed und Runden
 
-Der Server ist die einzige Quelle des Seeds: `GameState.mapSeed` (dazu `round`
-und `roundEndsAt`) steht im Schema, alle Clients lesen ihn dort.
+Der Server ist die einzige Quelle des Seeds: `GameState.worldSeed` (dazu `round`
+und `roundEndsAt`) steht im Schema, alle Clients lesen ihn dort. `mapSeed` bleibt
+als Altname mit demselben Wert im Schema, damit ältere Clients weiter funktionieren.
 
 | Auslöser | Was passiert |
 | --- | --- |
-| Raumstart | neuer `mapSeed`, Karte + Collider + NavGrid + Truhen, Bots auf `map.botSpawns` |
-| Runde vorbei (`ROUND.lengthMs`, 4 min) | neuer Seed, neue Karte, Punkte zurück, Bauteile weg, alle an neue Startpunkte |
+| Raumstart | neuer `worldSeed`, Karte + Collider + NavGrid + Truhen, Bots auf `map.botSpawns` |
+| Runde vorbei (`ROUND.lengthMs`, 4 min) | neuer Seed, neue Welt, Punkte zurück, Bauteile weg, alle an neue Startpunkte |
+| Kill-Limit erreicht (Endlos = aus) | Siegerehrung, nach 10 s neuer Seed und komplett neue Welt |
 | Nachricht `new-round` | dasselbe sofort (jede Person im Raum darf das) |
 | Join-Option `seed` | fester Seed statt Zufall (`?seed=12345` im Client) |
 
@@ -649,7 +652,7 @@ Beim Wechsel wird die Rapier-Welt **neu gebaut**: alte Collider und
 Figurenkapseln verschwinden mit ihr, die Bots werfen Kapsel und Sensorik weg
 (`BotManager.resetWorld()`), das NavGrid entsteht aus der neuen Karte, der
 `LootManager` setzt Truhen und Waffen-Spawns neu. Clients erkennen den Wechsel
-am `mapSeed` und bauen Welt, Physik, Minimap und Entity-Caches ebenfalls neu
+am `worldSeed` und bauen Welt, Physik, Minimap und Entity-Caches ebenfalls neu
 auf — auch wenn sie das Ereignis `round-started` nicht mitbekommen haben.
 
 ### Minimap
@@ -689,7 +692,7 @@ Eine Runde läuft nicht mehr aus, sie wird **entschieden**. `server/match/MatchM
 hält die Phase, der Raum führt sie aus:
 
 ```
-playing ──(Siegbedingung)──► ended (10 s Siegerpodest) ──► Arena-Reset ──► playing
+playing ──(Siegbedingung)──► ended (10 s Siegerehrung) ──► neue Welt ──► playing
 ```
 
 | Modus | Siegbedingung | Ziel |
@@ -697,9 +700,15 @@ playing ──(Siegbedingung)──► ended (10 s Siegerpodest) ──► Arena
 | **Jeder gegen jeden** | ein Spieler erreicht die Kills | **15** (`MATCH.ffaKillsToWin`) |
 | **Blau gegen Rot** | ein Team erreicht die Team-Kills | **25** (`MATCH.teamKillsToWin`) |
 
+Das Ziel steht als `GameState.killLimit` im Schema (15 bzw. 25). Steht der
+Schalter **Endlos** auf *an*, beendet das Erreichen des Limits die Runde nicht —
+dann wechselt nur `new-round` oder der Rundentimer die Welt.
+
 ### Phase im Schema
 
-`GameState.matchPhase` ist `'playing'` oder `'ended'`. In `ended` gilt:
+`GameState.matchPhase` ist `'playing'` oder `'ended'`. Dazu kommen
+`winnerTitle` (Anzeigetitel des Siegers), `resetCountdown` (Restsekunden bis zur
+neuen Welt) und `killLimit`. In `ended` gilt:
 
 - **kein Schaden** mehr (`applyDamage` steigt aus), **kein Schuss** und **kein Bau**
   (auch die Bots nicht) — die Bots laufen nur noch aus.
@@ -711,33 +720,46 @@ playing ──(Siegbedingung)──► ended (10 s Siegerpodest) ──► Arena
 
 - **Sieger** — Spieler (FFA) oder Team (Blau/Rot), samt Kills und Ziel,
 - **Top 3** — nach Kills absteigend, bei Gleichstand weniger Tode zuerst,
-  mit `kills` und `deaths` je Platz,
+  danach mehr Support-Punkte; je Platz `kills`, `deaths` und `support`,
+- **`winnerTitle`** — „Rundensieg: Anna" bzw. „Team-Sieg: Team Blau",
 - **`restartAt`** — Serveruhr, `now + MATCH.podiumMs` (10 000 ms).
 
 Der Raum schickt das als `match-ended` an alle; `MatchEndOverlay` zeigt den
-Sieger, die drei Podestplätze (2 - 1 - 3) und einen Countdown bis zum Reset.
-`deaths` steht dafür zusätzlich im `Player`-Schema und wird bei jeder Eliminierung
-erhöht.
+Sieger und Siegerteam, die drei Podestplätze (2 – 1 – 3) in **Gold, Silber und
+Bronze** mit Kills, Toden und Support-Punkten sowie den Countdown
+„Neue Welt wird generiert in 10s…".
 
-### Arena-Reset
+`deaths` und `support` stehen dafür im `Player`-Schema. Tode zählt jede
+Eliminierung; Support-Punkte kommen aus Assists (wer das Opfer in den letzten
+8 s getroffen hat), aus Team-Heilungen und aus dem eigenen Team-Paket, das ein
+Kamerad aufhebt.
 
-Nach den 10 s ruft `GameRoom.resetArena()` auf — **gleiche Karte, gleicher Seed**:
+### Neue Welt beim Reset
+
+Nach den 10 s ruft `GameRoom.resetArena()` auf. Der Server würfelt mit
+`nextWorldSeed()` einen **anderen** `worldSeed`, schreibt ihn ins Schema und
+baut die komplette Open World neu auf:
 
 1. **alle Bauteile löschen** — Schema, `NavGrid` und Rapier-Collider,
-2. Projektile und abgeworfene Team-Pakete räumen,
-3. **Truhen neu füllen** (`LootManager.reset` — alle wieder geschlossen),
-4. **Punkte/HP zurück**: `score`/`deaths` = 0, `blueScore`/`redScore` = 0,
+2. Projektile, abgeworfene Team-Pakete und alte Fall-Zustände räumen,
+3. alte Rapier-Welt samt Terrain-/Objekt-Collidern verwerfen (`PhysicsWorld.dispose`),
+4. **Terrain, Festungen, Felsbogen, Truhen, Fässer und NavGrid** aus dem neuen
+   Seed generieren (`generateOpenWorld`) — inklusive neuer Höhen, Bauplätze und
+   Loot-Positionen,
+5. **Punkte/HP zurück**: `score`/`deaths`/`support` = 0, `blueScore`/`redScore` = 0,
    volle HP, Schild 0, Waffen wie beim Start,
-5. **neu spawnen**: alle an zufällige Startpunkte, Bots mit neuer Kapsel.
+6. **neu spawnen**: alle an sichere Land-Startpunkte der neuen Map, Bots mit
+   neuer Kapsel.
 
-Danach steht `matchPhase` wieder auf `'playing'`, `round` ist eins weiter und
-`roundEndsAt` neu gesetzt (`endless` bleibt aus). Der Client baut seine Welt
-**nicht** neu auf — der Seed ändert sich nicht —, nur das Podest verschwindet
-(`match-started`). Ein Rundenwechsel per `new-round` oder Rundentimer wirfelt
-dagegen wie bisher eine **neue** Karte.
+Danach steht `matchPhase` wieder auf `'playing'`, `winnerTitle` ist leer,
+`resetCountdown` steht auf 0, `round` ist eins weiter und `roundEndsAt` neu
+gesetzt. Der Client erkennt den neuen `worldSeed` und baut Chunks,
+Terrain-Meshes, Bäume/Felsen (`InstancedMesh`), Schatten, Minimap-Konturen und
+Entity-Caches ebenfalls frisch auf (`GameApp.applyWorld`).
 
 ```bash
-pnpm test:turbo    # Hoch-/Runter-Snapping, Stützpunkte, Siegbedingung, Podest, Reset
+pnpm test:turbo       # Hoch-/Runter-Snapping, Stützpunkte, Siegbedingung, Podest, Reset
+pnpm test:round-loop  # Kill-Limit, Endlos, Support, neuer worldSeed, Welt-Neubau
 ```
 
 ## Steuerung
@@ -975,8 +997,8 @@ auf sich selbst (Rocket-Jump) bleibt erlaubt.
 
 Jede Eliminierung zählt einen Punkt für den Schützen **und** einen Team-Kill für
 dessen Team. Bei **25 Team-Kills** steht der Sieger fest - das übernimmt der
-Runden-Loop (siehe *Geschlossener Runden-Loop*): 10 s Siegerpodest, dann
-Arena-Reset mit 0:0 und vollen Truhen.
+Runden-Loop (siehe *Geschlossener Runden-Loop*): 10 s Siegerehrung, dann eine
+komplett neu generierte Welt mit 0:0 und vollen Truhen.
 
 ### Team-KI
 
@@ -1763,6 +1785,8 @@ pnpm test:building  # 49 Pruefungen: 3D-Blickpunkt, Etagenrundung, Blick hoch/ru
                     #                   Client = Server, Naht Rampe/obere Platte
 pnpm test:turbo     # Turbo-Bau (150 ms), Hoch-/Runter-Snapping, Stuetzpunkte,
                     #                   Siegbedingung 15/25, Podest, Arena-Reset
+pnpm test:round-loop # 48 Pruefungen: Kill-Limit, Endlos, Support-Punkte, winnerTitle,
+                    #                   neuer worldSeed, Terrain/Festungen/Truhen/Spawns
 pnpm test:physics   # 38 Pruefungen: Rapier, Raycasts, Splash-Deckung, Durchschlag, Explosionsradius
 pnpm test:brain     # 50 Pruefungen: Sensorik, TURTLE/FORTIFY, Waffenwahl, Pfade, Bau-Budget, Anti-Feststecken
 pnpm test:pathing   # 36 Pruefungen: 2-m-NavGrid, A*, Ecken, Waende, gebaute Rampe

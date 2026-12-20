@@ -14,6 +14,8 @@ export interface MatchEndStanding {
   team: TeamId;
   kills: number;
   deaths: number;
+  /** Support-Punkte: Assists, Heilungen, Team-Pakete */
+  support?: number;
 }
 
 export interface MatchEndWinner {
@@ -28,6 +30,8 @@ export interface MatchEndWinner {
 export interface MatchEndPayload {
   mode: GameModeId;
   winner: MatchEndWinner;
+  /** Anzeigetitel des Siegers ("Rundensieg: Anna") */
+  winnerTitle?: string;
   standings: MatchEndStanding[];
   /** Erreichtes Ziel: 15 (FFA) bzw. 25 (Team) */
   target: number;
@@ -40,12 +44,12 @@ export interface MatchEndPayload {
 }
 
 /**
- * MatchEndOverlay - das Siegerpodest zwischen zwei Runden.
+ * MatchEndOverlay - die Siegerehrung zwischen zwei Runden.
  *
- * Zeigt 10 Sekunden lang den Sieger und die Top 3 (Name, Kills, Tode), darunter
- * einen Countdown bis zum Arena-Reset. Das Overlay baut sein DOM selbst und
- * liegt ueber dem HUD, faengt aber keine Mausklicks ab - man kann sich in der
- * Pause weiter umsehen.
+ * Zeigt 10 Sekunden lang den Sieger, das Siegerteam (Teammodus) und die Top 3
+ * in Gold/Silber/Bronze mit Kills, Toden und Support-Punkten. Darunter laeuft
+ * der Countdown "Neue Welt wird generiert in Xs ...". Das Overlay baut sein
+ * DOM selbst und liegt ueber dem HUD, faengt aber keine Mausklicks ab.
  */
 export class MatchEndOverlay {
   private readonly root: HTMLElement;
@@ -91,18 +95,18 @@ export class MatchEndOverlay {
     return this.shown;
   }
 
-  /** Podest einblenden (idempotent - ein zweites Ereignis aktualisiert nur). */
+  /** Siegerehrung einblenden (idempotent - ein zweites Ereignis aktualisiert nur). */
   public show(payload: MatchEndPayload): void {
     const team = normalizeTeamId(payload.winner.team);
     const color = payload.winner.kind === 'team' ? teamCss(team) : '#facc15';
 
-    this.title.textContent = `${payload.winner.name} gewinnt`;
+    this.title.textContent = payload.winnerTitle || `${payload.winner.name} gewinnt`;
     this.title.style.color = color;
     this.title.style.textShadow = `0 0 28px ${color}99`;
 
     const goal =
       payload.mode === 'team'
-        ? `${payload.winner.kills} Team-Kills (Ziel ${payload.target})`
+        ? `Siegerteam ${payload.winner.name} · ${payload.winner.kills} Team-Kills (Ziel ${payload.target})`
         : `${payload.winner.kills} Kills (Ziel ${payload.target})`;
     this.subtitle.textContent = goal;
 
@@ -160,7 +164,10 @@ export class MatchEndOverlay {
 
       const stats = document.createElement('div');
       stats.className = 'match-stats';
-      stats.textContent = entry ? `${entry.kills} K · ${entry.deaths} T` : '';
+      if (entry) {
+        const support = Math.max(0, Math.round(entry.support ?? 0));
+        stats.textContent = `${entry.kills} K · ${entry.deaths} T · ${support} S`;
+      }
 
       column.append(place, name, stats);
       return column;
@@ -173,6 +180,8 @@ export class MatchEndOverlay {
     const remaining = Math.max(0, this.restartAt - Date.now());
     const seconds = Math.ceil(remaining / 1000);
     this.countdown.textContent =
-      seconds > 0 ? `Arena-Reset in ${seconds} s` : 'Arena wird zurueckgesetzt …';
+      seconds > 0
+        ? `Neue Welt wird generiert in ${seconds}s...`
+        : 'Neue Welt wird generiert …';
   }
 }

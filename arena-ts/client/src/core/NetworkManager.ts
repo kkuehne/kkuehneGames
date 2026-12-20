@@ -85,6 +85,7 @@ export interface MatchStandingMessage {
 export interface MatchEndedMessage {
   mode: GameModeId;
   winner: { kind: 'player' | 'team'; id: string; name: string; team: TeamId; kills: number };
+  winnerTitle?: string;
   standings: MatchStandingMessage[];
   target: number;
   endedAt: number;
