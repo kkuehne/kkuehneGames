@@ -15,8 +15,9 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { ARENA, PLAYER, type CrateDefinition } from '../config/GameConfig';
 import { FLOOR_THICKNESS, GRID_SIZE, getPieceConfig, gridBase, gridCenter, normalizeRotation, type BuildPieceType } from '../building/BuildingConfig';
 import type { TerrainGenerator } from '../terrain/TerrainGenerator';
+import { explosionImpulseAt } from './ExplosionImpulse';
 
-export type PhysicsBodyKind = 'arena' | 'crate' | 'piece' | 'player';
+export type PhysicsBodyKind = 'arena' | 'crate' | 'piece' | 'player' | 'barrel';
 
 export interface BoxOptions {
   /** Mittelpunkt der Box */
@@ -61,6 +62,25 @@ export interface CharacterMoveResult {
   grounded: boolean;
   /** Wie viel der gewuenschten Bewegung tatsaechlich stattfand (0..1) */
   horizontalRatio: number;
+}
+
+/** Ein dynamischer Koerper (z. B. ein Explosiv-Fass). */
+export interface DynamicBodyHandle {
+  body: RAPIER.RigidBody;
+  collider: RAPIER.Collider;
+}
+
+export interface DynamicCylinderOptions {
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  /** halbe Hoehe */
+  halfHeight: number;
+  kind: PhysicsBodyKind;
+  ownerId?: string;
+  /** Dichte in kg/m^3 (Standard: 420 - ein leichtes Blechfass) */
+  density?: number;
 }
 
 export interface RaycastHit {
@@ -114,6 +134,8 @@ export class PhysicsWorld {
   private readonly world: RAPIER.World;
   private readonly controller: RAPIER.KinematicCharacterController;
   private readonly meta = new Map<number, ColliderMeta>();
+  /** Alle dynamischen Koerper mit ihrem primaeren Collider (Faesser usw.) */
+  private readonly dynamicBodies = new Map<RAPIER.RigidBody, RAPIER.Collider>();
   /** Nach strukturellen Aenderungen muss die Abfrage-Pipeline einmal laufen */
   private queriesDirty = true;
 
@@ -329,6 +351,176 @@ export class PhysicsWorld {
     this.meta.delete(collider.handle);
     this.world.removeCollider(collider, true);
     this.queriesDirty = true;
+  }
+
+  // --- Dynamische Koerper ------------------------------------------------
+  /**
+   * Dynamischer Zylinder - die Basis fuer Explosiv-Faesser.
+   *
+   * Der Koerper ist vollwertig simuliert (Schwerkraft, Rollen, Stoss). Der
+   * Server haelt ihn autoritativ, der Client spiegelt die Transform-Werte.
+   */
+  public addDynamicCylinder(options: DynamicCylinderOptions): DynamicBodyHandle {
+    const body = this.world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(options.x, options.y + options.halfHeight, options.z)
+        .setLinearDamping(0.15)
+        .setAngularDamping(0.35)
+        .setCcdEnabled(true)
+    );
+
+    const collider = this.world.createCollider(
+      RAPIER.ColliderDesc.cylinder(options.halfHeight, options.radius)
+        .setDensity(options.density ?? 420)
+        .setFriction(0.75)
+        .setRestitution(0.18),
+      body
+    );
+
+    this.meta.set(collider.handle, {
+      kind: options.kind,
+      ownerId: options.ownerId ?? null,
+    });
+
+    this.dynamicBodies.set(body, collider);
+    this.queriesDirty = true;
+    return { body, collider };
+  }
+
+  /** Dynamische Box (fuer spaetere Physik-Objekte, gleiche Mechanik). */
+  public addDynamicBox(options: BoxOptions & { density?: number }): DynamicBodyHandle {
+    const body = this.world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(options.x, options.y, options.z)
+        .setLinearDamping(0.1)
+        .setAngularDamping(0.3)
+        .setCcdEnabled(true)
+    );
+
+    const collider = this.world.createCollider(
+      RAPIER.ColliderDesc.cuboid(options.halfX, options.halfY, options.halfZ)
+        .setDensity(options.density ?? 420)
+        .setFriction(0.7)
+        .setRestitution(0.1),
+      body
+    );
+
+    this.meta.set(collider.handle, {
+      kind: options.kind,
+      ownerId: options.ownerId ?? null,
+    });
+
+    this.dynamicBodies.set(body, collider);
+    this.queriesDirty = true;
+    return { body, collider };
+  }
+
+  /**
+   * Kinematischer Zylinder fuer Client-Spiegelungen (z. B. Faesser).
+   *
+   * Er bewegt sich nur, wenn der Client `moveKinematicBody` aufruft, und
+   * blockiert die lokale Spielfigur trotzdem wie ein echter Koerper.
+   */
+  public addKinematicCylinder(options: DynamicCylinderOptions): DynamicBodyHandle {
+    const body = this.world.createRigidBody(
+      RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(
+        options.x,
+        options.y + options.halfHeight,
+        options.z
+      )
+    );
+    const collider = this.world.createCollider(
+      RAPIER.ColliderDesc.cylinder(options.halfHeight, options.radius),
+      body
+    );
+
+    this.meta.set(collider.handle, {
+      kind: options.kind,
+      ownerId: options.ownerId ?? null,
+    });
+
+    this.queriesDirty = true;
+    return { body, collider };
+  }
+
+  public moveKinematicBody(handle: DynamicBodyHandle, x: number, y: number, z: number): void {
+    handle.body.setNextKinematicTranslation({ x, y, z });
+  }
+
+  public removeBody(handle: DynamicBodyHandle): void {
+    this.dynamicBodies.delete(handle.body);
+    this.meta.delete(handle.collider.handle);
+    this.world.removeRigidBody(handle.body);
+    this.queriesDirty = true;
+  }
+
+  public getBodyTransform(handle: DynamicBodyHandle): {
+    x: number;
+    y: number;
+    z: number;
+    qx: number;
+    qy: number;
+    qz: number;
+    qw: number;
+  } {
+    const translation = handle.body.translation();
+    const rotation = handle.body.rotation();
+    return {
+      x: translation.x,
+      y: translation.y,
+      z: translation.z,
+      qx: rotation.x,
+      qy: rotation.y,
+      qz: rotation.z,
+      qw: rotation.w,
+    };
+  }
+
+  /** Impuls in Geschwindigkeitsaenderung umrechnen und anwenden. */
+  public applyBodyImpulse(handle: DynamicBodyHandle, impulse: { x: number; y: number; z: number }): void {
+    const mass = Math.max(0.01, handle.body.mass());
+    handle.body.wakeUp();
+    handle.body.applyImpulse(
+      { x: impulse.x * mass, y: impulse.y * mass, z: impulse.z * mass },
+      true
+    );
+  }
+
+  /**
+   * Druckwelle auf alle dynamischen Koerper.
+   *
+   * `power` ist die Geschwindigkeit im Zentrum (m/s); am Radiusrand bleibt
+   * nichts uebrig. Gibt die Anzahl der bewegten Koerper zurueck.
+   */
+  public applyRadialImpulse(
+    center: { x: number; y: number; z: number },
+    radius: number,
+    power: number,
+    options: { upBias?: number; skip?: readonly DynamicBodyHandle[] } = {}
+  ): number {
+    if (this.dynamicBodies.size === 0) return 0;
+
+    let moved = 0;
+    const skip = new Set(options.skip?.map((handle) => handle.body) ?? []);
+
+    for (const [body, collider] of this.dynamicBodies) {
+      if (skip.has(body)) continue;
+      const translation = body.translation();
+      const impulse = explosionImpulseAt(
+        center,
+        { x: translation.x, y: translation.y, z: translation.z },
+        radius,
+        power,
+        { upBias: options.upBias ?? 0.45 }
+      );
+
+      if (impulse.magnitude < 0.2) continue;
+      const handle: DynamicBodyHandle = { body, collider };
+      this.applyBodyImpulse(handle, impulse);
+      moved += 1;
+    }
+
+    return moved;
   }
 
   // --- Figuren -----------------------------------------------------------

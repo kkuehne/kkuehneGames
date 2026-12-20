@@ -115,7 +115,7 @@ export interface RaycastSource {
 }
 
 export interface TraceHit {
-  kind: 'player' | 'piece' | 'arena' | 'crate';
+  kind: 'player' | 'piece' | 'arena' | 'crate' | 'barrel';
   ownerId: string | null;
   x: number;
   y: number;

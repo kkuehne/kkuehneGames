@@ -172,6 +172,72 @@ export class BuildingSystem {
     return piece;
   }
 
+  /**
+   * Traegt die Struktur nach einem Verlust noch?
+   *
+   * Klassische Breitensuche ab allen bodennahen Bauteilen (`gridY === 0`):
+   * Was ueber Kanten, Waende, Boeden und Rampen nicht mit dem Boden verbunden
+   * ist, stuerzt ein. Das ist der Fortnite-Effekt - schiesst man die Stuetze
+   * weg, faellt der Rest sofort.
+   *
+   * Die Methode entfernt die betroffenen Teile selbst und gibt sie zurueck,
+   * damit der Raum Schema, NavGrid und Rapier-Collider nachziehen kann.
+   */
+  public collapseUnsupported(): BuildingPiece[] {
+    const all = [...this.pieces.values()];
+    if (all.length === 0) return [];
+
+    const supported = new Set<string>();
+    const queue: BuildingPiece[] = [];
+
+    for (const piece of all) {
+      if (piece.gridY !== 0) continue;
+      supported.add(piece.id);
+      queue.push(piece);
+    }
+
+    let head = 0;
+    while (head < queue.length) {
+      const current = queue[head++]!;
+
+      for (const other of all) {
+        if (supported.has(other.id)) continue;
+        if (!this.touches(current, other)) continue;
+        supported.add(other.id);
+        queue.push(other);
+      }
+    }
+
+    const collapsed = all.filter((piece) => !supported.has(piece.id));
+    if (collapsed.length === 0) return [];
+
+    for (const piece of collapsed) this.remove(piece.id);
+    return collapsed;
+  }
+
+  /**
+   * Zwei Bauteile beruehren sich so, dass sie sich gegenseitig tragen.
+   *
+   * - gleiche Etage, eine Zelle horizontal daneben,
+   * - gleiche Spalte, eine Etage darueber/darunter,
+   * - Rampen zusaetzlich diagonal eine Etage versetzt (ihre hohe Kante endet
+   *   genau dort, wo die naechste Platte aufliegt).
+   */
+  private touches(a: BuildingPiece, b: BuildingPiece): boolean {
+    const dx = Math.abs(a.gridX - b.gridX);
+    const dy = Math.abs(a.gridY - b.gridY);
+    const dz = Math.abs(a.gridZ - b.gridZ);
+
+    if (dx === 0 && dz === 0 && dy === 1) return true;
+    if (dy === 0 && dx + dz === 1) return true;
+
+    if ((a.type === 'ramp' || b.type === 'ramp') && dy <= 1 && dx <= 1 && dz <= 1) {
+      return dx + dz + dy === 1 || (dy === 1 && dx + dz === 1);
+    }
+
+    return false;
+  }
+
   public clear(): void {
     this.pieces.clear();
     this.occupancy.clear();

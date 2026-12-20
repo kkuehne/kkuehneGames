@@ -199,6 +199,17 @@ export class BotManager {
     this.bots.get(botId)?.notifyDamage(now);
   }
 
+  /** Druckwelle auf alle Bots im Radius (Raketen und Explosiv-Faesser). */
+  public applyExplosionImpulse(
+    center: { x: number; y: number; z: number },
+    radius: number,
+    power: number
+  ): void {
+    for (const bot of this.bots.values()) {
+      bot.applyExplosionImpulse(center, radius, power);
+    }
+  }
+
   /**
    * Nach dem Respawn: Kapsel des Bots beim naechsten Update neu aufsetzen.
    * Ohne das bleibt eine weit entfernte oder abgestuerzte Kapsel liegen.

@@ -30,6 +30,13 @@ import { MapDraft, round } from '../map/MapTemplates';
 import { hashSeed, normalizeSeed, SeededRandom } from '../map/MapGenerator';
 import { TerrainGenerator } from '../terrain/TerrainGenerator';
 import { buildJumpPads, type JumpPad } from '../movement/JumpPads';
+import {
+  buildRockArch,
+  findMainLakeCenter,
+  pickRockArchSite,
+  type RockArch,
+} from './Landmarks';
+import { generateBarrels, type BarrelSpawn } from './Barrels';
 import { clamp01, fbm, ridgedNoise, smoothRange } from './Noise';
 
 // --- Landschaft -----------------------------------------------------------
@@ -437,6 +444,12 @@ export interface OpenWorld {
   readonly terrain: TerrainGenerator;
   readonly sites: readonly WorldSite[];
   readonly jumpPads: readonly JumpPad[];
+  /** Fels-Ring-Monument ueber dem Hauptsee */
+  readonly landmark: RockArch;
+  /** Dynamische Explosiv-Faesser (Server-RigidBodies, Client-Sync) */
+  readonly barrels: readonly BarrelSpawn[];
+  /** Mittelpunkt des groessten Sees (Landmarke, Ufer-Pads) */
+  readonly lake: { x: number; z: number; cells: number };
   /** Mittelpunkt der Welt (Startplatz, Orientierungspunkt) */
   readonly plaza: { x: number; z: number; y: number };
   readonly waterLevel: number;
@@ -487,6 +500,17 @@ export function generateOpenWorld(worldSeed: number): OpenWorld {
     terrain.flattenArea(site.x, site.z, OPEN_WORLD.siteRadius + 4, 16, site.y);
   }
 
+  // 3b. Felsbogen: groessten See finden, markantesten Gipfel daneben waehlen
+  // und dessen Plateau einebnen. Das passiert **vor** dem Kartenentwurf,
+  // damit Baum, Truhen und Props auf der neuen Hoehe stehen.
+  const lake = findMainLakeCenter(terrain);
+  const landmarkSite = pickRockArchSite(
+    terrain,
+    lake,
+    sites.map((site) => ({ x: site.x, z: site.z, r: 82 }))
+  );
+  terrain.flattenArea(landmarkSite.x, landmarkSite.z, 38, 18, landmarkSite.y);
+
   const plazaY = round(
     clampTo(terrain.getHeightAt(0, 0), 2.5, 30),
     2
@@ -516,6 +540,10 @@ export function generateOpenWorld(worldSeed: number): OpenWorld {
 
   // Vor dem Bauen reservieren, damit Deckung keinen Startpunkt zustellt
   draft.reserveSpawns([...playerSpawns, ...botSpawns]);
+
+  // 4b. Felsbogen zuerst: sein `landmark`-Eintrag haelt spaetere Props aus
+  // dem Monument heraus.
+  const landmark = buildRockArch(draft, landmarkSite, lake);
 
   for (const site of sites) {
     buildFortress(draft, site, new SeededRandom(hashSeed(seed, 700 + site.index)));
@@ -569,6 +597,20 @@ export function generateOpenWorld(worldSeed: number): OpenWorld {
     peakCount: 4,
     minPeakHeight: OPEN_WORLD.hillHeight + 12,
     exclude: sites.map((site) => ({ x: site.x, z: site.z, r: 60 })),
+    landmark: { x: landmark.x, z: landmark.z, y: landmark.y },
+    lake,
+    shoreCount: 3,
+  });
+
+  // 9. Explosiv-Faesser: deterministisch, aber erst nach der Karte - so kann
+  // die Platzierung Waende, Truhen und Startpunkte aus der fertigen Karte
+  // respektieren.
+  const barrels = generateBarrels({
+    map,
+    sites: sites.map((site) => ({ x: site.x, z: site.z, y: site.y, name: site.name })),
+    landmark,
+    lake,
+    heightAt: (x, z) => terrain.getHeightAt(x, z),
   });
 
   return {
@@ -577,6 +619,9 @@ export function generateOpenWorld(worldSeed: number): OpenWorld {
     terrain,
     sites,
     jumpPads,
+    landmark,
+    barrels,
+    lake,
     plaza: { x: 0, z: 0, y: plazaY },
     waterLevel: OPEN_WORLD.waterLevel,
   };
@@ -609,7 +654,8 @@ export function describeWorld(world: OpenWorld): string {
     `Seed ${world.seed}: ${map.halfSize * 2} x ${map.halfSize * 2} m, ` +
     `Hoehen ${min.toFixed(1)} .. ${max.toFixed(1)} m (${waterShare}% Wasser), ` +
     `${world.sites.length} Festungen, ${map.boxes.length} Bauwerk-Boxen, ` +
-    `${map.props.length} Props, ${golden} goldene Truhen, ${world.jumpPads.length} Sprungpads`
+    `${map.props.length} Props, ${golden} goldene Truhen, ${world.jumpPads.length} Sprungpads, ` +
+    `${world.barrels.length} Explosiv-Faesser, Felsbogen auf ${world.landmark.y.toFixed(1)} m`
   );
 }
 

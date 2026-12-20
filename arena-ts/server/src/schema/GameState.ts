@@ -10,6 +10,7 @@ export {
   GameState,
   Player,
   Projectile,
+  Barrel,
   BuildingPieceSchema,
   LootItemSchema,
   LootChestSchema,

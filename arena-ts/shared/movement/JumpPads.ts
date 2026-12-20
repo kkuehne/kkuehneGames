@@ -13,7 +13,7 @@
 
 import { MOVEMENT } from './MovementConfig';
 
-export type JumpPadKind = 'fortress' | 'peak';
+export type JumpPadKind = 'fortress' | 'courtyard' | 'peak' | 'shore' | 'landmark';
 
 export interface JumpPad {
   readonly id: string;
@@ -51,6 +51,12 @@ export interface JumpPadBuildOptions {
   readonly minPeakHeight?: number;
   /** Bereiche, in denen kein Pad stehen darf (z. B. Festungsgrundflaechen) */
   readonly exclude?: readonly { x: number; z: number; r: number }[];
+  /** Der Felsbogen bekommt ein eigenes Pad direkt vor dem Durchgang */
+  readonly landmark?: { x: number; z: number; y: number };
+  /** Hauptsee: hier werden Ufer-Pads gesucht */
+  readonly lake?: { x: number; z: number };
+  /** Wie viele Ufer-Pads hoechstens entstehen */
+  readonly shoreCount?: number;
 }
 
 const PAD = MOVEMENT.jumpPad;
@@ -164,6 +170,30 @@ export function buildJumpPads(options: JumpPadBuildOptions): JumpPad[] {
       targetX: next.x,
       targetZ: next.z,
     });
+
+    // Hofpad: mitten in der Festung, hebt ueber Mauer und Bergfried.
+    // Der seitliche Schub zeigt zur Mitte, damit man auf dem Bauwerk landet
+    // und nicht gegen die eigene Mauer fliegt.
+    const courtyardX = site.x + 19;
+    const courtyardZ = site.z - 15;
+    const toCenterX = site.x - courtyardX;
+    const toCenterZ = site.z - courtyardZ;
+    const toCenterLength = Math.hypot(toCenterX, toCenterZ) || 1;
+
+    pads.push({
+      id: `pad-courtyard-${index + 1}`,
+      kind: 'courtyard',
+      label: `Hofpad ${index + 1}`,
+      x: round(courtyardX),
+      y: round(options.heightAt(courtyardX, courtyardZ), 3),
+      z: round(courtyardZ),
+      radius: PAD.radius,
+      power: PAD.power * 0.82,
+      pushX: round((toCenterX / toCenterLength) * PAD.pushSpeed * 0.3, 2),
+      pushZ: round((toCenterZ / toCenterLength) * PAD.pushSpeed * 0.3, 2),
+      targetX: site.x,
+      targetZ: site.z,
+    });
   }
 
   const peaks = findPeaks(
@@ -198,6 +228,78 @@ export function buildJumpPads(options: JumpPadBuildOptions): JumpPad[] {
       targetX: target.x,
       targetZ: target.z,
     });
+  }
+
+  // --- Felsbogen ---------------------------------------------------------
+  // Das Pad steht vor dem Durchgang (-Z) und schiesst durch das Ringloch.
+  // Der seitliche Schub ist klein, damit man den Bogen trifft und nicht
+  // daneben vorbeifliegt.
+  if (options.landmark) {
+    const landmark = options.landmark;
+    const x = landmark.x;
+    const z = landmark.z - 17;
+
+    pads.push({
+      id: 'pad-landmark',
+      kind: 'landmark',
+      label: 'Felsbogen-Pad',
+      x: round(x),
+      y: round(options.heightAt(x, z), 3),
+      z: round(z),
+      radius: PAD.radius,
+      power: PAD.power,
+      pushX: 0,
+      pushZ: round(PAD.pushSpeed * 0.42, 2),
+      targetX: landmark.x,
+      targetZ: landmark.z,
+    });
+  }
+
+  // --- Seeufer -----------------------------------------------------------
+  // Rund um den Hauptsee nach einem flachen Strand suchen. Die Pads zeigen
+  // zur naechsten Festung, damit ein Absprung eine echte Abkuerzung ist.
+  const shoreCount = options.shoreCount ?? 0;
+  if (options.lake && shoreCount > 0) {
+    let placed = 0;
+
+    for (let step = 0; step < 24 && placed < shoreCount; step += 1) {
+      const angle = (step / 24) * Math.PI * 2 + 0.31;
+
+      for (let distance = 24; distance <= 180; distance += 3) {
+        const x = options.lake.x + Math.cos(angle) * distance;
+        const z = options.lake.z + Math.sin(angle) * distance;
+        const height = options.heightAt(x, z);
+
+        if (height < 0.5 || height > 2.4) continue;
+        if (Math.abs(x) > options.halfSize - 30 || Math.abs(z) > options.halfSize - 30) continue;
+        if (exclude.some((area) => Math.hypot(x - area.x, z - area.z) < area.r)) continue;
+        if (pads.some((pad) => Math.hypot(pad.x - x, pad.z - z) < 26)) continue;
+
+        const target = nearestAnchor(fortresses, x, z) ?? { x: 0, z: 0, y: 0 };
+        let dx = target.x - x;
+        let dz = target.z - z;
+        const length = Math.hypot(dx, dz) || 1;
+        dx /= length;
+        dz /= length;
+
+        placed += 1;
+        pads.push({
+          id: `pad-shore-${placed}`,
+          kind: 'shore',
+          label: `Seeufer-Pad ${placed}`,
+          x: round(x),
+          y: round(height, 3),
+          z: round(z),
+          radius: PAD.radius,
+          power: PAD.power,
+          pushX: round(dx * PAD.pushSpeed, 2),
+          pushZ: round(dz * PAD.pushSpeed, 2),
+          targetX: target.x,
+          targetZ: target.z,
+        });
+        break;
+      }
+    }
   }
 
   return pads;

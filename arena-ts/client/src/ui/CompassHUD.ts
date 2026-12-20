@@ -18,7 +18,7 @@ export interface CompassMarker {
   readonly z: number;
   /** Farbe als Hex-Zahl (0xrrggbb) */
   readonly color: number;
-  readonly kind: 'player' | 'bot' | 'fortress' | 'pad';
+  readonly kind: 'player' | 'bot' | 'fortress' | 'pad' | 'landmark';
   readonly label?: string;
 }
 
@@ -171,7 +171,7 @@ export class CompassHUD {
     // Festungen und Pads zuerst (flach), Mitspieler darueber.
     const sorted = [...input.markers].sort((a, b) => {
       const rank = (kind: CompassMarker['kind']): number =>
-        kind === 'fortress' ? 0 : kind === 'pad' ? 1 : 2;
+        kind === 'landmark' ? 0 : kind === 'fortress' ? 1 : kind === 'pad' ? 2 : 3;
       return rank(a.kind) - rank(b.kind);
     });
 
@@ -186,6 +186,11 @@ export class CompassHUD {
       const clamped = Math.max(-HALF_SPAN, Math.min(HALF_SPAN, offset));
       const x = center + clamped * perDegree;
       const offscreen = Math.abs(offset) > HALF_SPAN;
+
+      if (marker.kind === 'landmark') {
+        this.drawLandmark(x, height - 46, marker.color, distance, offscreen, offset < 0, marker.label ?? 'Felsbogen');
+        continue;
+      }
 
       if (marker.kind === 'fortress') {
         this.drawFortress(x, height - 46, marker.color, distance, offscreen, offset < 0);
@@ -262,6 +267,56 @@ export class CompassHUD {
       ctx.moveTo(x + size + 3, y);
       ctx.lineTo(x + size + 9, y - 4);
       ctx.lineTo(x + size + 9, y + 4);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  /**
+   * Felsbogen-Wahrzeichen: offener Ring mit Label und Entfernung.
+   * Der Ring ist bewusst kein Punkt - man erkennt das Monument sofort.
+   */
+  private drawLandmark(
+    x: number,
+    y: number,
+    color: number,
+    distance: number,
+    offscreen: boolean,
+    left: boolean,
+    label: string
+  ): void {
+    const ctx = this.context;
+    const radius = 6.5;
+
+    ctx.strokeStyle = hex(color);
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // kleines Goldstueck in der Mitte: die Truhe auf der Krone
+    ctx.fillStyle = '#ffd27a';
+    ctx.beginPath();
+    ctx.arc(x, y, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(255, 236, 190, 0.95)';
+    ctx.font = '700 10px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${label} ${Math.round(distance)} m`, x, y - 13);
+
+    if (!offscreen) return;
+
+    ctx.fillStyle = hex(color);
+    ctx.beginPath();
+    if (left) {
+      ctx.moveTo(x - radius - 3, y);
+      ctx.lineTo(x - radius - 10, y - 4);
+      ctx.lineTo(x - radius - 10, y + 4);
+    } else {
+      ctx.moveTo(x + radius + 3, y);
+      ctx.lineTo(x + radius + 10, y - 4);
+      ctx.lineTo(x + radius + 10, y + 4);
     }
     ctx.closePath();
     ctx.fill();

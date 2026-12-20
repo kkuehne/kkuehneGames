@@ -21,14 +21,16 @@
     "test:follower": "tsx --tsconfig ./tsconfig.base.json scripts/nav-follower.test.ts",
     "test:ballistics": "tsx --tsconfig ./tsconfig.base.json scripts/ballistics.test.ts",
     "test:weapons": "node scripts/weapons-smoke.mjs",
-    "test:ramp": "tsx --tsconfig ./tsconfig.base.json scripts/ramp-math.test.ts",    "test:building": "tsx --tsconfig ./tsconfig.base.json scripts/build-snap.test.ts",
+    "test:ramp": "tsx --tsconfig ./tsconfig.base.json scripts/ramp-math.test.ts",
+    "test:building": "tsx --tsconfig ./tsconfig.base.json scripts/build-snap.test.ts",
     "test:physics": "tsx --tsconfig ./tsconfig.base.json scripts/physics.test.ts",
     "test:brain": "tsx --tsconfig ./tsconfig.base.json scripts/bot-brain.test.ts",
     "test:skin": "tsx --tsconfig ./tsconfig.base.json scripts/skin.test.ts",
     "test:map": "tsx --tsconfig ./tsconfig.base.json scripts/map.test.ts",
     "test:world": "tsx --tsconfig ./tsconfig.base.json scripts/world.test.ts",
     "test:terrain": "tsx --tsconfig ./tsconfig.base.json scripts/terrain.test.ts",
-    "test:openworld": "tsx --tsconfig ./tsconfig.base.json scripts/openworld.test.ts"
+    "test:openworld": "tsx --tsconfig ./tsconfig.base.json scripts/openworld.test.ts",
+    "test:impulse": "tsx --tsconfig ./tsconfig.base.json scripts/explosion.test.ts"
   },
   "devDependencies": {
     "colyseus.js": "^0.16.0",

@@ -68,6 +68,10 @@ arena-ts/
 │   ├── ai/BotDifficulty.ts     Schwierigkeitsstufen der KI
 │   ├── customization/SkinConfig.ts  vier Skins, sechs Akzentfarben, drei Rucksaecke
 │   ├── physics/PhysicsWorld.ts Rapier-Kapsel: Collider, Charakter, Raycasts
+│   ├── physics/ExplosionImpulse.ts  Druckwelle: Wegstoss, Rocket-Jump, Falloff
+│   ├── world/WorldGenerator.ts 480-m-Welt: Landschaft, Festungen, Pads
+│   ├── world/Landmarks.ts      Fels-Ring-Monument ueber dem Hauptsee
+│   ├── world/Barrels.ts        Explosiv-Faesser: Plaetze und Werte
 │   └── utils/ArenaMath.ts      Kollisionen, Kisten, Startpunkte, Streuung
 ├── server/
 │   └── src/
@@ -79,6 +83,7 @@ arena-ts/
 │       ├── loot/               BaseLootItem (Health/Shield/Weapon), LootChest, LootManager
 │       ├── projectiles/        ProjectilePhysics: Fall, Zuendung, Schadensabfall
 │       ├── building/           BuildingPiece + BuildingSystem
+│       ├── world/BarrelSystem.ts  dynamische Faesser, Kettenreaktion
 │       └── ai/                 BotManager, BotController, BotBrain, BotPerception,
 │                               NavGrid, Pathfinder, BuildBlueprints
 ├── client/
@@ -111,6 +116,7 @@ arena-ts/
 │       ├── entities/ProjectileEntity.ts Projektil-Optik je Typ (Tracer, Rakete, Schrot)
 │       ├── entities/LootEntity.ts      schwebende Pickups mit Seltenheits-Ring
 │       ├── entities/ChestEntity.ts     Truhe mit Schloss und aufklappendem Deckel
+│       ├── entities/BarrelView.ts      rote Explosiv-Faesser aus dem Schema
 │       ├── building/BuildController.ts Modus, Bauteil, Drehung, Zielfeld
 │       ├── building/BuildPreview.ts    halbtransparente Vorschau
 │       ├── building/BuildingView.ts    platzierte Bauteile aus dem Zustand
@@ -211,7 +217,9 @@ generateOpenWorld(seed)              shared/world/WorldGenerator.ts
   flattenArea(site, 30 m, 16 m)      Festungsplateaus auf Gelaendehoehe
   buildFortress                      Mauern, Tuerme, Tor, Wehrgang, Bruecken,
                                      Bergfried, Rampen, 4 goldene Truhen
-  buildJumpPads                      ein Pad je Festung + Bergpads
+  buildJumpPads                      Festungs-, Berg-, Seeufer- und Felsbogen-Pads
+  buildRockArch                      Felsring, Krone, Holzbruecke, goldene Truhe
+  generateBarrels                    dynamische Explosiv-Faesser
 ```
 
 ### Landschaft
@@ -261,6 +269,30 @@ Spieler. Die Stuetzpunkte liegen auf demselben 2-m-Raster, deshalb treffen
 Server-Raycasts und Client-Chunks identisch (`pnpm test:openworld` vergleicht
 400 Strahlen).
 
+### Felsbogen: das Wahrzeichen ueber dem Hauptsee
+
+`shared/world/Landmarks.ts` setzt auf ein markantes Bergplateau ueber dem
+**groessten zusammenhaengenden See** ein gewaltiges Fels-Ring-Monument:
+
+- **Ring**: 21 Felsbloecke um einen Kreis (Radius 7 m), um X geneigt, mit
+  einem offenen **Ringloch** von rund 12 m Durchmesser. Die unteren Bloecke
+  fehlen absichtlich - der Bogen ist am Boden **durchlaufbar**.
+- **Krone**: die Oberkante des Rings ist begehbar; eine **goldene LootChest**
+  und ein fester Sniper-Spawn stehen ganz oben.
+- **Holzbruecke**: von der Krone zu einer Holzplattform, getragen von zwei
+  Pfeilern; eine 37-Grad-Rampe fuehrt vom Plateau hinauf.
+- **Felsbrocken** ringsum als stilisierte Schachbrett-Klippen.
+
+Die Platzierung ist deterministisch: `findMainLakeCenter()` sucht per
+Breitensuche das groesste Wassergebiet, `pickRockArchSite()` den hoechsten
+Gipfel in seiner Naehe (mindestens 1,5 m ueber der Umgebung, 82 m Abstand zu
+den Festungen). Das Plateau wird vor dem Kartenentwurf eingeebnet.
+
+Alle Teile sind normale `ArenaBox`-Bausteine und `deck`-Flaechen. Damit baut
+`buildMapPhysics()` auf Server und Client **exakt dieselben Rapier-Collider** -
+der Bogen ist keine Deko. `pnpm test:openworld` laesst eine Figur hindurchlaufen,
+ueber die Rampe steigen und prueft, dass das Ringloch wirklich frei ist.
+
 ### Wasser, Schwimmen, Sprungpads
 
 - **Wasser**: eine Ebene bei y = 0 mit Wellen-Textur, glänzend (roughness 0,08,
@@ -268,10 +300,45 @@ Server-Raycasts und Client-Chunks identisch (`pnpm test:openworld` vergleicht
 - **Schwimmen**: steht die Figur unter Wasser, laeuft sie mit 52 % Tempo
   (`shared/movement/MovementConfig.ts`). Auftrieb zieht sie an die Oberflaeche,
   Leertaste hebt an, Sprint bringt im Wasser nichts.
-- **Sprungpads**: eines vor jeder Festung (zielt auf die naechste) plus bis zu
-  vier auf den hoechsten Gipfeln. Ein Absprung schiesst 32 m/s nach oben und
-  schiebt seitlich; waehrend des Flugs ist die Schwerkraft auf 42 % reduziert -
-  ein Sprung traegt rund 100 m weit.
+- **Sprungpads**: eines vor jeder Festung (zielt auf die naechste), eines im Hof,
+  **direkt vor dem Felsbogen** (schiesst durch das Ringloch), bis zu vier auf
+  den hoechsten Gipfeln und bis zu drei **am Seeufer**. Ein Absprung schiesst
+  32 m/s nach oben und schiebt seitlich; waehrend des Flugs ist die Schwerkraft
+  auf 42 % reduziert - ein Sprung traegt rund 100 m weit. Fallschaden gibt es
+  nicht, auch nicht nach einem Pad-Flug.
+
+### Explosiv-Faesser, Druckwellen und Rocket-Jumps
+
+Rote Faesser sind **keine Deko**: `server/src/world/BarrelSystem.ts` legt je
+Welt bis zu 16 dynamische Rapier-Zylinder an (zwei je Festung, zwei am
+Felsbogen, vier am Seeufer, zwei im freien Feld). Der Server ist autoritativ,
+der Client spiegelt Position und Rotation aus `state.barrels` und haelt jeden
+Koerper als kinematischen Zylinder in seiner lokalen Physik.
+
+- **Treffer** kosten 40 HP; bei 0 HP zuendet das Fass.
+- **Druckwelle**: 6,5 m Radius, 58 Basisschaden, Deckungspruefung wie bei
+  Raketen. Andere Faesser bekommen einen echten Rapier-Impuls und zuenden im
+  inneren Bereich nach (Kettenreaktion, maximal drei Stufen).
+- **Rocket-Jump**: `shared/physics/ExplosionImpulse.ts` liefert fuer Spieler,
+  Bots und Objekte denselben Wegstoss. Der Client wendet ihn auf die eigene
+  Figur an, sobald das `explosion`-Ereignis eintrifft - eine Rakete vor die
+  Fuesse katapultiert nach oben, ohne auf den Server zu warten.
+- **Bots** fliegen mit: `BotController.applyExplosionImpulse()` addiert die
+  Geschwindigkeit und laesst sie schnell abklingen. Kein Fallschaden.
+
+### Struktur-Einsturz per BFS
+
+`BuildingSystem.collapseUnsupported()` laeuft nach jedem zerstoerten Bauteil:
+
+1. Breitensuche ab allen bodennahen Teilen (`gridY === 0`).
+2. Kanten sind Nachbarn auf derselben Etage, dieselbe Spalte eine Etage
+   hoeher/tiefer und - bei Rampen - die diagonale hohe Kante.
+3. Was nicht erreichbar ist, wird sofort entfernt; der Raum zieht Schema,
+   NavGrid und Rapier-Collider nach und sendet `build-collapsed`.
+
+Damit faellt eine Bruecke, wenn man ihre Stuetze wegschiesst - auch mehrere
+Teile gleichzeitig. `pnpm test:impulse` prueft Stuetze, zweite Stuetze, Rampe
+und Kettenreaktion der Faesser.
 
 ### Kompass
 
@@ -281,6 +348,8 @@ Server-Raycasts und Client-Chunks identisch (`pnpm test:openworld` vergleicht
 - **Mitspieler** als Punkte (Bots rot, Menschen in ihrer Farbe)
 - **Festungen** als goldene Rauten mit Entfernung; liegt eine ausserhalb des
   sichtbaren Winkels, klemmt sie am Rand und zeigt mit einem Pfeil dorthin
+- **Felsbogen** als offener Goldring mit Label und Entfernung, ebenfalls am
+  Rand festgeklemmt
 - Sprungpads als kleine cyanfarbene Punkte
 
 Norden ist -Z (wie auf der Minimap), die Leiste dreht mit der Blickrichtung.
@@ -295,7 +364,7 @@ mit **30 Hz** (`ROOM.simulationHz`) und rechnet Bots nur in der Naehe:
 - Ferne Bots schlafen: keine Raycasts, keine Wegfindung, keine Bewegung. Ihr
   Zustand bleibt stehen, der Client merkt nichts davon.
 - Die Physik laeuft nur, wenn es etwas zu rechnen gibt (aktive Bots, Projektile,
-  Bauteile oder Mitspieler). Ein Raum mit nur schlafenden Bots kostet nichts.
+  Bauteile, Explosiv-Faesser oder Mitspieler). Ein Raum mit nur schlafenden Bots kostet nichts.
 - Alle 10 s steht eine Zeile im Log: `30 Hz - 1 Spieler - 2/3 Bots aktiv - ...`
 - Testmodus `allBotsActive: true` (Join-Option) schaltet die Zonen ab -
   `pnpm test:nav` prueft damit die Navigation aller Bots.
@@ -418,18 +487,34 @@ versinkt.
 
 ### Vegetation
 
-`shared/terrain/FoliageGenerator.ts` würfelt aus dem Seed **78 Bäume, 58 Felsen
-und rund 320 Grasbüschel**. Geprüft wird gegen Bauwerke, Deckung, Truhen,
-Startpunkte, Decks und die Laufwege (mit Puffer, damit kein Stamm eine Zelle
-sperrt); Bäume meiden zu steile Hänge. Die Liste ist auf Server und Client
+`shared/terrain/FoliageGenerator.ts` würfelt aus dem Seed **Bäume, Palmen,
+Felsen und Grasbüschel** (fläche skaliert: rund 1.250 Bäume, 360 Palmen,
+930 Felsen und 6.100 Grasbüschel auf 480 m). Geprüft wird gegen Bauwerke,
+Deckung, Truhen, Startpunkte, Decks und die Laufwege (mit Puffer, damit kein
+Stamm eine Zelle sperrt); Bäume meiden zu steile Hänge, **Palmen stehen nur am
+Strand** (0,7 bis 4,2 m über dem Wasser). Die Liste ist auf Server und Client
 identisch:
 
 - **Client** (`client/src/graphics/FoliageBuilder.ts`): je Art ein
-  `THREE.InstancedMesh` — Stamm plus zwei Kronen, Felsen als Dodekaeder, Gras als
-  kleine Kegel (ohne Schatten, ohne Collider).
-- **Beide Seiten** (`addFoliageColliders`): Bäume bekommen einen
+  `THREE.InstancedMesh` — Stamm plus zwei Kronen, Palmen mit sechs flachen
+  Wedeln, Felsen als Dodekaeder, Gras als kleine Kegel (ohne Schatten, ohne
+  Collider).
+- **Beide Seiten** (`addFoliageColliders`): Bäume und Palmen bekommen einen
   **Zylinder-Collider** für den Stamm, große Felsen eine Box. Kleine Steine und
   Gras bleiben Deko.
+
+### Schachbrett-Klippen und leuchtende Rasenkanten
+
+Das Gelaende faerbt nicht mehr nur nach Hoehe, sondern auch nach Neigung
+(`client/src/world/TerrainRenderer.ts`):
+
+- **Klippen** (Steigung über 1,05) bekommen ein **Schachbrett** aus hellem Fels
+  und dunkler Erde (4-m-Felder). So sieht jede Felswand stilisiert aus, statt
+  als glatte graue Flaeche.
+- **Rasenkanten** direkt auf der Klippenkrone leuchten hellgruen
+  (`BIOME.grassEdge`). Sie markieren begehbare Plateaus und Kanten von weitem.
+- Sand, Gras, Fels und Schnee liegen weiter exakt auf den Hoehen aus
+  `OPEN_WORLD` - Farbe und Form koennen nicht auseinander laufen.
 
 ### Alt-Arena als Werkzeugkarte
 
@@ -1219,9 +1304,12 @@ pnpm test:world     # 50 Pruefungen: Determinismus, 120-m-Mass, Bauwerke, Spawns
 pnpm test:terrain   # 37 Pruefungen: Hoehenkarte, Plateaus, Heightfield = Karte,
                     #                   Vegetation, Felskanten, Bauen im Hang,
                     #                   Laufen auf dem Gelaende
-pnpm test:openworld # 38 Pruefungen: 480-m-Welt, Seen/Berge, 4 Festungen,
-                    #                   goldene Truhen, Sprungpads, Chunks, Tor + Mauerrampe,
+pnpm test:openworld # 64 Pruefungen: 480-m-Welt, Seen/Berge, 4 Festungen,
+                    #                   goldene Truhen, Felsbogen (Ringloch, Rampe, Krone),
+                    #                   Explosiv-Faesser, Sprungpads, Chunks, Durchlaufen,
                     #                   Server-Heightfield = Chunk-Heightfield
+pnpm test:impulse   # 18 Pruefungen: Druckwelle, Rocket-Jump-Formel, BFS-Einsturz,
+                    #                   dynamische Faesser, Kettenreaktion, Wegstoss
 pnpm test:map       # 123 Pruefungen: Symmetrie, Startpunkte, Truhen auf Grund,
                     #                   Rampen/Tunnel/Bruecken begehbar,
                     #                   Server- und Client-Collider identisch

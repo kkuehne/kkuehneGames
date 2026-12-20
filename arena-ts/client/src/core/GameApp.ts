@@ -8,6 +8,7 @@ import {
   type BuildPieceType,
 } from '@arena/shared/building/BuildingConfig';
 import { PhysicsWorld, type CharacterHandle } from '@arena/shared/physics/PhysicsWorld';
+import { explosionImpulseAt, EXPLOSION_FEEL } from '@arena/shared/physics/ExplosionImpulse';
 import type { Player } from '@arena/shared/schema/GameState';
 import type { GameState } from '@arena/shared/schema/GameState';
 import { clampToArena } from '@arena/shared/utils/ArenaMath';
@@ -25,6 +26,7 @@ import { jumpPadAt, jumpPadLaunch } from '@arena/shared/movement/JumpPads';
 import { generateOpenWorld, type OpenWorld } from '@arena/shared/world/WorldGenerator';
 import { FoliageBuilder } from '../graphics/FoliageBuilder.ts';
 import { ChunkManager } from '../world/ChunkManager.ts';
+import { BarrelView } from '../entities/BarrelView.ts';
 import { CompassHUD, type CompassMarker } from '../ui/CompassHUD.ts';
 import {
   DEFAULT_WEAPON_ID,
@@ -96,6 +98,8 @@ export class GameApp {
   private terrain: TerrainGenerator | null = null;
   /** Chunk-Loader: Gelaende, Heightfields, Wasser und Sprungpads */
   private chunks: ChunkManager | null = null;
+  /** Explosiv-Faesser aus dem Server-Schema */
+  private barrelsView: BarrelView | null = null;
   private foliageBuilder: FoliageBuilder | null = null;
   /** Karte, aus der Welt, Physik, Minimap und Loot-Positionen kommen */
   private map: ArenaMap | null = null;
@@ -160,6 +164,10 @@ export class GameApp {
   private launchX = 0;
   private launchZ = 0;
   private launchTime = 0;
+  /** Wegstoss einer Explosion (Rocket-Jump) */
+  private knockX = 0;
+  private knockZ = 0;
+  private knockTime = 0;
   private padCooldownAt = 0;
   /** Letzter Schuss je Waffe - sonst blockiert die Sniper den Raketenstart */
   private readonly lastShotAt = new Map<WeaponId, number>();
@@ -446,6 +454,9 @@ export class GameApp {
       this.vfx.explosion(new THREE.Vector3(message.x, message.y, message.z), message.radius);
       // Explosionen sind auf der Minimap ein dicker Ring
       this.minimap.addPing(message.x, message.z, true);
+
+      // Eigener Wegstoss: Rakete vor die Fuesse = Rocket-Jump.
+      this.applyExplosionImpulse(message.x, message.y, message.z, message.radius);
     });
 
     this.network.onProjectileImpact((message) => {
@@ -638,6 +649,8 @@ export class GameApp {
     this.updateLocalMovement(delta);
     // Chunks folgen dem Spieler: laden, was in Sicht kommt, entladen, was weg ist
     this.chunks?.update(this.position, delta);
+    // Faesser: Schema -> Darstellung und lokale Kollisionskoerper
+    this.barrelsView?.update(state, delta);
     this.updateProjectiles(delta);
     this.updateRibbons(delta);
     this.vfx.update(delta);
@@ -677,6 +690,7 @@ export class GameApp {
     this.world?.dispose();
     this.foliageBuilder?.dispose();
     this.chunks?.dispose();
+    this.barrelsView?.dispose();
 
     const map: ArenaMap = world.map;
     this.openWorld = world;
@@ -699,6 +713,9 @@ export class GameApp {
 
     // Chunks: Gelaende-Meshes, Rapier-Heightfields, Wasser und Sprungpads
     this.chunks = new ChunkManager(this.scene, map, this.terrain, this.physics, world.jumpPads);
+
+    // Explosiv-Faesser: server-autoritativ, lokal als kinematische Zylinder
+    this.barrelsView = new BarrelView(this.scene, this.physics);
 
     // Vegetation: dieselbe Liste wie der Server, inklusive Stamm-/Fels-Collidern
     this.foliageBuilder = new FoliageBuilder(this.scene);
@@ -735,6 +752,9 @@ export class GameApp {
     this.launchTime = 0;
     this.launchX = 0;
     this.launchZ = 0;
+    this.knockTime = 0;
+    this.knockX = 0;
+    this.knockZ = 0;
 
     // Erste Chunks sofort laden, damit der Start nicht in der Luft haengt
     this.chunks.update(this.position, 0);
@@ -809,6 +829,18 @@ export class GameApp {
         color: 0xffc94d,
         kind: 'fortress',
         label: landmark.label,
+      });
+    }
+
+    // Felsbogen-Wahrzeichen: eigener Ring-Marker mit Label
+    const arch = this.openWorld?.landmark;
+    if (arch) {
+      markers.push({
+        x: arch.x,
+        z: arch.z,
+        color: 0xffd27a,
+        kind: 'landmark',
+        label: arch.label,
       });
     }
 
@@ -899,6 +931,20 @@ export class GameApp {
         this.launchTime = Math.max(0, this.launchTime - delta);
       }
 
+      // Explosions-Wegstoss (Rocket-Jump): seitlich plus einmaliger Schub nach oben
+      if (this.knockTime > 0) {
+        desiredX += this.knockX * delta;
+        desiredZ += this.knockZ * delta;
+        const drag = Math.exp(-4.5 * delta);
+        this.knockX *= drag;
+        this.knockZ *= drag;
+        this.knockTime = Math.max(0, this.knockTime - delta);
+        if (this.knockTime === 0) {
+          this.knockX = 0;
+          this.knockZ = 0;
+        }
+      }
+
       // Wippen der Waffe: weich zwischen Stehen und Laufen ueberblenden
       const moveTarget = length > 0 && this.grounded ? 1 : 0;
       this.moveSpeedRatio += (moveTarget - this.moveSpeedRatio) * Math.min(1, delta * 8);
@@ -909,6 +955,9 @@ export class GameApp {
         this.launchTime = 0;
         this.launchX = 0;
         this.launchZ = 0;
+        this.knockTime = 0;
+        this.knockX = 0;
+        this.knockZ = 0;
         this.velocityY = swimVerticalSpeed(this.position.y, input.jumpRequested);
       } else {
         if (input.jumpRequested && this.grounded) {
@@ -946,6 +995,9 @@ export class GameApp {
         this.launchTime = 0;
         this.launchX = 0;
         this.launchZ = 0;
+        this.knockTime = 0;
+        this.knockX = 0;
+        this.knockZ = 0;
       }
 
       if (!wasGrounded && result.grounded && fallSpeed > 2) {
@@ -1001,6 +1053,35 @@ export class GameApp {
     this.padCooldownAt = now + MOVEMENT.jumpPad.cooldownMs;
     this.hud.setStatus(`Sprungpad: ${pad.label}`);
   }
+
+  /**
+   * Druckwelle auf die eigene Figur.
+   *
+   * Der Server meldet nur Ort und Radius; die Bewegung rechnet der Client -
+   * wie seine uebrige Bewegung - selbst. Dadurch fuehlt sich ein Rocket-Jump
+   * sofort an und nicht erst nach einem Netzwerk-Roundtrip.
+   */
+  private applyExplosionImpulse(x: number, y: number, z: number, radius: number): void {
+    const me = this.network?.state?.players.get(this.network.sessionId ?? '');
+    if (!me || !me.alive) return;
+
+    const impulse = explosionImpulseAt(
+      { x, y, z },
+      { x: this.position.x, y: this.position.y + PLAYER.eyeHeight * 0.5, z: this.position.z },
+      radius,
+      EXPLOSION_FEEL.rocketPlayer,
+      { upBias: 0.85, minimumUp: 0.6 }
+    );
+
+    if (impulse.magnitude < 0.4) return;
+
+    this.velocityY += impulse.y;
+    this.knockX += impulse.x;
+    this.knockZ += impulse.z;
+    this.knockTime = Math.max(this.knockTime, 0.6);
+    this.grounded = false;
+  }
+
   private updateCamera(delta: number): void {
     const input = this.input;
     if (!input) return;

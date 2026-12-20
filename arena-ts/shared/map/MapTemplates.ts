@@ -104,7 +104,8 @@ export type MapLandmarkKind =
   | 'tunnel'
   | 'bunker'
   | 'watchpost'
-  | 'fortress';
+  | 'fortress'
+  | 'rock-arch';
 
 /** Markantes Bauwerk - fuer Minimap-Symbole und Doku. */
 export interface MapLandmark {

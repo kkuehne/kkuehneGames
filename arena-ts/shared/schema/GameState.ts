@@ -48,6 +48,24 @@ export class Projectile extends Schema {
   @type('number') bornAt: number = 0;
 }
 
+/**
+ * Explosiv-Fass - server-autoritativer dynamischer Koerper.
+ *
+ * Position und Rotation kommen aus dem Rapier-Koerper; der Client
+ * interpoliert sie nur. Faellt ein Fass aus der Welt oder explodiert es,
+ * verschwindet der Eintrag aus der Map.
+ */
+export class Barrel extends Schema {
+  @type('string') id: string = '';
+  @type('number') x: number = 0;
+  @type('number') y: number = 0;
+  @type('number') z: number = 0;
+  @type('number') qx: number = 0;
+  @type('number') qy: number = 0;
+  @type('number') qz: number = 0;
+  @type('number') qw: number = 1;
+}
+
 /** Ein Spieler mit Position, Blickrichtung und Lebenspunkten. */
 export class Player extends Schema {
   @type('string') id: string = '';
@@ -151,6 +169,7 @@ export class BuildingPieceSchema extends Schema {
 export class GameState extends Schema {
   @type({ map: Player }) players = new MapSchema<Player>();
   @type({ map: Projectile }) projectiles = new MapSchema<Projectile>();
+  @type({ map: Barrel }) barrels = new MapSchema<Barrel>();
   @type({ map: BuildingPieceSchema }) buildings = new MapSchema<BuildingPieceSchema>();
   @type({ map: LootItemSchema }) loot = new MapSchema<LootItemSchema>();
   @type({ map: LootChestSchema }) chests = new MapSchema<LootChestSchema>();

@@ -24,7 +24,10 @@
     "./movement/JumpPads": "./movement/JumpPads.ts",
     "./terrain/TerrainGenerator": "./terrain/TerrainGenerator.ts",
     "./terrain/FoliageGenerator": "./terrain/FoliageGenerator.ts",
-    "./physics/PhysicsWorld": "./physics/PhysicsWorld.ts"
+    "./physics/PhysicsWorld": "./physics/PhysicsWorld.ts",
+    "./physics/ExplosionImpulse": "./physics/ExplosionImpulse.ts",
+    "./world/Barrels": "./world/Barrels.ts",
+    "./world/Landmarks": "./world/Landmarks.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

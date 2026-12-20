@@ -70,6 +70,8 @@ import { sanitizePlayerName } from '../schemas/Player.ts';
 import { PhysicsWorld, type CharacterHandle } from '@arena/shared/physics/PhysicsWorld';
 import { WeaponInventory, type ShotSpec } from '../weapons/WeaponInventory.ts';
 import { LootManager } from '../loot/LootManager.ts';
+import { BarrelSystem, type BarrelExplosion } from '../world/BarrelSystem.ts';
+import { EXPLOSION_FEEL } from '@arena/shared/physics/ExplosionImpulse';
 
 /** Was der Client an Position und Blickrichtung schickt. */
 export interface PlayerStateMessage {
@@ -180,6 +182,8 @@ export class GameRoom extends Room<GameState> {
   /** Baeume, Felsen und Gras derselben Karte */
   private foliage: readonly FoliageInstance[] = [];
   private physics: PhysicsWorld | null = null;
+  /** Explosiv-Faesser der aktuellen Runde (server-autoritative RigidBodies) */
+  private barrels: BarrelSystem | null = null;
   private loot!: LootManager;
   private readonly characterHandles = new Map<string, CharacterHandle>();
   private readonly pieceColliders = new Map<string, ReturnType<PhysicsWorld['addBuildingPiece']>>();
@@ -335,6 +339,12 @@ export class GameRoom extends Room<GameState> {
     buildMapChests(physics, this.map);
     addFoliageColliders(physics, this.foliage);
     this.physics = physics;
+
+    // Dynamische Explosiv-Faesser: an dieselbe Physikwelt haengen. Alte
+    // Koerper sind mit der alten Welt verschwunden, `reset` raeumt das Schema.
+    this.barrels = new BarrelSystem(this.state, physics);
+    this.barrels.onExplode = (blast: BarrelExplosion) => this.applyBarrelExplosion(blast);
+    this.barrels.reset(this.openWorld.barrels);
 
     // Navigationsraster: 2-m-Zellen ueber die ganze 480-m-Welt, steile
     // Gelaendekanten und Baumstaemme als Sperren.
@@ -892,6 +902,12 @@ export class GameRoom extends Room<GameState> {
           continue;
         }
 
+        // Explosiv-Fass: Treffer sammeln, bei 0 HP zuendet es
+        if (hit.kind === 'barrel' && hit.ownerId) {
+          this.barrels?.damage(hit.ownerId, hit.damage, projectile.ownerId);
+          continue;
+        }
+
         // Truhen stehen als Kisten in der Physik - Treffer oeffnen sie
         if (hit.kind === 'crate' && hit.ownerId) {
           this.loot.damageChest(hit.ownerId, hit.damage, now);
@@ -968,6 +984,9 @@ export class GameRoom extends Room<GameState> {
     // ohne fliegende Projektile gibt es keinen Grund fuer einen Schritt.
     if (physics && this.physicsNeeded()) physics.step(deltaSeconds);
 
+    // Fass-Transforms nach dem Physikschritt in das Schema spiegeln.
+    this.barrels?.update();
+
     this.logStats(now);
   }
 
@@ -1013,6 +1032,7 @@ export class GameRoom extends Room<GameState> {
     if (this.awakeBots.size > 0) return true;
     if (this.state.projectiles.size > 0) return true;
     if (this.state.buildings.size > 0) return true;
+    if ((this.barrels?.count ?? 0) > 0) return true;
 
     // Ohne Menschen ist eine Kapselbewegung nicht noetig - dann darf der
     // Schritt ausfallen (leerer Raum, nur schlafende Bots).
@@ -1057,6 +1077,7 @@ export class GameRoom extends Room<GameState> {
 
     // damageById hat das Bauteil bereits aus dem BuildingSystem entfernt
     this.removePieceEverywhere(result.piece.id, shooterId);
+    this.collapseBuilding(shooterId);
   }
 
   /**
@@ -1097,50 +1118,121 @@ export class GameRoom extends Room<GameState> {
    * im Umkreis dazu. Clients bekommen das Ereignis fuer Kamerawackeln und Rauch.
    */
   private explode(projectile: Projectile, x: number, y: number, z: number): void {
-    const radius = projectile.explosionRadius;
-    if (radius <= 0) return;
+    this.explodeAt({
+      x,
+      y,
+      z,
+      radius: projectile.explosionRadius,
+      damage: projectile.damage,
+      byId: projectile.ownerId,
+      weaponId: projectile.weaponId,
+      depth: 0,
+      igniteBarrels: true,
+    });
+  }
 
-    const base = projectile.damage;
-    const byId = projectile.ownerId;
+  /** Fass-Explosion aus dem BarrelSystem (Kette bleibt dort). */
+  private applyBarrelExplosion(blast: BarrelExplosion): void {
+    this.explodeAt({
+      x: blast.x,
+      y: blast.y,
+      z: blast.z,
+      radius: blast.radius,
+      damage: blast.damage,
+      byId: blast.byId,
+      weaponId: 'barrel',
+      depth: blast.depth,
+      igniteBarrels: false,
+      barrelId: blast.id,
+    });
+  }
+
+  /**
+   * Gemeinsamer Explosionspfad fuer Raketen und Faesser.
+   *
+   * Spieler-Schaden, Deckungspruefung, Bauteil-Zerstoerung, Wegstoss der Bots
+   * und - bei Raketen - die Zuendung von Faessern. Der Client bekommt ein
+   * einziges `explosion`-Ereignis und wendet daraus seinen eigenen Rueckstoss
+   * an (Rocket-Jump).
+   */
+  private explodeAt(options: {
+    x: number;
+    y: number;
+    z: number;
+    radius: number;
+    damage: number;
+    byId: string | null;
+    weaponId: string;
+    depth: number;
+    igniteBarrels: boolean;
+    barrelId?: string;
+  }): void {
+    const { x, y, z, radius, damage: base, byId, weaponId } = options;
+    if (radius <= 0) return;
 
     this.broadcast('explosion', {
       x,
       y,
       z,
       radius,
-      weaponId: projectile.weaponId,
+      weaponId,
       byId,
+      kind: weaponId === 'barrel' ? 'barrel' : 'rocket',
+      barrelId: options.barrelId ?? null,
     });
 
     this.state.players.forEach((player) => {
       if (!player.alive) return;
 
       const targetY = player.y + PLAYER.eyeHeight * 0.5;
-      const distance = Math.hypot(
-        player.x - x,
-        targetY - y,
-        player.z - z
-      );
+      const distance = Math.hypot(player.x - x, targetY - y, player.z - z);
       if (distance > radius) return;
 
       // Deckung schluckt die Druckwelle (die Wand selbst nimmt weiter Schaden)
       const target = { x: player.x, y: targetY, z: player.z };
       if (!explosionReaches(this.physics, { x, y, z }, target, player.id)) return;
 
-      const damage = explosionDamageAt(base, distance, radius);
-      if (damage < 1) return;
+      const hit = explosionDamageAt(base, distance, radius);
+      if (hit < 1) return;
 
-      this.applyDamage(player, byId, damage);
+      this.applyDamage(player, byId ?? '', hit);
     });
+
+    // Bots fliegen mit: echte Geschwindigkeitsaenderung statt nur Schaden.
+    const botPower =
+      weaponId === 'barrel' ? EXPLOSION_FEEL.barrelPlayer : EXPLOSION_FEEL.rocketPlayer;
+    this.bots.applyExplosionImpulse({ x, y, z }, radius, botPower * EXPLOSION_FEEL.botScale);
 
     // Gebaute Bauteile im Radius verschwinden sofort - Waende, Boeden, Rampen.
     // Statische Arena-Kisten und der Boden sind keine Bauteile und bleiben stehen.
+    let removedPiece = false;
     for (const piece of this.building.all) {
       const bounds = pieceBounds(piece, piece.config);
       if (distanceToBounds(bounds, { x, y, z }) > radius) continue;
 
-      this.destroyPieceById(piece.id, byId);
+      this.destroyPieceById(piece.id, byId ?? '');
+      removedPiece = true;
     }
+
+    if (removedPiece) this.collapseBuilding(byId ?? '');
+
+    // Raketen zuenden Faesser in der Naehe; Fass-Ketten macht das BarrelSystem.
+    if (options.igniteBarrels && this.barrels && options.depth < 3) {
+      this.barrels.igniteNear({ x, y, z }, radius, byId, options.depth);
+    }
+  }
+
+  /** Nach einem Verlust pruefen, ob die Struktur noch vom Boden getragen wird. */
+  private collapseBuilding(byId: string): void {
+    const collapsed = this.building.collapseUnsupported();
+    if (collapsed.length === 0) return;
+
+    for (const piece of collapsed) this.removePieceEverywhere(piece.id, byId);
+
+    this.broadcast('build-collapsed', {
+      ids: collapsed.map((piece) => piece.id),
+      byId,
+    });
   }
 
   private projectileLeftArena(projectile: Projectile): boolean {

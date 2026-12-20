@@ -18,8 +18,13 @@ const BIOME = {
   grass: new THREE.Color(0x4f7f3a),
   grassDry: new THREE.Color(0x7d8a4a),
   grassDark: new THREE.Color(0x35602b),
+  /** Leuchtende Rasenkante auf der Klippenkrone */
+  grassEdge: new THREE.Color(0x9dff5a),
   rock: new THREE.Color(0x767d86),
   rockDark: new THREE.Color(0x4e545c),
+  /** Schachbrett-Fels: helle und dunkle Erdschicht */
+  cliffRock: new THREE.Color(0x7d838c),
+  cliffEarth: new THREE.Color(0x5f4a3c),
   snow: new THREE.Color(0xf3f7fc),
 } as const;
 
@@ -50,7 +55,9 @@ export function terrainColorAt(
   height: number,
   slope: number,
   variation: number,
-  out: THREE.Color
+  out: THREE.Color,
+  x = 0,
+  z = 0
 ): THREE.Color {
   const waterLevel = OPEN_WORLD.waterLevel;
 
@@ -75,6 +82,21 @@ export function terrainColorAt(
     const dry = THREE.MathUtils.clamp((height - 3) / (ROCK_LINE - 3), 0, 1);
     out.copy(BIOME.grass).lerp(BIOME.grassDry, dry * 0.35);
     out.lerp(BIOME.grassDark, (1 - dry) * 0.18 * (0.5 + variation));
+
+    // Leuchtende Rasenkante: direkt auf der Klippenkrone sitzt ein heller
+    // Streifen. Er markiert begehbare Plateaus und Kanten von weitem.
+    if (slope > 0.5 && slope <= 1.05) {
+      const rim = THREE.MathUtils.smoothstep(slope, 0.5, 1.05);
+      out.lerp(BIOME.grassEdge, rim * 0.7);
+    }
+
+    // Echte Klippe: Schachbrett aus Fels und Erde statt glattem Grau
+    if (slope > 1.05) {
+      const checker = ((Math.floor(x / 4) + Math.floor(z / 4)) & 1) === 0;
+      out.copy(checker ? BIOME.cliffRock : BIOME.cliffEarth);
+      return out.multiplyScalar(1 + variation * 0.14);
+    }
+
     if (slope > 0.55) {
       out.lerp(BIOME.rock, THREE.MathUtils.clamp((slope - 0.55) / 0.75, 0, 0.85));
     }
@@ -84,6 +106,13 @@ export function terrainColorAt(
   // --- Fels und Schnee (Berge) ---
   const rockMix = THREE.MathUtils.clamp((height - ROCK_LINE) / 10, 0, 1);
   out.copy(BIOME.rock).lerp(BIOME.rockDark, rockMix * 0.6 + variation * 0.15);
+
+  // Steile Bergwand: dieselbe Schachbrett-Stilisierung wie an den Huegelklippen
+  if (slope > 1.05) {
+    const checker = ((Math.floor(x / 4) + Math.floor(z / 4)) & 1) === 0;
+    out.copy(checker ? BIOME.cliffRock : BIOME.cliffEarth);
+    return out.multiplyScalar(1 + variation * 0.12);
+  }
 
   // Schnee ab der Schneegrenze, aber nicht an senkrechten Waenden
   if (height > SNOW_LINE) {
@@ -160,7 +189,9 @@ export class TerrainRenderer {
         height,
         this.terrain.getSlopeAt(worldX, worldZ),
         shadeAt(ix + Math.round(this.bounds.minX), iz + Math.round(this.bounds.minZ)) - 0.5,
-        color
+        color,
+        worldX,
+        worldZ
       );
 
       colors[index * 3] = color.r;

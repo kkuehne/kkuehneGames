@@ -45,22 +45,30 @@ export class FoliageBuilder {
     const groups = {
       trunk: foliage.filter((item) => item.kind === 'tree'),
       canopy: foliage.filter((item) => item.kind === 'tree').flatMap((item) => [item, item]),
+      palmTrunk: foliage.filter((item) => item.kind === 'palm'),
+      palmFrond: foliage
+        .filter((item) => item.kind === 'palm')
+        .flatMap((item) => [item, item, item, item, item, item]),
       rock: foliage.filter((item) => item.kind === 'rock'),
       grass: foliage.filter((item) => item.kind === 'grass'),
     };
 
     const bark = this.material(0x4b3627, 0.9, 0.02);
     const leaf = this.material(0x2f6b3a, 0.88, 0.02);
+    const palmLeaf = this.material(0x4f8f3e, 0.84, 0.02);
     const rock = this.material(0x737983, 0.94, 0.05);
     const grass = this.material(0x5d8a44, 0.92, 0.0);
 
     const trunkGeometry = this.keep(new THREE.CylinderGeometry(0.5, 0.62, 1, 7, 1));
     const canopyGeometry = this.keep(new THREE.IcosahedronGeometry(0.5, 0));
+    const frondGeometry = this.keep(new THREE.BoxGeometry(0.62, 0.08, 2.1));
     const rockGeometry = this.keep(new THREE.DodecahedronGeometry(0.5, 0));
     const grassGeometry = this.keep(new THREE.ConeGeometry(0.5, 1, 5, 1));
 
     this.buildInstances('foliage-trunk', trunkGeometry, bark, groups.trunk, terrain, 'trunk');
     this.buildInstances('foliage-canopy', canopyGeometry, leaf, groups.canopy, terrain, 'canopy');
+    this.buildInstances('foliage-palm-trunk', trunkGeometry, bark, groups.palmTrunk, terrain, 'palmTrunk');
+    this.buildInstances('foliage-palm-frond', frondGeometry, palmLeaf, groups.palmFrond, terrain, 'frond');
     this.buildInstances('foliage-rock', rockGeometry, rock, groups.rock, terrain, 'rock');
     this.buildInstances('foliage-grass', grassGeometry, grass, groups.grass, terrain, 'grass');
 
@@ -87,7 +95,7 @@ export class FoliageBuilder {
     material: THREE.Material,
     items: readonly FoliageInstance[],
     terrain: TerrainGenerator,
-    part: 'trunk' | 'canopy' | 'rock' | 'grass'
+    part: 'trunk' | 'canopy' | 'palmTrunk' | 'frond' | 'rock' | 'grass'
   ): void {
     if (items.length === 0) return;
 
@@ -103,6 +111,8 @@ export class FoliageBuilder {
 
     let index = 0;
     let canopyToggle = 0;
+    let frondToggle = 0;
+    const euler = new THREE.Euler();
 
     for (const item of items) {
       const ground = terrain.getHeightAt(item.x, item.z);
@@ -123,6 +133,28 @@ export class FoliageBuilder {
           const lift = lower ? 0.66 : 0.92;
           position.set(item.x, ground + item.sy * lift, item.z);
           scale.set(item.sx * spread, item.sy * thickness, item.sz * spread);
+          break;
+        }
+        case 'palmTrunk': {
+          // schlanker, leicht gebogener Stamm: zwei Segmente reichen
+          position.set(item.x, ground + item.sy / 2, item.z);
+          scale.set(item.sx * 0.62, item.sy, item.sz * 0.62);
+          break;
+        }
+        case 'frond': {
+          const frond = frondToggle % 6;
+          frondToggle += 1;
+          const angle = THREE.MathUtils.degToRad(item.rotY) + (frond / 6) * Math.PI * 2;
+          const spread = 0.95;
+          position.set(
+            item.x + Math.sin(angle) * spread,
+            ground + item.sy + 0.12,
+            item.z + Math.cos(angle) * spread
+          );
+          // Y dann X: erst um den Stamm drehen, dann die Wedel nach unten kippen
+          euler.set(-0.42, angle, 0, 'YXZ');
+          quaternion.setFromEuler(euler);
+          scale.set(1, 1, 1);
           break;
         }
         case 'rock': {

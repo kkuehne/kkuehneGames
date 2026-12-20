@@ -19,6 +19,8 @@ import { OPEN_WORLD, PLAYER, WORLD } from '../shared/config/GameConfig.ts';
 import { buildMapChests, buildMapPhysics } from '../shared/map/MapGenerator.ts';
 import { pointInsideBox } from '../shared/map/ArenaLayout.ts';
 import { PhysicsWorld } from '../shared/physics/PhysicsWorld.ts';
+import { explosionImpulseAt } from '../shared/physics/ExplosionImpulse.ts';
+import { ROCK_ARCH } from '../shared/world/Landmarks.ts';
 import {
   chunkCount,
   chunkExtent,
@@ -134,7 +136,9 @@ for (const site of world.sites) {
 
 check(
   'goldene Truhen stehen an den Festungen',
-  world.map.chests.every((chest) =>
+  world.map.chests
+    .filter((chest) => !chest.id.includes('rock-arch'))
+    .every((chest) =>
     world.sites.some((site) => Math.hypot(chest.x - site.x, chest.z - site.z) <= 40)
   ),
   `${world.map.chests.filter((c) => c.tier === 'golden').length} goldene Truhen`
@@ -147,6 +151,71 @@ console.log('-- Startpunkte --');
 const physics = new PhysicsWorld();
 buildMapPhysics(physics, world.map, world.terrain);
 buildMapChests(physics, world.map);
+
+// --- Felsbogen -----------------------------------------------------------
+console.log('');
+console.log('-- Felsbogen --');
+
+const arch = world.landmark;
+check('es gibt ein Felsbogen-Wahrzeichen', arch.id === 'rock-arch', `${arch.label} @ ${arch.x}/${arch.z}`);
+check(
+  'der Felsbogen steht ueber dem Hauptsee',
+  Math.hypot(arch.x - world.lake.x, arch.z - world.lake.z) < 200,
+  `${Math.round(Math.hypot(arch.x - world.lake.x, arch.z - world.lake.z))} m vom See-Mittelpunkt`
+);
+check(
+  'das Plateau des Felsbogens ist eingeebnet',
+  Math.abs(world.terrain.getHeightAt(arch.x, arch.z) - arch.y) < 0.05 &&
+    Math.abs(world.terrain.getHeightAt(arch.x + 8, arch.z - 6) - arch.y) < 0.05,
+  `${world.terrain.getHeightAt(arch.x, arch.z).toFixed(2)} / ${arch.y.toFixed(2)}`
+);
+
+const archBoxes = world.map.boxes.filter((box) => box.id.startsWith('lm-'));
+const ringBoxes = archBoxes.filter((box) => box.id.startsWith('lm-ring-') && box.role === 'solid');
+check(
+  'der Ring besteht aus vielen Felsbloecken',
+  ringBoxes.length >= 16,
+  `${ringBoxes.length} Ringbloecke, ${archBoxes.length} Teile`
+);
+check(
+  'Krone, Holzbruecke und Rampe sind da',
+  world.map.boxes.some((box) => box.id === 'lm-bridge') &&
+    world.map.ramps.some((ramp) => ramp.id === 'lm-ramp')
+);
+check(
+  'die goldene Truhe steht auf der Krone',
+  world.map.chests.some(
+    (chest) => chest.id === arch.chestId && Math.abs(chest.y - arch.crownY) < 0.05
+  ),
+  `Krone ${arch.crownY.toFixed(1)} m`
+);
+
+// Das Ringloch muss wirklich offen sein: ein Strahl quer durch die Mitte
+// darf den Felsen nicht treffen.
+const ringCenterY = arch.y + ROCK_ARCH.centerHeight;
+const holeHit = physics.raycast(
+  { x: arch.x - 24, y: ringCenterY, z: arch.z },
+  { x: 1, y: 0, z: 0 },
+  48
+);
+check(
+  'das Ringloch ist offen',
+  holeHit === null,
+  holeHit ? `${holeHit.kind}@${holeHit.distance.toFixed(1)} m` : 'freier Durchblick'
+);
+
+const crownHit = physics.raycast(
+  { x: arch.x + 0.17, y: arch.crownY + 3, z: arch.z + 0.11 },
+  { x: 0, y: -1, z: 0 },
+  5
+);
+check(
+  'die Krone ist begehbar (fester Grund)',
+  crownHit !== null && Math.abs(crownHit.y - (arch.crownY + 0.9)) < 0.25,
+  crownHit ? `y ${crownHit.y.toFixed(2)}` : 'kein Treffer'
+);
+
+
 
 const spawns = [...world.map.spawnPoints, ...world.map.botSpawns];
 check('zwoelf Spieler-Startpunkte', world.map.spawnPoints.length === 12, `${world.map.spawnPoints.length}`);
@@ -193,8 +262,10 @@ console.log('-- Sprungpads --');
 const pads = world.jumpPads;
 const fortressPads = pads.filter((pad) => pad.kind === 'fortress');
 const peakPads = pads.filter((pad) => pad.kind === 'peak');
+const courtyardPads = pads.filter((pad) => pad.kind === 'courtyard');
 
 check('jede Festung hat ein Sprungpad', fortressPads.length === 4, `${fortressPads.length}`);
+check('jede Festung hat ein Hofpad', courtyardPads.length === 4, `${courtyardPads.length}`);
 check('es gibt Bergpads', peakPads.length >= 1, `${peakPads.length}`);
 check(
   'Pads stehen auf dem Gelaende',
@@ -219,6 +290,45 @@ check(
   'Pads haben Schub in Richtung Ziel',
   pads.every((pad) => Math.hypot(pad.pushX, pad.pushZ) > 5)
 );
+
+// --- Explosiv-Faesser und Impulse ---------------------------------------
+console.log('');
+console.log('-- Explosiv-Faesser --');
+
+check('es gibt Explosiv-Faesser', world.barrels.length >= 6, `${world.barrels.length}`);
+check(
+  'jedes Fass steht auf dem Gelaende',
+  world.barrels.every(
+    (barrel) => Math.abs(barrel.y - world.terrain.getHeightAt(barrel.x, barrel.z)) < 0.35
+  ),
+  world.barrels.map((barrel) => `${barrel.id}@${barrel.y.toFixed(1)}`).join(', ')
+);
+check(
+  'Faesser stehen an Festungen, Felsbogen und Seeufer',
+  ['Hof', 'Felsbogen', 'Seeufer'].every((part) =>
+    world.barrels.some((barrel) => barrel.note.includes(part))
+  ),
+  world.barrels.map((barrel) => barrel.note).join(' | ')
+);
+
+const centerBlast = explosionImpulseAt(
+  { x: 10, y: 10, z: 10 },
+  { x: 10, y: 10.2, z: 10 },
+  6,
+  15
+);
+const edgeBlast = explosionImpulseAt(
+  { x: 10, y: 10, z: 10 },
+  { x: 16.5, y: 10, z: 10 },
+  6,
+  15
+);
+check(
+  'eine Explosion schlaegt nach oben',
+  centerBlast.y > 8 && centerBlast.magnitude > 10,
+  `y ${centerBlast.y.toFixed(1)}, |v| ${centerBlast.magnitude.toFixed(1)}`
+);
+check('ausserhalb des Radius gibt es keinen Impuls', edgeBlast.magnitude === 0);
 
 // --- Physik: Server und Client ------------------------------------------
 console.log('');
@@ -339,6 +449,57 @@ function stepCharacter(
       'die Mauerrampe fuehrt auf den Wehrgang',
       climbed.y >= ramp.high.y - 0.35,
       `${climbed.y.toFixed(2)} von ${ramp.high.y.toFixed(2)} m`
+    );
+  }
+
+  // Durch den Bogen: der Durchgang am Boden muss frei sein.
+  const archWalk = walkers.createCharacter({
+    x: arch.x - 9,
+    z: arch.z,
+    feetY: arch.y + 0.1,
+    ownerId: 'arch-walk',
+  });
+  const archVelocity = { y: 0, grounded: false };
+  let archPosition = { x: arch.x - 9, y: arch.y, z: arch.z };
+
+  for (let step = 0; step < 220; step += 1) {
+    archPosition = stepCharacter(walkers, archWalk, archVelocity, { x: 1, z: 0 });
+  }
+
+  check(
+    'man kann durch den Felsbogen laufen',
+    archPosition.x > arch.x + 4,
+    `x ${archPosition.x.toFixed(1)} (Bogenmitte ${arch.x.toFixed(1)})`
+  );
+
+  // Die Holzrampe zur Krone muss begehbar sein.
+  const archRamp = world.map.ramps.find((entry) => entry.id === 'lm-ramp');
+  check('die Felsbogen-Rampe ist da', archRamp !== undefined);
+
+  if (archRamp) {
+    const dx = archRamp.high.x - archRamp.low.x;
+    const dz = archRamp.high.z - archRamp.low.z;
+    const length = Math.hypot(dx, dz) || 1;
+    const direction = { x: dx / length, z: dz / length };
+
+    const archClimber = walkers.createCharacter({
+      x: archRamp.low.x - direction.x * 1.4,
+      z: archRamp.low.z - direction.z * 1.4,
+      feetY: archRamp.low.y + 0.1,
+      ownerId: 'arch-ramp',
+    });
+    const archClimbVelocity = { y: 0, grounded: false };
+    let archClimbed = { x: archRamp.low.x, y: archRamp.low.y, z: archRamp.low.z };
+
+    for (let step = 0; step < 520; step += 1) {
+      archClimbed = stepCharacter(walkers, archClimber, archClimbVelocity, direction);
+      if (archClimbed.y >= archRamp.high.y - 0.25) break;
+    }
+
+    check(
+      'die Rampe fuehrt zur Holzbruecke',
+      archClimbed.y >= archRamp.high.y - 0.4,
+      `${archClimbed.y.toFixed(2)} von ${archRamp.high.y.toFixed(2)} m`
     );
   }
 }

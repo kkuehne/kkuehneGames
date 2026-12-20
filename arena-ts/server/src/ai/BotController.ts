@@ -7,6 +7,7 @@ import {
   type BotDifficultyPreset,
 } from '@arena/shared/ai/BotDifficulty';
 import type { CharacterHandle, PhysicsWorld } from '@arena/shared/physics/PhysicsWorld';
+import { explosionImpulseAt } from '@arena/shared/physics/ExplosionImpulse';
 import { WEAPONS, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
 import type { SkinConfig } from '@arena/shared/customization/SkinConfig';
 import { ALL_WEAPON_MASK } from '@arena/shared/loot/LootTypes';
@@ -74,6 +75,10 @@ export class BotController {
   private character: CharacterHandle | null = null;
   private velocityY = 0;
   private grounded = false;
+  /** Wegstoss einer Explosion (Rocket-Jump fuer Bots) */
+  private impulseX = 0;
+  private impulseZ = 0;
+  private impulseTime = 0;
   private debugX = 0;
   private debugZ = 0;
   private debugMoveAt = 0;
@@ -144,6 +149,35 @@ export class BotController {
     this.brain.notifyDamage(now);
   }
 
+  /**
+   * Druckwelle auf den Bot: echte Geschwindigkeit nach oben und zur Seite.
+   *
+   * Der Bot bleibt eine kinematische Kapsel; der Impuls wird deshalb als
+   * zusaetzliche Bewegung in `applyMovement` eingerechnet und klingt ab.
+   */
+  public applyExplosionImpulse(
+    center: { x: number; y: number; z: number },
+    radius: number,
+    power: number
+  ): void {
+    if (!this.player.alive) return;
+
+    const impulse = explosionImpulseAt(
+      center,
+      { x: this.player.x, y: this.player.y + PLAYER.eyeHeight * 0.5, z: this.player.z },
+      radius,
+      power,
+      { upBias: 0.8, minimumUp: 0.55 }
+    );
+    if (impulse.magnitude < 0.3) return;
+
+    this.velocityY += impulse.y;
+    this.impulseX += impulse.x;
+    this.impulseZ += impulse.z;
+    this.impulseTime = Math.max(this.impulseTime, 0.55);
+    this.grounded = false;
+  }
+
   public resetAfterRespawn(): void {
     const now = Date.now();
     this.inventory.reset();
@@ -151,6 +185,9 @@ export class BotController {
     this.readyAt = now + (this.preferredWeapon === 'shotgun' ? SHOTGUN_READY_DELAY_MS : 0);
     this.velocityY = 0;
     this.grounded = false;
+    this.impulseX = 0;
+    this.impulseZ = 0;
+    this.impulseTime = 0;
     this.lastTargetId = null;
     this.targetSince = 0;
     this.pathSource = null;
@@ -164,6 +201,9 @@ export class BotController {
     this.character = null;
     this.velocityY = 0;
     this.grounded = false;
+    this.impulseX = 0;
+    this.impulseZ = 0;
+    this.impulseTime = 0;
   }
 
   /**
@@ -187,6 +227,9 @@ export class BotController {
     this.perception = null;
     this.velocityY = 0;
     this.grounded = false;
+    this.impulseX = 0;
+    this.impulseZ = 0;
+    this.impulseTime = 0;
     this.lastTargetId = null;
     this.targetSince = 0;
     this.pathSource = null;
@@ -220,6 +263,9 @@ export class BotController {
       this.player.respawnAt = now + 500;
       this.velocityY = 0;
       this.grounded = false;
+      this.impulseX = 0;
+      this.impulseZ = 0;
+      this.impulseTime = 0;
       this.character = null;
       return;
     }
@@ -370,10 +416,22 @@ export class BotController {
       this.velocityY += PLAYER.gravity * deltaSeconds;
     }
 
+    // Explosions-Wegstoss klingt schnell ab, hebt den Bot aber spuerbar an.
+    if (this.impulseTime > 0) {
+      this.impulseTime = Math.max(0, this.impulseTime - deltaSeconds);
+      const drag = Math.exp(-4.5 * deltaSeconds);
+      this.impulseX *= drag;
+      this.impulseZ *= drag;
+      if (this.impulseTime === 0) {
+        this.impulseX = 0;
+        this.impulseZ = 0;
+      }
+    }
+
     const result = physics.moveCharacter(character, {
-      x: move.x * speed * deltaSeconds,
+      x: (move.x * speed + this.impulseX) * deltaSeconds,
       y: this.velocityY * deltaSeconds,
-      z: move.z * speed * deltaSeconds,
+      z: (move.z * speed + this.impulseZ) * deltaSeconds,
     });
 
     this.grounded = result.grounded;

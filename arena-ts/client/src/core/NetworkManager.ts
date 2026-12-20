@@ -47,6 +47,9 @@ export interface ExplosionMessage {
   radius: number;
   weaponId: WeaponId;
   byId: string;
+  /** 'rocket' | 'barrel' - Faesser haben ihre eigene Optik */
+  kind?: 'rocket' | 'barrel';
+  barrelId?: string | null;
 }
 
 /** Aufprall eines Projektils an Wand, Kiste oder Boden. */

@@ -19,7 +19,7 @@ import type { PhysicsWorld } from '../physics/PhysicsWorld';
 
 import { TERRAIN, type TerrainGenerator } from './TerrainGenerator';
 
-export type FoliageKind = 'tree' | 'rock' | 'grass';
+export type FoliageKind = 'tree' | 'palm' | 'rock' | 'grass';
 
 /** Ein Baum, Fels oder Grasbueschel. */
 export interface FoliageInstance {
@@ -52,6 +52,7 @@ export interface FoliageInstance {
  */
 export const FOLIAGE = {
   trees: 78,
+  palms: 34,
   rocks: 58,
   grass: 760,
   grassDensity: 0.5,
@@ -179,6 +180,7 @@ export function generateFoliage(map: ArenaMap, terrain: TerrainGenerator): Folia
   // Dichte folgt der Flaeche: die 120-m-Karte ist der Bezugswert.
   const areaScale = (map.halfSize * map.halfSize) / (60 * 60);
   const wantedTrees = Math.max(FOLIAGE.trees, Math.round(FOLIAGE.trees * areaScale));
+  const wantedPalms = Math.max(FOLIAGE.palms, Math.round(FOLIAGE.palms * areaScale));
   const wantedRocks = Math.max(FOLIAGE.rocks, Math.round(FOLIAGE.rocks * areaScale));
   const wantedGrass = Math.max(FOLIAGE.grass, Math.round(FOLIAGE.grass * areaScale * FOLIAGE.grassDensity));
 
@@ -218,6 +220,8 @@ export function generateFoliage(map: ArenaMap, terrain: TerrainGenerator): Folia
     if (isOccupied(spacing, x, z, radius + 0.4)) return false;
 
     const ground = terrain.getHeightAt(x, z);
+    // Palmen stehen nur am Strand: knapp ueber dem Wasser, nie im Gebirge.
+    if (kind === 'palm' && (ground < 0.7 || ground > 4.2)) return false;
     counter += 1;
     const rotY = random.range(0, 360);
 
@@ -239,6 +243,25 @@ export function generateFoliage(map: ArenaMap, terrain: TerrainGenerator): Folia
         collides: true,
         radius: trunkRadius,
         height: Math.round(height * 0.5 * 10) / 10,
+      });
+    } else if (kind === 'palm') {
+      const width = random.range(0.42, 0.62);
+      const height = random.range(5.2, 8.4);
+      const trunkRadius = Math.round(0.26 * width * 100) / 100;
+
+      foliage.push({
+        id: `fol-palm-${counter}`,
+        kind,
+        x: Math.round(x * 100) / 100,
+        y: Math.round(ground * 1000) / 1000,
+        z: Math.round(z * 100) / 100,
+        sx: Math.round(width * 100) / 100,
+        sy: Math.round(height * 10) / 10,
+        sz: Math.round(width * 100) / 100,
+        rotY,
+        collides: true,
+        radius: trunkRadius,
+        height: Math.round(height * 0.55 * 10) / 10,
       });
     } else if (kind === 'rock') {
       const width = random.range(0.9, 2.4);
@@ -292,6 +315,7 @@ export function generateFoliage(map: ArenaMap, terrain: TerrainGenerator): Folia
   };
 
   fill('tree', wantedTrees, 1.6, FOLIAGE.treeSlope, wantedTrees * 24);
+  fill('palm', wantedPalms, 1.5, 0.55, wantedPalms * 42);
   fill('rock', wantedRocks, 1.4, FOLIAGE.rockSlope, wantedRocks * 26);
   fill('grass', wantedGrass, 0.3, FOLIAGE.grassSlope, wantedGrass * 16);
 
@@ -310,7 +334,7 @@ export function addFoliageColliders(physics: PhysicsWorld, foliage: readonly Fol
   for (const item of foliage) {
     if (!item.collides) continue;
 
-    if (item.kind === 'tree') {
+    if (item.kind === 'tree' || item.kind === 'palm') {
       physics.addCylinder({
         x: item.x,
         y: item.y + item.height,
