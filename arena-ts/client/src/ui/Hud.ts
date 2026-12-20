@@ -30,6 +30,7 @@ export interface WeaponSlotInfo {
   /** Bitmaske der freigeschalteten Waffen (`player.weaponMask`) */
   mask: number;
   ammo: number;
+  reserveAmmo: number;
   magazineSize: number;
 }
 
@@ -49,8 +50,9 @@ export interface DebugState {
   teamMode: boolean;
 }
 
-/** Kurze Anzeigenamen fuer die sechs Waffen-Slots. */
+/** Kurze Anzeigenamen fuer die sieben Waffen-Slots. */
 const WEAPON_SHORT_NAMES: Readonly<Record<WeaponId, string>> = {
+  pickaxe: 'Hacke',
   pistol: 'Pistole',
   shotgun: 'Schrot',
   blaster: 'Blaster',
@@ -82,6 +84,8 @@ export class Hud {
   private readonly weaponName: HTMLElement;
   private readonly ammoCurrent: HTMLElement;
   private readonly ammoMax: HTMLElement;
+  private readonly ammoReserve: HTMLElement;
+  private readonly ammoWarning: HTMLElement;
   private readonly reloadFill: HTMLElement;
   private readonly buildPanel: HTMLElement;
   private readonly buildPiece: HTMLElement;
@@ -136,6 +140,7 @@ export class Hud {
   private lastScoreSignature = '';
   private lastHealth = -1;
   private lastWeaponSignature = '';
+  private noAmmoTimer = 0;
   private scopeActive = false;
   private lastActionSignature = '';
   private lastBackpackSignature = '';
@@ -160,6 +165,8 @@ export class Hud {
     this.weaponName = Hud.require('weaponName');
     this.ammoCurrent = Hud.require('ammoCurrent');
     this.ammoMax = Hud.require('ammoMax');
+    this.ammoReserve = Hud.require('ammoReserve');
+    this.ammoWarning = Hud.require('ammoWarning');
     this.reloadFill = Hud.require('reloadFill');
     this.buildPanel = Hud.require('buildPanel');
     this.buildPiece = Hud.require('buildPiece');
@@ -284,17 +291,18 @@ export class Hud {
    * Munition ausschliesslich fuer die Waffe in der Hand.
    */
   public setWeaponSlots(info: WeaponSlotInfo): void {
-    const signature = `${info.activeId}|${info.mask}|${info.ammo}|${info.magazineSize}`;
+    const signature = `${info.activeId}|${info.mask}|${info.ammo}|${info.reserveAmmo}|${info.magazineSize}`;
     if (signature === this.lastSlotsSignature) return;
     this.lastSlotsSignature = signature;
 
     this.weaponSlots.replaceChildren(
       ...WEAPON_ORDER.map((id, index) => {
+        const stats = getWeaponStats(id);
         const unlocked = isWeaponUnlocked(info.mask, id);
         const slot = document.createElement('div');
         slot.className = 'weapon-slot';
         slot.setAttribute('role', 'listitem');
-        slot.title = `${getWeaponStats(id).name} (Taste ${index + 1})`;
+        slot.title = `${stats.name} (Taste ${index + 1})`;
         if (id === info.activeId) slot.classList.add('active');
         if (!unlocked) slot.classList.add('locked');
 
@@ -311,8 +319,17 @@ export class Hud {
         if (id === info.activeId) {
           const ammo = document.createElement('span');
           ammo.className = 'slot-ammo';
-          ammo.textContent = `${info.ammo} / ${info.magazineSize}`;
+          ammo.textContent = stats.infiniteAmmo
+            ? '∞'
+            : `${info.ammo}/${info.magazineSize}`;
           slot.append(ammo);
+
+          if (!stats.infiniteAmmo && info.reserveAmmo > 0) {
+            const reserve = document.createElement('span');
+            reserve.className = 'slot-reserve';
+            reserve.textContent = `+${info.reserveAmmo}`;
+            slot.append(reserve);
+          }
         }
 
         return slot;
@@ -494,20 +511,30 @@ export class Hud {
   public setWeapon(info: {
     name: string;
     ammo: number;
+    reserveAmmo: number;
     magazineSize: number;
+    infiniteAmmo: boolean;
     isReloading: boolean;
     reloadEndsAt: number;
     reloadDurationMs: number;
   }): void {
-    const signature = `${info.name}|${info.ammo}|${info.magazineSize}|${info.isReloading}`;
+    const signature = `${info.name}|${info.ammo}|${info.reserveAmmo}|${info.magazineSize}|${info.infiniteAmmo ? 1 : 0}|${info.isReloading}`;
 
     if (signature !== this.lastWeaponSignature) {
       this.lastWeaponSignature = signature;
       this.weaponName.textContent = info.name;
-      this.ammoCurrent.textContent = String(info.ammo);
-      this.ammoMax.textContent = ` / ${info.magazineSize}`;
+      this.ammoCurrent.textContent = info.infiniteAmmo ? '∞' : String(info.ammo);
+      this.ammoMax.textContent = info.infiniteAmmo ? '' : ` / ${info.magazineSize}`;
+      this.ammoReserve.textContent =
+        info.infiniteAmmo || info.reserveAmmo <= 0 ? '' : `+${info.reserveAmmo}`;
       this.weaponPanel.classList.toggle('reloading', info.isReloading);
-      this.weaponPanel.classList.toggle('empty', info.ammo === 0 && !info.isReloading);
+      const empty = !info.infiniteAmmo && info.ammo === 0 && info.reserveAmmo === 0;
+      this.weaponPanel.classList.toggle('empty', empty && !info.isReloading);
+
+      // Nach dem Wechsel auf eine geladene Waffe verschwindet die Warnung.
+      if (info.infiniteAmmo || info.ammo > 0 || info.reserveAmmo > 0) {
+        this.clearNoAmmo();
+      }
     }
 
     if (info.isReloading && info.reloadEndsAt > 0 && info.reloadDurationMs > 0) {
@@ -517,6 +544,22 @@ export class Hud {
     } else {
       this.reloadFill.style.width = '0%';
     }
+  }
+
+  /** Rote Warnung "KEINE MUNITION!" einblenden. */
+  public showNoAmmo(): void {
+    this.weaponPanel.classList.add('no-ammo');
+    this.ammoWarning.classList.remove('hidden');
+
+    window.clearTimeout(this.noAmmoTimer);
+    this.noAmmoTimer = window.setTimeout(() => this.clearNoAmmo(), 1300);
+  }
+
+  private clearNoAmmo(): void {
+    window.clearTimeout(this.noAmmoTimer);
+    this.noAmmoTimer = 0;
+    this.weaponPanel.classList.remove('no-ammo');
+    this.ammoWarning.classList.add('hidden');
   }
 
   public setHealth(hp: number, maxHp: number = PLAYER.maxHp): void {

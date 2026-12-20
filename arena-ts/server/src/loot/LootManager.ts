@@ -5,6 +5,7 @@ import type { ArenaMap } from '@arena/shared/map/MapTemplates';
 import {
   AMMO_CRATE,
   CHEST_WEAPONS,
+  KILL_AMMO_DROP,
   LOOT,
   WEAPON_RARITY,
   type LootRarity,
@@ -168,6 +169,26 @@ export class LootManager {
     );
     this.spawn(crate);
     return crate;
+  }
+
+  /**
+   * Kleines Munitionspaket an einem Sterbeort ablegen.
+   *
+   * Bewusst weniger als eine feste Kiste (KILL_AMMO_DROP.baseAmount), damit
+   * Kills Nachschub geben, aber kein Dauerfeuer finanzieren.
+   */
+  public dropKillAmmo(x: number, y: number, z: number, now: number): AmmoLoot {
+    const drop = new AmmoLoot(
+      this.allocateId('ammo-drop'),
+      x,
+      y + 0.25,
+      z,
+      KILL_AMMO_DROP.baseAmount,
+      now + KILL_AMMO_DROP.lifetimeMs,
+      now + KILL_AMMO_DROP.armDelayMs
+    );
+    this.spawn(drop);
+    return drop;
   }
 
   public remove(id: string): void {

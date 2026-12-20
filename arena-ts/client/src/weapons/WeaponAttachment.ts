@@ -46,6 +46,8 @@ export class WeaponAttachment {
   private flashFrame = 0;
   /** Raketenwerfer: Sprengkopf verschossen, kommt erst nach dem Nachladen */
   private warheadSpent = false;
+  /** Spitzhacke: kurzer Schwung nach dem Zuschlagen */
+  private meleeSwing = 0;
 
   constructor(color = 0x38bdf8) {
     this.group = new THREE.Group();
@@ -152,6 +154,9 @@ export class WeaponAttachment {
         this.warheadSpent = true;
         if (model.warhead) model.warhead.visible = false;
         break;
+      case 'pickaxe':
+        this.meleeSwing = 1;
+        break;
       default:
         break;
     }
@@ -214,6 +219,16 @@ export class WeaponAttachment {
       this.corePulse = Math.max(0, this.corePulse - dt / CORE_CYCLE);
       model.core.emissiveIntensity = 1.4 + this.corePulse * 4.2;
     }
+
+    if (this.currentWeapon === 'pickaxe') {
+      if (this.meleeSwing > 0) {
+        this.meleeSwing = Math.max(0, this.meleeSwing - dt / 0.22);
+        const phase = 1 - this.meleeSwing;
+        model.root.rotation.z = -0.75 * Math.sin(phase * Math.PI);
+      } else {
+        model.root.rotation.z = 0;
+      }
+    }
   }
 
   public dispose(): void {
@@ -233,6 +248,7 @@ export class WeaponAttachment {
     this.corePulse = 0;
     this.flashTimer = 0;
     this.flashFrame = 0;
+    this.meleeSwing = 0;
   }
 
   /** Geometrien entsorgen - die Materialien gehoeren dem Materialsatz. */

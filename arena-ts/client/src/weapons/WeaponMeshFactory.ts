@@ -465,6 +465,67 @@ export function muzzleLightPeak(weaponId: WeaponId): number {
 
 // --- Die einzelnen Waffen ------------------------------------------------
 
+/**
+ * Spitzhacke - einfache Taktik-Klinge mit Holzgriff und Stahlkopf.
+ * Sie hat keine Mechanik zum Repetieren, aber einen Muzzle-Knoten, damit
+ * Muendungslicht/Effekte nicht mit Sonderfaellen umgehen muessen.
+ */
+function buildPickaxe(materials: WeaponMaterials): WeaponModel {
+  const root = new THREE.Group();
+
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.034, 0.92, 8), materials.polymer);
+  shaft.rotation.x = Math.PI / 2;
+  shaft.position.set(0, -0.02, -0.34);
+  root.add(shaft);
+
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.24, 8), materials.rubber);
+  grip.rotation.x = Math.PI / 2;
+  grip.position.set(0, -0.02, -0.02);
+  root.add(grip);
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.09, 0.13), materials.steel);
+  head.position.set(0, 0.16, -0.78);
+  root.add(head);
+
+  const spike = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.24, 5), materials.steel);
+  spike.rotation.z = -Math.PI / 2;
+  spike.position.set(0.32, 0.16, -0.78);
+  root.add(spike);
+
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.012, 5, 10), materials.accent);
+  band.rotation.y = Math.PI / 2;
+  band.position.set(0, 0.16, -0.78);
+  root.add(band);
+
+  const muzzle = new THREE.Object3D();
+  muzzle.position.set(0, 0.16, -0.9);
+  root.add(muzzle);
+
+  const flash = new THREE.Group();
+  flash.visible = false;
+  root.add(flash);
+
+  return {
+    root,
+    muzzle,
+    flash,
+    flashScale: 0,
+    spin: null,
+    heat: null,
+    slide: null,
+    slideRestZ: 0,
+    slideTravel: 0,
+    pump: null,
+    pumpRestZ: 0,
+    pumpTravel: 0,
+    bolt: null,
+    boltRestZ: 0,
+    boltTravel: 0,
+    warhead: null,
+    core: null,
+  };
+}
+
 function buildPistol(materials: WeaponMaterials): WeaponModel {
   const root = new THREE.Group();
   root.scale.setScalar(1.25);
@@ -1160,6 +1221,8 @@ export function createWeaponModel(weaponId: WeaponId, materials: WeaponMaterials
 
 function buildWeapon(weaponId: WeaponId, materials: WeaponMaterials): WeaponModel {
   switch (weaponId) {
+    case 'pickaxe':
+      return buildPickaxe(materials);
     case 'shotgun':
       return buildShotgun(materials);
     case 'blaster':

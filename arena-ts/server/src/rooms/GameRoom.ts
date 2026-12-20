@@ -239,6 +239,10 @@ export class GameRoom extends Room<GameState> {
   private readonly lastDamageAt = new Map<string, number>();
   /** Aufgelaufene Sani-Heilung (Bruchstuecke von HP pro Tick) */
   private readonly selfHealAccumulator = new Map<string, number>();
+  /** Ausstehender Auto-Wechsel nach einem Trockenklick (450 ms) */
+  private readonly autoSwitchTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Drossel fuer Trockenklick-Ereignisse pro Spieler */
+  private readonly lastDryFireAt = new Map<string, number>();
   private readonly pieceColliders = new Map<string, ReturnType<PhysicsWorld['addBuildingPiece']>>();
   /** Wie viele Bauteile jeder Besitzer gerade in der Welt hat (Bot-Bau-Deckel) */
   private readonly pieceCountByOwner = new Map<string, number>();
@@ -672,7 +676,7 @@ export class GameRoom extends Room<GameState> {
     player.maxShield = 100;
     // Team-Wahl aus dem Startmenue (im FFA bleibt es bei "kein Team")
     player.team = this.chooseTeam(normalizeTeamChoice(options.team));
-    // Nur Pistole und Schrotflinte - der Rest kommt aus Truhen
+    // Spitzhacke, Pistole und Schrotflinte - der Rest kommt aus Truhen
     player.weaponMask = this.unlockAll ? ALL_WEAPON_MASK : STARTER_WEAPON_MASK;
 
     this.state.players.set(client.sessionId, player);
@@ -716,6 +720,8 @@ export class GameRoom extends Room<GameState> {
     this.lastBuildAt.delete(client.sessionId);
     this.lastDamageAt.delete(client.sessionId);
     this.selfHealAccumulator.delete(client.sessionId);
+    this.cancelAutoSwitch(client.sessionId);
+    this.lastDryFireAt.delete(client.sessionId);
 
     // Projektile des Spielers entfernen
     const orphaned: string[] = [];
@@ -740,6 +746,9 @@ export class GameRoom extends Room<GameState> {
     this.lastBuildAt.clear();
     this.lastDamageAt.clear();
     this.selfHealAccumulator.clear();
+    for (const timer of this.autoSwitchTimers.values()) clearTimeout(timer);
+    this.autoSwitchTimers.clear();
+    this.lastDryFireAt.clear();
     this.nav.clear();
     this.pieceCountByOwner.clear();
     this.physics?.dispose();
@@ -813,6 +822,12 @@ export class GameRoom extends Room<GameState> {
       z: message.dz / length,
     };
 
+    // Spitzhacke: kein Projektil, sondern ein kurzer Nahkampf-Raycast.
+    if (inventory.current.stats.melee) {
+      this.handleMelee(client, player, inventory, origin, direction, now);
+      return;
+    }
+
     const fired = inventory.tryFire(now, {
       origin,
       direction,
@@ -825,13 +840,121 @@ export class GameRoom extends Room<GameState> {
     this.syncWeaponState(player, inventory);
 
     if (fired) {
+      this.cancelAutoSwitch(player.id);
       this.broadcast('weapon-fired', {
         id: client.sessionId,
         weaponId: inventory.currentId,
         ammo: inventory.ammo,
+        reserveAmmo: inventory.reserve,
         isReloading: inventory.isReloading,
       });
+      return;
     }
+
+    // Ammo und Reserve leer: trockener Klick plus automatischer Wechsel.
+    if (inventory.consumeDryFire()) this.reportDryFire(player, inventory, true);
+  }
+
+  /**
+   * Nahkampf mit der Spitzhacke.
+   *
+   * Der kurze Strahl trifft Spieler, Bauteile, Truhen und Explosiv-Faesser.
+   * Spieler bekommen 35, Strukturen 60 Schaden (Truhen sind nach 30 HP offen).
+   */
+  private handleMelee(
+    client: Client,
+    player: Player,
+    inventory: WeaponInventory,
+    origin: { x: number; y: number; z: number },
+    direction: { x: number; y: number; z: number },
+    now: number
+  ): void {
+    const stats = inventory.current.stats;
+    const fired = inventory.tryFire(now, {
+      origin,
+      direction,
+      ownerId: client.sessionId,
+      color: player.color,
+      spawn: () => {
+        // Nahkampf erzeugt kein Projektil.
+      },
+    });
+    this.syncWeaponState(player, inventory);
+    if (!fired) return;
+
+    const hit = this.physics?.raycast(origin, direction, stats.meleeRange, player.id) ?? null;
+    if (hit) {
+      const structureDamage = stats.structureDamage > 0 ? stats.structureDamage : stats.damage;
+
+      if (hit.kind === 'player' && hit.ownerId) {
+        const victim = this.state.players.get(hit.ownerId);
+        if (victim) this.applyDamage(victim, player.id, stats.damage);
+      } else if (hit.kind === 'piece' && hit.ownerId) {
+        this.damagePieceById(hit.ownerId, structureDamage, player.id);
+      } else if (hit.kind === 'crate' && hit.ownerId) {
+        this.loot.damageChest(hit.ownerId, structureDamage, now);
+      } else if (hit.kind === 'barrel' && hit.ownerId) {
+        this.barrels?.damage(hit.ownerId, structureDamage, player.id);
+      }
+    }
+
+    this.broadcast('weapon-fired', {
+      id: client.sessionId,
+      weaponId: inventory.currentId,
+      ammo: inventory.ammo,
+      reserveAmmo: inventory.reserve,
+      isReloading: false,
+    });
+  }
+
+  /**
+   * Trockenklick melden und - nach 450 ms - auf eine Waffe mit Munition
+   * wechseln. Mehrfachklicks im selben Moment werden gedrosselt.
+   */
+  private reportDryFire(player: Player, inventory: WeaponInventory, schedule: boolean): void {
+    const now = Date.now();
+    const last = this.lastDryFireAt.get(player.id) ?? 0;
+    if (now - last >= 350) {
+      this.lastDryFireAt.set(player.id, now);
+      this.clients.getById(player.id)?.send('dry-fire', { weaponId: inventory.currentId });
+    }
+    if (schedule) this.scheduleAutoSwitch(player.id, inventory.currentId);
+  }
+
+  private scheduleAutoSwitch(playerId: string, emptyWeaponId: WeaponId): void {
+    if (this.autoSwitchTimers.has(playerId)) return;
+
+    const timer = setTimeout(() => {
+      this.autoSwitchTimers.delete(playerId);
+
+      const player = this.state.players.get(playerId);
+      const inventory = this.inventoryFor(playerId);
+      if (!player || !player.alive || !inventory) return;
+
+      // Der Spieler hat inzwischen selbst gewechselt oder Munition gefunden.
+      if (inventory.currentId !== emptyWeaponId) return;
+      if (inventory.hasAmmo(emptyWeaponId)) return;
+
+      const next = inventory.fallbackWeapon(player.weaponMask);
+      if (next === inventory.currentId) return;
+      if (!inventory.switchTo(next, Date.now())) return;
+      // Falls die neue Waffe nur Reserve hat: direkt nachladen.
+      if (inventory.ammo <= 0 && inventory.reserve > 0) inventory.reload(Date.now());
+
+      this.syncWeaponState(player, inventory);
+      this.clients.getById(playerId)?.send('weapon-auto-switched', {
+        weaponId: next,
+        reason: 'empty',
+      });
+    }, 450);
+    timer.unref?.();
+    this.autoSwitchTimers.set(playerId, timer);
+  }
+
+  private cancelAutoSwitch(playerId: string): void {
+    const timer = this.autoSwitchTimers.get(playerId);
+    if (timer) clearTimeout(timer);
+    this.autoSwitchTimers.delete(playerId);
   }
 
   private handleSwitchWeapon(client: Client, message: SwitchWeaponMessage): void {
@@ -846,6 +969,7 @@ export class GameRoom extends Room<GameState> {
       return;
     }
 
+    this.cancelAutoSwitch(player.id);
     const changed = inventory.switchTo(message.weaponId, Date.now());
     if (!changed) return;
 
@@ -1353,7 +1477,16 @@ export class GameRoom extends Room<GameState> {
     const inventory = this.inventories.get(client.sessionId);
     if (!player || !inventory || !player.alive) return;
 
-    inventory.reload(Date.now());
+    this.cancelAutoSwitch(player.id);
+    const reloaded = inventory.reload(Date.now());
+    if (
+      !reloaded &&
+      !inventory.current.stats.infiniteAmmo &&
+      inventory.ammo <= 0 &&
+      inventory.reserve <= 0
+    ) {
+      this.reportDryFire(player, inventory, false);
+    }
     this.syncWeaponState(player, inventory);
   }
 
@@ -1361,6 +1494,7 @@ export class GameRoom extends Room<GameState> {
   private syncWeaponState(player: Player, inventory: WeaponInventory): void {
     player.currentWeaponId = inventory.currentId;
     player.ammo = inventory.ammo;
+    player.reserveAmmo = inventory.reserve;
     player.isReloading = inventory.isReloading;
     player.reloadEndsAt = inventory.reloadFinishedAt;
     player.heat = inventory.heat;
@@ -1939,6 +2073,10 @@ export class GameRoom extends Room<GameState> {
     victim.respawnAt = Date.now() + RESPAWN.delayMs;
     // Waffen-Freischaltungen gehen beim Tod verloren
     victim.weaponMask = this.unlockAll ? ALL_WEAPON_MASK : STARTER_WEAPON_MASK;
+    this.cancelAutoSwitch(victim.id);
+
+    // Kleines Munitionspaket am Sterbeort: Nachschub nach langen Gefechten.
+    this.loot.dropKillAmmo(victim.x, victim.y, victim.z, Date.now());
 
     // Genau ein Punkt pro Elimination, nie fuer Eigenbeschuss
     if (shooter && shooter.id !== victim.id) {
@@ -1956,6 +2094,7 @@ export class GameRoom extends Room<GameState> {
   }
 
   private respawn(player: Player): void {
+    this.cancelAutoSwitch(player.id);
     const spawn = randomSpawnFrom(player.isBot ? this.map.botSpawns : this.map.spawnPoints);
     const spawnY = spawn.y ?? groundHeightAt(this.terrain, spawn.x, spawn.z);
 

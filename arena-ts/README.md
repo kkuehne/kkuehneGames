@@ -667,7 +667,7 @@ Rand-Zonen statt frei positionierter Einzelboxen. Alle Zonen haben
 | **oben Mitte** | Kompass (Labels weichen einander aus), darunter `BLAU : ROT` samt Kill-Limit |
 | **oben rechts** | Scoreboard (Top 5), darunter Kill-Feed (max. 3 Einträge) |
 | **unten links** | Buff-Badges, Rüstung, blauer Schild, grüner HP-Balken |
-| **unten rechts** | Rucksack mit `[F]`-Balken, darunter Waffe und Slots 1–6 mit Munition |
+| **unten rechts** | Rucksack mit `[F]`-Balken, darunter Waffe und Slots 1-7 mit Munition |
 | **unten Mitte** | Baumodus, kontextabhängige Tastenleiste (max. 520 px), Verbindungsstatus |
 
 Temporäre Hinweise (`[E] Loot-Kiste öffnen`, `[Leertaste] Gleitschirm`,
@@ -683,7 +683,7 @@ haben eine höhere Z-Ebene als die Rand-Zonen.
 | **Maus** | umsehen, Klick ins Bild fängt die Maus (Pointer Lock) |
 | **Linksklick** | schießen (im Baumodus: bauen) |
 | **Rechtsklick halten** | Schnellbau – immer, mit jeder Waffe (Vorschau, Rad wechselt, R dreht, loslassen baut) |
-| **1 – 6** | Pistole, Schrotflinte, Blaster, Sniper, Minigun, Rakete (im Baumodus: Wand, Boden, Rampe) |
+| **1 - 7** | Spitzhacke, Pistole, Schrotflinte, Blaster, Sniper, Minigun, Rakete (im Baumodus: Wand, Boden, Rampe) |
 | **Mausrad** | Waffe durchschalten (im Baumodus oder bei Schnellbau: Bauteil) |
 | **R** | nachladen (im Baumodus oder bei Schnellbau: um 90° drehen) |
 | **Shift** | Sprint – 1,45× Tempo, solange man läuft |
@@ -851,8 +851,9 @@ Schaden, ab 15 m ist man tot.
 
 `server/src/loot/AmmoLoot.ts` legt feste Kisten neben Startpunkten und
 Holzkisten ab (12 je Karte, Nachschub nach 24 s) und jede geöffnete Truhe wirft
-zusätzlich eine. Aufgehoben wird automatisch beim Drüberlaufen; volle Magazine
-lassen die Kiste liegen.
+zusätzlich eine. Aufgehoben wird automatisch beim Drüberlaufen; volle Reserven
+lassen die Kiste liegen. Eliminierte Spieler und Bots hinterlassen
+zusätzlich ein kleines Paket (`KILL_AMMO_DROP`, 5 Schuss).
 
 ### Darstellung
 
@@ -941,16 +942,18 @@ pnpm test:team-live   # startet eigenen Server auf 2599: Schema, Team-Wahl,
 
 ## Waffen-System
 
-Drei Waffen, definiert in `shared/weapons/WeaponTypes.ts` (`WeaponStats`):
+Sieben Waffen, definiert in `shared/weapons/WeaponTypes.ts` (`WeaponStats`).
+Slot 1 ist die immer verfügbare Spitzhacke, alle Schusswaffen rücken eins weiter:
 
 | Waffe | Taste | Schaden | Feuerrate | Tempo | Magazin | Ballistik |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Pistole** | 1 | 13 | 240 ms | 55 | 12 | Notnagel: acht Treffer pro Abschuss, Abfall ab 14 m auf 65 % · 54 DPS |
-| **Schrotflinte** | 2 | 12 × 12 | 900 ms | 30 | 6 | Garbe 144, starker Fall, ab 16 m nur 15 % · 160 DPS nah |
-| **Blaster** | 3 | 12 | 100 ms | 46 | 24 | gerade, kein Abfall, Dauerfeuer · 120 DPS |
-| **Scharfschütze** | 4 | 105 | 1450 ms | 120 | 5 | One-Shot, deutlicher Bullet Drop, nur im Scope präzise |
-| **Minigun** | 5 | 9 | 55 ms | 80 | 200 | 450 ms Anlauf, Durchschlag durch eine Wand · 164 DPS |
-| **Raketenwerfer** | 6 | 125 + Splash | 1600 ms | 18 → 60 | 3 | Parabel + Zündung, ein Treffer tötet, 5,5 m Radius |
+| **Spitzhacke** | 1 | 35 (60 Struktur) | 450 ms | 2,6 m | ∞ | Nahkampf-Raycast, öffnet Truhen in einem Schlag |
+| **Pistole** | 2 | 13 | 240 ms | 55 | 12 | Notnagel: acht Treffer pro Abschuss, Abfall ab 14 m auf 65 % · 54 DPS |
+| **Schrotflinte** | 3 | 12 × 12 | 900 ms | 30 | 6 | Garbe 144, starker Fall, ab 16 m nur 15 % · 160 DPS nah |
+| **Blaster** | 4 | 12 | 100 ms | 46 | 24 | gerade, kein Abfall, Dauerfeuer · 120 DPS |
+| **Scharfschütze** | 5 | 105 | 1450 ms | 120 | 5 | One-Shot, deutlicher Bullet Drop, nur im Scope präzise |
+| **Minigun** | 6 | 9 | 55 ms | 80 | 200 | 450 ms Anlauf, Durchschlag durch eine Wand · 164 DPS |
+| **Raketenwerfer** | 7 | 125 + Splash | 1600 ms | 18 → 60 | 3 | Parabel + Zündung, ein Treffer tötet, 5,5 m Radius |
 
 Die Schrotflinte ist die Nahkampf-Waffe: eine Garbe aus 12 Schroten macht auf
 kurze Distanz 144 Schaden (One-Shot) – ab 5 m verliert jedes Schrot linear bis
@@ -999,28 +1002,44 @@ Punkte gibt es pro **Eliminierung genau einen** (nie für Eigenbeschuss). Der
 Client schickt beim Schuss `zoom: true/false` mit; nur die Sniper wertet das aus
 (`hipfireSpread` 0,045 ohne Scope gegen 0,001 im Scope).
 
+### Munition, Trockenklick und Auto-Wechsel
+
+Jede Schusswaffe hat **Magazin + Reserve** (`reserveAmmo` in `WeaponStats`,
+`reserveAmmo` im Spieler-Schema). Nachladen verschiebt nur Munition aus der
+Reserve ins Magazin; ohne Reserve passiert nichts. Ist beides leer, spielt der
+Server das `dry-fire`-Ereignis (trockener Klick), der Client zeigt **KEINE
+MUNITION!** und färbt die Anzeige rot. Nach **450 ms** wechselt der Server
+automatisch auf die nächste geladene Schusswaffe – oder auf die Spitzhacke,
+wenn alle leer sind.
+
+Eliminierte Spieler und Bots lassen ein kleines `AmmoLoot`-Paket fallen
+(`KILL_AMMO_DROP`, 5 Schuss je Waffe, 22 s Lebensdauer). Feste Munitionskisten
+und Truhen füllen dagegen die Reserve auf.
+
 ### Server
 
 ```
 BaseWeapon          tryFire() · reload() · update() · spawnProjectiles() [abstrakt]
+├── PickaxeWeapon   unendlich, kein Projektil (Nahkampf-Raycast im Raum)
 ├── PistolWeapon    ein präziser Schuss
 ├── ShotgunWeapon   5 Projektile mit weiter Streuung
 ├── BlasterWeapon   ein sehr schnelles Projektil
 ├── SniperWeapon    ein Schuss, hoher Rückstoß
 ├── MinigunWeapon   450 ms Anlauf, dann Dauerfeuer
 └── RocketWeapon    langsamer Start, Explosion beim Aufschlag
-WeaponInventory     hält alle sechs + activeWeaponId, switchTo() · reset()
+WeaponInventory     hält alle sieben + activeWeaponId, switchTo() · fallbackWeapon() · reset()
 ```
 
 Jeder Spieler hat im `GameRoom` eine `WeaponInventory`. Sie entscheidet über
 Munition und Nachladen; der Raum fragt nur `tryFire()` und schreibt das Ergebnis
-in das Schema. Bei leerem Magazin wird automatisch nachgeladen, ebenso beim
-Respawn (dort komplett: Waffe zurück auf Pistole, Munition voll).
+in das Schema. Bei leerem Magazin und vorhandener Reserve wird automatisch
+nachgeladen; ohne beides greift der Trockenklick/Auto-Wechsel. Beim Respawn ist
+alles komplett voll (Spitzhacke als Startwaffe).
 
 ### Schema
 
-`Player` trägt vier Felder, die automatisch zu allen Clients laufen:
-`currentWeaponId`, `ammo`, `isReloading`, `reloadEndsAt` – dazu `skinId`,
+`Player` trägt fünf Waffenfelder, die automatisch zu allen Clients laufen:
+`currentWeaponId`, `ammo`, `reserveAmmo`, `isReloading`, `reloadEndsAt` – dazu `skinId`,
 `accentColor` und `backpackId` für das Aussehen (siehe *Charaktere*). Aus `reloadEndsAt`
 berechnet der Client seinen Fortschrittsbalken, ohne eigene Timer-Logik.
 `Projectile` trägt Geschwindigkeit (`vx/vy/vz`), Ballistik, Flugstrecke, Optik-Typ
@@ -1629,6 +1648,7 @@ pnpm test:blueprint # 58 Pruefungen: Reihenfolge, 220-ms-Takt, Tor, Festung am R
 pnpm test:follower  # 6 Pruefungen: Follower laeuft in echter Physik um die Kiste
 pnpm test:arena-nav # 26 Pruefungen: Tunnel, Rampe aufs Deck, Bruecke, Ebenen
 pnpm test:ballistics # 81 Pruefungen: Abfall, Schwerkraft, Zuendung, DPS, Scope, Anlauf, Hitze
+pnpm test:ammo      # Magazin/Reserve, Trockenklick, Auto-Fallback, Spitzhacke, Kill-Drop
 pnpm test:skin      # 41 Pruefungen: Skins, Akzentfarben, Rucksaecke, Bot-Looks, Schema
 pnpm test:team      # Teammodus: Team-Wahl, Freundschutz, faire Bots, Deckung, Punkte
 pnpm test:backpack  # Rucksaecke, Munition, Fallschaden, Team-Gleiter, Motor, Cooldowns
@@ -1641,6 +1661,7 @@ pnpm test:nav       # drei Bots, 20 s: Strecke, Stillstand, Arena-Grenze
 pnpm test:round     # Karten-Seed, Truhen, Rundenwechsel (neuer Seed, neue Spawns)
 pnpm test:weapons   # Sniper-Tracer, Minigun-Anlauf, Rakete zerstoert Bauteile im Radius
 pnpm test:team-live # Teammodus am echten Server (startet eigenen Server auf 2599)
+pnpm test:ammo-live # Spitzhacke, Trockenklick/Auto-Wechsel und Kill-Drop am echten Server (2602)
 pnpm test:backpack-live # Rucksaecke am echten Server (2598): Paket, Aufheben, Sturz, Gleiter, Sani
 ```
 

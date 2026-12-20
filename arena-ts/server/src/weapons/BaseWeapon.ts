@@ -40,6 +40,9 @@ export interface FireContext {
   spawn: (shot: ShotSpec) => void;
 }
 
+/** Ergebnis eines Abdrueckens - der Raum unterscheidet Schuss und Trockenklick. */
+export type FireResult = 'fired' | 'dry' | 'reloading' | 'cooldown' | 'empty-magazine';
+
 /** Baut die Projektil-Angaben aus den Waffenwerten. */
 export function buildShot(
   stats: WeaponStats,
@@ -73,6 +76,8 @@ export abstract class BaseWeapon {
   public readonly stats: WeaponStats;
 
   protected ammoCount: number;
+  /** Munition ausserhalb des Magazins */
+  protected reserveCount: number;
   protected reloading = false;
   protected reloadEndsAt = 0;
   protected nextShotAt = 0;
@@ -85,10 +90,14 @@ export abstract class BaseWeapon {
    * Beitritt. `capacity` ist damit die eine Zahl, gegen die geladen wird.
    */
   protected ammoMultiplier = 1;
+  /** Zeitpunkt des letzten Trockenklicks (0 = keiner) */
+  private dryFireAt = 0;
+  private lastResult: FireResult = 'cooldown';
 
   constructor(stats: WeaponStats) {
     this.stats = stats;
     this.ammoCount = this.capacity;
+    this.reserveCount = this.maxReserve;
   }
 
   public get id(): WeaponId {
@@ -96,7 +105,27 @@ export abstract class BaseWeapon {
   }
 
   public get ammo(): number {
-    return this.ammoCount;
+    return this.stats.infiniteAmmo ? 1 : this.ammoCount;
+  }
+
+  /** Reservemunition ausserhalb des Magazins (Spitzhacke: 0). */
+  public get reserve(): number {
+    return this.stats.infiniteAmmo ? 0 : this.reserveCount;
+  }
+
+  public get maxReserve(): number {
+    return Math.max(0, Math.floor(this.stats.reserveAmmo));
+  }
+
+  public get lastFireResult(): FireResult {
+    return this.lastResult;
+  }
+
+  /** Einmalig true, wenn seit dem letzten Abfragen ein Trockenklick passierte. */
+  public consumeDryFire(): boolean {
+    if (this.dryFireAt === 0) return false;
+    this.dryFireAt = 0;
+    return true;
   }
 
   /** Magazingroesse inklusive Rucksack-Bonus. */
@@ -112,6 +141,7 @@ export abstract class BaseWeapon {
    * Magazin bleibt voll.
    */
   public setAmmoMultiplier(multiplier: number): void {
+    if (this.stats.infiniteAmmo) return;
     const next = Math.max(0.1, multiplier);
     if (Math.abs(next - this.ammoMultiplier) < 1e-6) return;
 
@@ -120,12 +150,13 @@ export abstract class BaseWeapon {
     this.ammoCount = wasFull ? this.capacity : Math.min(this.capacity, this.ammoCount);
   }
 
-  /** Munition nachfuellen (Munitionskiste), ohne das Magazin zu ueberschreiten. */
+  /** Reservemunition nachfuellen (Munitionskiste), gedeckelt auf `maxReserve`. */
   public addAmmo(amount: number): number {
+    if (this.stats.infiniteAmmo) return 0;
     if (!Number.isFinite(amount) || amount <= 0) return 0;
-    const before = this.ammoCount;
-    this.ammoCount = Math.min(this.capacity, this.ammoCount + Math.floor(amount));
-    return this.ammoCount - before;
+    const before = this.reserveCount;
+    this.reserveCount = Math.min(this.maxReserve, this.reserveCount + Math.floor(amount));
+    return this.reserveCount - before;
   }
 
   public get isReloading(): boolean {
@@ -149,10 +180,13 @@ export abstract class BaseWeapon {
   /** Munition auf das Magazin der Waffe auffuellen und Zustand loeschen. */
   public reset(): void {
     this.ammoCount = this.capacity;
+    this.reserveCount = this.maxReserve;
     this.reloading = false;
     this.reloadEndsAt = 0;
     this.nextShotAt = 0;
     this.lastAttemptAt = 0;
+    this.dryFireAt = 0;
+    this.lastResult = 'cooldown';
   }
 
   /**
@@ -163,28 +197,52 @@ export abstract class BaseWeapon {
     this.lastAttemptAt = now;
     this.finishReloadIfDue(now);
 
-    if (this.reloading) return false;
-    if (now < this.nextShotAt) return false;
-
-    if (this.ammoCount <= 0) {
-      this.reload(now);
+    if (this.reloading) {
+      this.lastResult = 'reloading';
+      return false;
+    }
+    if (now < this.nextShotAt) {
+      this.lastResult = 'cooldown';
       return false;
     }
 
-    this.ammoCount -= 1;
+    if (!this.stats.infiniteAmmo) {
+      if (this.ammoCount <= 0) {
+        if (this.reserveCount > 0) {
+          this.reload(now);
+          this.lastResult = 'empty-magazine';
+          return false;
+        }
+
+        // Trockenklick: weder Magazin noch Reserve vorhanden
+        this.dryFireAt = now;
+        this.lastResult = 'dry';
+        return false;
+      }
+
+      this.ammoCount -= 1;
+    } else {
+      this.lastResult = 'fired';
+    }
+
     this.nextShotAt = now + this.stats.fireRateMs;
 
     this.spawnProjectiles(context);
+    this.lastResult = 'fired';
 
-    if (this.ammoCount <= 0) this.reload(now);
+    if (!this.stats.infiniteAmmo && this.ammoCount <= 0 && this.reserveCount > 0) {
+      this.reload(now);
+    }
 
     return true;
   }
 
   /** Startet das Nachladen, wenn es etwas zu laden gibt. */
   public reload(now: number): boolean {
+    if (this.stats.infiniteAmmo) return false;
     if (this.reloading) return false;
     if (this.ammoCount >= this.capacity) return false;
+    if (this.reserveCount <= 0) return false;
 
     this.reloading = true;
     this.reloadEndsAt = now + this.stats.reloadTimeMs;
@@ -209,7 +267,10 @@ export abstract class BaseWeapon {
     if (!this.reloading) return;
     if (now < this.reloadEndsAt) return;
 
-    this.ammoCount = this.capacity;
+    const needed = Math.max(0, this.capacity - this.ammoCount);
+    const loaded = Math.min(needed, this.reserveCount);
+    this.ammoCount += loaded;
+    this.reserveCount -= loaded;
     this.reloading = false;
     this.reloadEndsAt = 0;
   }

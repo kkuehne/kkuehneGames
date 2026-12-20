@@ -35,6 +35,7 @@ export interface CameraView {
 
 /** Wie stark die Kamera bei welcher Waffe wackelt. */
 const SHOT_TRAUMA: Record<WeaponId, number> = {
+  pickaxe: 0.08,
   pistol: 0.1,
   shotgun: 0.42,
   blaster: 0.07,

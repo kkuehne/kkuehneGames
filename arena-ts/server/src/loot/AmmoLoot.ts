@@ -14,8 +14,8 @@ import { BaseLootItem, type LootPickupContext } from './BaseLootItem.ts';
  * erst beim Aufheben aus dem Rucksack des Aufhebers berechnet - im Schema
  * steht nur der Basiswert.
  *
- * Die Kisten sind keine Beute-Waffen: sie fuellen vorhandene Magazine auf und
- * schalten nichts frei. Gesperrte Waffen bleiben aussen vor.
+ * Die Kisten sind keine Beute-Waffen: sie fuellen die Reserve vorhandener
+ * Waffen auf und schalten nichts frei. Gesperrte Waffen bleiben aussen vor.
  */
 export class AmmoLoot extends BaseLootItem {
   public readonly kind = 'ammo' as const;

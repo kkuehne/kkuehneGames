@@ -107,10 +107,12 @@ export class Player extends Schema {
   @type('number') buildBuffEndsAt: number = 0;
 
   // --- Waffen -----------------------------------------------------------
-  /** Aktive Waffe ('pistol' | 'shotgun' | 'blaster') */
-  @type('string') currentWeaponId: string = 'pistol';
+  /** Aktive Waffe (Slot 1 = Spitzhacke) */
+  @type('string') currentWeaponId: string = 'pickaxe';
   /** Schüsse im Magazin der aktiven Waffe */
-  @type('number') ammo: number = 12;
+  @type('number') ammo: number = 1;
+  /** Reservemunition der aktiven Schusswaffe (Spitzhacke: 0) */
+  @type('number') reserveAmmo: number = 0;
   /** Wird gerade nachgeladen? */
   @type('boolean') isReloading: boolean = false;
   /** Zeitstempel (ms), zu dem das Nachladen fertig ist; 0 = kein Nachladen */
@@ -125,7 +127,8 @@ export class Player extends Schema {
   @type('number') shield: number = 0;
   @type('number') maxShield: number = 100;
   /** Freigeschaltete Waffen als Bitfeld (siehe LootTypes) */
-  @type('number') weaponMask: number = 3;
+  /** Spitzhacke + Pistole + Schrotflinte (Bits 64 | 1 | 2) */
+  @type('number') weaponMask: number = 67;
 }
 
 /** Ein Loot-Item in der Welt (Tropfen aus Truhen oder feste Spawns). */

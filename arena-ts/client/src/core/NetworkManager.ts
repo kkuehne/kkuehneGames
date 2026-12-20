@@ -321,6 +321,21 @@ export class NetworkManager {
     this.room?.onMessage<{ friendlyFire: boolean }>('friendly-fire-changed', callback);
   }
 
+  /** Trockenklick: Magazin und Reserve der aktiven Waffe sind leer. */
+  public onDryFire(callback: (message: { weaponId: WeaponId }) => void): void {
+    this.room?.onMessage<{ weaponId: WeaponId }>('dry-fire', callback);
+  }
+
+  /** Server hat nach einem Trockenklick automatisch gewechselt. */
+  public onWeaponAutoSwitched(
+    callback: (message: { weaponId: WeaponId; reason: string }) => void
+  ): void {
+    this.room?.onMessage<{ weaponId: WeaponId; reason: string }>(
+      'weapon-auto-switched',
+      callback
+    );
+  }
+
   /** Loot aufgehoben (Server meldet es allen). */
   public onLootPicked(
     callback: (message: {

@@ -679,6 +679,38 @@
   font-weight: 800;
 }
 
+#ammoReserve {
+  margin-left: 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #7dd3fc;
+  font-variant-numeric: tabular-nums;
+}
+
+.ammo-warning {
+  margin: 0 0 5px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: rgba(248, 113, 113, 0.16);
+  border: 1px solid rgba(248, 113, 113, 0.65);
+  color: #fca5a5;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-align: center;
+}
+
+#weaponPanel.no-ammo {
+  border-color: rgba(248, 113, 113, 0.8);
+  box-shadow: 0 0 18px rgba(248, 113, 113, 0.28);
+}
+
+#weaponPanel.no-ammo .ammo strong,
+#weaponPanel.no-ammo #ammoMax,
+#weaponPanel.no-ammo #ammoReserve {
+  color: #f87171;
+}
+
 #weaponPanel.empty .ammo strong {
   color: #f87171;
 }
@@ -718,7 +750,7 @@
 
 .weapon-slots {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
   margin-top: 7px;
 }
@@ -756,6 +788,14 @@
   font-variant-numeric: tabular-nums;
   color: #e8eefc;
   line-height: 1.2;
+}
+
+.weapon-slot .slot-reserve {
+  font-size: 0.54rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #7dd3fc;
+  line-height: 1.1;
 }
 
 .weapon-slot.active {
@@ -1125,6 +1165,7 @@
 #interactHint.hidden,
 #pickupToast.hidden,
 #buffRow.hidden,
+#ammoWarning.hidden,
 #scope.hidden {
   display: none;
 }

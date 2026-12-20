@@ -6,7 +6,14 @@
  * Eine Aenderung hier wirkt ueberall.
  */
 
-export type WeaponId = 'pistol' | 'shotgun' | 'blaster' | 'sniper' | 'minigun' | 'rocket';
+export type WeaponId =
+  | 'pickaxe'
+  | 'pistol'
+  | 'shotgun'
+  | 'blaster'
+  | 'sniper'
+  | 'minigun'
+  | 'rocket';
 
 /** Aussehen und Flugverhalten eines Projektils im Client. */
 export type ProjectileKind = 'bullet' | 'pellet' | 'plasma' | 'tracer' | 'rocket';
@@ -37,6 +44,16 @@ export interface WeaponStats {
   readonly pierce: number;
   /** Schuesse pro Magazin */
   readonly magazineSize: number;
+  /** Maximale Reservemunition ausserhalb des Magazins */
+  readonly reserveAmmo: number;
+  /** true = unendlich Munition (Nahkampf-Spitzhacke) */
+  readonly infiniteAmmo: boolean;
+  /** true = Nahkampfwaffe ohne Projektil */
+  readonly melee: boolean;
+  /** Nahkampf-Reichweite in Metern (0 bei Schusswaffen) */
+  readonly meleeRange: number;
+  /** Schaden gegen Bauteile/Truhen im Nahkampf (0 = normaler Waffenschaden) */
+  readonly structureDamage: number;
   /** Nachladezeit in ms */
   readonly reloadTimeMs: number;
   /** Kurzbeschreibung fuer HUD/Tooltip */
@@ -75,6 +92,38 @@ export interface WeaponStats {
 }
 
 export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
+  pickaxe: {
+    id: 'pickaxe',
+    name: 'Spitzhacke',
+    damage: 35,
+    fireRateMs: 450,
+    projectileSpeed: 0,
+    spread: 0,
+    hipfireSpread: 0,
+    projectilesPerShot: 0,
+    pierce: 0,
+    magazineSize: 1,
+    reserveAmmo: 0,
+    infiniteAmmo: true,
+    melee: true,
+    meleeRange: 2.6,
+    structureDamage: 60,
+    reloadTimeMs: 0,
+    description: 'Nahkampf: 35 Spieler, 60 Bauwerke, unendlich',
+    gravityScale: 0,
+    acceleration: 0,
+    maxSpeed: 0,
+    damageFalloffStart: 0,
+    damageFalloffEnd: 0,
+    damageFalloffMin: 1,
+    spinUpMs: 0,
+    recoilKick: 0.6,
+    moveSpeedMultiplier: 1.08,
+    automatic: false,
+    projectileKind: 'bullet',
+    explosionRadius: 0,
+    zoomFov: 0,
+  },
   pistol: {
     id: 'pistol',
     name: 'Pistole',
@@ -85,6 +134,11 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
     hipfireSpread: 0,
     projectilesPerShot: 1,
     magazineSize: 12,
+    reserveAmmo: 60,
+    infiniteAmmo: false,
+    melee: false,
+    meleeRange: 0,
+    structureDamage: 0,
     pierce: 0,
     reloadTimeMs: 1400,
     description: 'Notnagel: 13 Schaden, acht Treffer pro Abschuss',
@@ -113,6 +167,11 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
     projectilesPerShot: 12,
     pierce: 0,
     magazineSize: 6,
+    reserveAmmo: 24,
+    infiniteAmmo: false,
+    melee: false,
+    meleeRange: 0,
+    structureDamage: 0,
     reloadTimeMs: 1800,
     description: 'Nahkampf: 12 Schrote, unter 5 m toedlich, ab 16 m wirkungslos',
     gravityScale: 1.8,
@@ -139,6 +198,11 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
     hipfireSpread: 0,
     projectilesPerShot: 1,
     magazineSize: 24,
+    reserveAmmo: 120,
+    infiniteAmmo: false,
+    melee: false,
+    meleeRange: 0,
+    structureDamage: 0,
     pierce: 0,
     reloadTimeMs: 1000,
     description: 'Schnellfeuer: 24 Schuss, hohe Kadenz',
@@ -166,6 +230,11 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
     hipfireSpread: 0.045,
     projectilesPerShot: 1,
     magazineSize: 5,
+    reserveAmmo: 20,
+    infiniteAmmo: false,
+    melee: false,
+    meleeRange: 0,
+    structureDamage: 0,
     pierce: 0,
     reloadTimeMs: 2400,
     description: 'One-Shot mit Scope (105), Hüftschuss streut, Zoom mit Shift',
@@ -193,6 +262,11 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
     hipfireSpread: 0,
     projectilesPerShot: 1,
     magazineSize: 200,
+    reserveAmmo: 400,
+    infiniteAmmo: false,
+    melee: false,
+    meleeRange: 0,
+    structureDamage: 0,
     pierce: 1,
     reloadTimeMs: 3000,
     description: 'Trommelfeuer: 18 Schuss/s mit Durchschlag, 450 ms Anlauf',
@@ -220,6 +294,11 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
     hipfireSpread: 0,
     projectilesPerShot: 1,
     magazineSize: 3,
+    reserveAmmo: 9,
+    infiniteAmmo: false,
+    melee: false,
+    meleeRange: 0,
+    structureDamage: 0,
     pierce: 0,
     reloadTimeMs: 2800,
     description: 'Ein Treffer toetet: 125 Schaden, Explosion mit 5,5 m Radius',
@@ -239,8 +318,9 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
   },
 };
 
-/** Tastenbelegung 1..6 und Mausrad-Reihenfolge */
+/** Tastenbelegung 1..7 und Mausrad-Reihenfolge: Spitzhacke zuerst. */
 export const WEAPON_ORDER: readonly WeaponId[] = [
+  'pickaxe',
   'pistol',
   'shotgun',
   'blaster',
@@ -249,7 +329,7 @@ export const WEAPON_ORDER: readonly WeaponId[] = [
   'rocket',
 ];
 
-export const DEFAULT_WEAPON_ID: WeaponId = 'pistol';
+export const DEFAULT_WEAPON_ID: WeaponId = 'pickaxe';
 
 export function isWeaponId(value: unknown): value is WeaponId {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(WEAPONS, value);

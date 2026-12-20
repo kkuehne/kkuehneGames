@@ -165,6 +165,10 @@ try {
   room.send('state', { x: baseX, y: baseY, z: baseZ, ry: 0 });
   blue2Room.send('state', { x: baseX + 2.2, y: baseY, z: baseZ, ry: 0 });
   redRoom.send('state', { x: baseX, y: baseY, z: baseZ + 3.2, ry: 0 });
+  // Die Spitzhacke ist Slot 1 und reicht nur 2,6 m - fuer die Schussprobe
+  // auf den 3,2 m entfernten Gegner die Pistole ziehen.
+  room.send('switch-weapon', { weaponId: 'pistol' });
+  await waitFor(() => state.players.get(room.sessionId)?.currentWeaponId === 'pistol', 2000);
   await sleep(400);
 
   const shootAt = (targetX, targetZ) => {

@@ -31,6 +31,7 @@ interface KickProfile {
 }
 
 const KICKS: Record<WeaponId, KickProfile> = {
+  pickaxe: { back: 0.06, rise: 0.16, roll: 0.08, impulse: 8 },
   pistol: { back: 0.05, rise: 0.12, roll: 0.07, impulse: 11 },
   shotgun: { back: 0.15, rise: 0.34, roll: 0.2, impulse: 18 },
   blaster: { back: 0.055, rise: 0.1, roll: 0.06, impulse: 10 },

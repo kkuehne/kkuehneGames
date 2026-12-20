@@ -599,6 +599,16 @@ export class GameApp {
       );
     });
 
+    this.network.onDryFire((message) => {
+      this.audio.dryFire();
+      this.hud.showNoAmmo();
+      this.hud.setStatus(`${getWeaponStats(message.weaponId).name}: KEINE MUNITION!`);
+    });
+
+    this.network.onWeaponAutoSwitched((message) => {
+      this.hud.setStatus(`Keine Munition - gewechselt zu ${getWeaponStats(message.weaponId).name}`);
+    });
+
     // Neue Runde: die Welt baut sich im naechsten Frame ueber den neuen Seed neu auf
     this.network.onRoundStarted((message) => {
       this.hud.hideDeath();
@@ -617,6 +627,7 @@ export class GameApp {
       if (!entity) return;
 
       entity.weapon.onShot();
+      if (getWeaponStats(message.weaponId).melee) return;
       const point = entity.weapon.muzzleWorldPosition(new THREE.Vector3());
       this.vfx.muzzleFlash(
         point,
@@ -1494,8 +1505,16 @@ export class GameApp {
     const aimPoint = this.camera.position.clone().add(cameraDirection.multiplyScalar(70));
     const direction = aimPoint.sub(origin).normalize();
 
+    const needsReload =
+      !stats.infiniteAmmo && me.ammo <= 0;
+
     // Der Server entscheidet, ob die Sniper mit Hüftschuss-Streuung fliegt
     network.sendShoot(origin, direction, this.scoped);
+
+    // Leeres Magazin: Der Server startet das Nachladen oder meldet einen
+    // Trockenklick - kein Schussgeräusch, kein Mündungsfeuer.
+    if (needsReload) return;
+
     this.camera3d.onShot(weaponId, stats.recoilKick);
     this.juice.onShot(weaponId);
     this.audio.shot(weaponId);
@@ -1518,6 +1537,7 @@ export class GameApp {
       : this.localEntity?.weapon ?? this.viewWeapon;
 
     attachment.onShot();
+    if (getWeaponStats(weaponId).melee) return;
     const point = attachment.muzzleWorldPosition(new THREE.Vector3());
     this.vfx.muzzleFlash(point, muzzleFlashColor(weaponId), muzzleLightPeak(weaponId));
   }
@@ -1878,7 +1898,9 @@ export class GameApp {
       this.hud.setWeapon({
         name: stats.name,
         ammo: me.ammo,
+        reserveAmmo: me.reserveAmmo ?? 0,
         magazineSize,
+        infiniteAmmo: stats.infiniteAmmo,
         isReloading: me.isReloading,
         reloadEndsAt: me.reloadEndsAt,
         reloadDurationMs: stats.reloadTimeMs,
@@ -1887,6 +1909,7 @@ export class GameApp {
         activeId: weaponId,
         mask: me.weaponMask ?? 0,
         ammo: me.ammo,
+        reserveAmmo: me.reserveAmmo ?? 0,
         magazineSize,
       });
     }

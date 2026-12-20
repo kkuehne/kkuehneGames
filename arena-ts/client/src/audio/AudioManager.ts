@@ -33,6 +33,17 @@ interface ShotProfile {
 }
 
 const SHOTS: Record<WeaponId, ShotProfile> = {
+  pickaxe: {
+    bassStart: 150,
+    bassEnd: 60,
+    bassLength: 0.08,
+    bassGain: 0.18,
+    noiseGain: 0.2,
+    noiseFilter: 'bandpass',
+    noiseFrequency: 2400,
+    noiseLength: 0.12,
+    clickGain: 0.12,
+  },
   pistol: {
     bassStart: 96,
     bassEnd: 38,
@@ -113,6 +124,7 @@ interface Click {
 }
 
 const RELOADS: Record<WeaponId, Click[]> = {
+  pickaxe: [],
   pistol: [
     { at: 0.08, frequency: 2100, gain: 0.16, length: 0.05, q: 6 },
     { at: 0.62, frequency: 1500, gain: 0.2, length: 0.06, q: 5 },
@@ -262,6 +274,32 @@ export class AudioManager {
         q: click.q ?? 5,
       });
     }
+  }
+
+  /**
+   * Trockenklick: zwei kurze, trockene Metallklicks ohne Bass.
+   * Wird gespielt, wenn Magazin und Reserve leer sind.
+   */
+  public dryFire(): void {
+    const ctx = this.ctx;
+    const master = this.master;
+    if (!ctx || !master) return;
+
+    const now = ctx.currentTime;
+    this.noiseBurst(now, {
+      gain: 0.24,
+      duration: 0.035,
+      filter: 'highpass',
+      frequency: 2800,
+      q: 0.9,
+    });
+    this.noiseBurst(now + 0.07, {
+      gain: 0.11,
+      duration: 0.025,
+      filter: 'bandpass',
+      frequency: 1900,
+      q: 5,
+    });
   }
 
   // --- Treffer ------------------------------------------------------------

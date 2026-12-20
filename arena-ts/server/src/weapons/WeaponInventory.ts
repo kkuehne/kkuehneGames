@@ -6,9 +6,10 @@ import {
 } from '@arena/shared/weapons/WeaponTypes';
 import { WEAPON_UNLOCK_BITS } from '@arena/shared/loot/LootTypes';
 
-import type { BaseWeapon, FireContext, ShotSpec } from './BaseWeapon.ts';
+import type { BaseWeapon, FireContext, FireResult, ShotSpec } from './BaseWeapon.ts';
 import { BlasterWeapon } from './BlasterWeapon.ts';
 import { MinigunWeapon } from './MinigunWeapon.ts';
+import { PickaxeWeapon } from './PickaxeWeapon.ts';
 import { PistolWeapon } from './PistolWeapon.ts';
 import { RocketWeapon } from './RocketWeapon.ts';
 import { ShotgunWeapon } from './ShotgunWeapon.ts';
@@ -41,6 +42,21 @@ export class WeaponInventory {
 
   public get ammo(): number {
     return this.current.ammo;
+  }
+
+  /** Reservemunition der aktiven Waffe. */
+  public get reserve(): number {
+    return this.current.reserve;
+  }
+
+  /** Ergebnis des letzten Abdrueckens (fired, dry, reloading, ...). */
+  public get lastFireResult(): FireResult {
+    return this.current.lastFireResult;
+  }
+
+  /** Einmalig true nach einem Trockenklick (kein Schuss, keine Reserve). */
+  public consumeDryFire(): boolean {
+    return this.current.consumeDryFire();
   }
 
   public get isReloading(): boolean {
@@ -115,7 +131,7 @@ export class WeaponInventory {
     for (const [id, weapon] of this.weapons) {
       const bit = WEAPON_UNLOCK_BITS[id];
       if (bit !== 0 && (weaponMask & bit) === 0) continue;
-      added += weapon.addAmmo(Math.ceil(weapon.capacity * Math.max(0, fraction)));
+      added += weapon.addAmmo(Math.ceil(weapon.maxReserve * Math.max(0, fraction)));
     }
     return added;
   }
@@ -125,7 +141,7 @@ export class WeaponInventory {
     for (const [id, weapon] of this.weapons) {
       const bit = WEAPON_UNLOCK_BITS[id];
       if (bit !== 0 && (weaponMask & bit) === 0) continue;
-      if (weapon.ammo < weapon.capacity) return true;
+      if (weapon.reserve < weapon.maxReserve) return true;
     }
     return false;
   }
@@ -156,8 +172,47 @@ export class WeaponInventory {
     return this.weapons.get(id)?.ammo ?? 0;
   }
 
+  /** Reservemunition einer bestimmten Waffe (Tests, Auto-Switch). */
+  public reserveOf(id: WeaponId): number {
+    return this.weapons.get(id)?.reserve ?? 0;
+  }
+
+  /** Hat diese Waffe noch Magazin oder Reserve? Spitzhacke immer. */
+  public hasAmmo(id: WeaponId): boolean {
+    const weapon = this.weapons.get(id);
+    if (!weapon) return false;
+    return weapon.stats.infiniteAmmo || weapon.ammo > 0 || weapon.reserve > 0;
+  }
+
+  /**
+   * Waffe fuer den automatischen Wechsel nach einem Trockenklick.
+   *
+   * Zuerst die naechste freigeschaltete Schusswaffe mit Magazin oder Reserve,
+   * sonst die immer verfuegbare Spitzhacke. Die aktuelle Waffe wird
+   * uebersprungen - sie ist ja leer.
+   */
+  public fallbackWeapon(weaponMask: number): WeaponId {
+    // Zuerst eine Waffe mit geladenem Magazin, dann eine mit Reserve.
+    for (const id of WEAPON_ORDER) {
+      if (id === 'pickaxe' || id === this.activeId) continue;
+      const bit = WEAPON_UNLOCK_BITS[id];
+      if (bit !== 0 && (weaponMask & bit) === 0) continue;
+      if ((this.weapons.get(id)?.ammo ?? 0) > 0) return id;
+    }
+
+    for (const id of WEAPON_ORDER) {
+      if (id === 'pickaxe' || id === this.activeId) continue;
+      const bit = WEAPON_UNLOCK_BITS[id];
+      if (bit !== 0 && (weaponMask & bit) === 0) continue;
+      if ((this.weapons.get(id)?.reserve ?? 0) > 0) return id;
+    }
+    return 'pickaxe';
+  }
+
   private static createWeapon(id: WeaponId): BaseWeapon {
     switch (id) {
+      case 'pickaxe':
+        return new PickaxeWeapon();
       case 'shotgun':
         return new ShotgunWeapon();
       case 'blaster':

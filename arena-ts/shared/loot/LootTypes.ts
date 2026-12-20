@@ -45,6 +45,7 @@ export function rarityStyle(rarity: LootRarity): LootRarityStyle {
 
 /** Welche Seltenheit eine Waffe beim Drop hat. */
 export const WEAPON_RARITY: Readonly<Record<WeaponId, LootRarity>> = {
+  pickaxe: 'common',
   pistol: 'common',
   shotgun: 'common',
   blaster: 'rare',
@@ -60,6 +61,7 @@ export const WEAPON_RARITY: Readonly<Record<WeaponId, LootRarity>> = {
  * Array-Mutationen, und ein Bitvergleich ist billig.
  */
 export const WEAPON_UNLOCK_BITS: Readonly<Record<WeaponId, number>> = {
+  pickaxe: 64,
   pistol: 1,
   shotgun: 2,
   blaster: 4,
@@ -68,11 +70,12 @@ export const WEAPON_UNLOCK_BITS: Readonly<Record<WeaponId, number>> = {
   rocket: 32,
 };
 
-/** Beim Spawn frei: Pistole und Schrotflinte. */
-export const STARTER_WEAPON_MASK = WEAPON_UNLOCK_BITS.pistol | WEAPON_UNLOCK_BITS.shotgun;
+/** Beim Spawn frei: Spitzhacke, Pistole und Schrotflinte. */
+export const STARTER_WEAPON_MASK =
+  WEAPON_UNLOCK_BITS.pickaxe | WEAPON_UNLOCK_BITS.pistol | WEAPON_UNLOCK_BITS.shotgun;
 
 /** Alles frei (Bots und Testfaelle). */
-export const ALL_WEAPON_MASK = 63;
+export const ALL_WEAPON_MASK = 127;
 
 export function isWeaponUnlocked(mask: number, id: WeaponId): boolean {
   return (mask & (WEAPON_UNLOCK_BITS[id] ?? 0)) !== 0;
@@ -129,4 +132,17 @@ export const AMMO_CRATE = {
   respawnMs: 24_000,
   /** Wie viele feste Kisten die Karte bekommt */
   sitesPerMap: 12,
+} as const;
+
+/**
+ * Kleines Munitionspaket, das Eliminierte fallen lassen.
+ *
+ * Absichtlich weniger als eine feste Kiste: nach einem langen Feuergefecht
+ * gibt es Nachschub, aber kein unbegrenztes Dauerfeuer.
+ */
+export const KILL_AMMO_DROP = {
+  baseAmount: 5,
+  /** Kurze Sperre, damit der Schuetze nicht sofort im eigenen Drop steht */
+  armDelayMs: 450,
+  lifetimeMs: 22_000,
 } as const;

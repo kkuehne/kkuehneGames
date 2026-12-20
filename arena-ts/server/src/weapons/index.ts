@@ -1,4 +1,5 @@
-export { BaseWeapon, type FireContext, type ShotSpec } from './BaseWeapon.ts';
+export { BaseWeapon, type FireContext, type FireResult, type ShotSpec } from './BaseWeapon.ts';
+export { PickaxeWeapon } from './PickaxeWeapon.ts';
 export { PistolWeapon } from './PistolWeapon.ts';
 export { ShotgunWeapon } from './ShotgunWeapon.ts';
 export { BlasterWeapon } from './BlasterWeapon.ts';
