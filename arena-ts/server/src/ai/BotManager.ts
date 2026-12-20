@@ -126,7 +126,7 @@ export class BotManager {
     }
   }
 
-  /** Ein Bot wurde getroffen - das kann DEFEND_BUILD ausloesen. */
+  /** Ein Bot wurde getroffen - das kann TURTLE ausloesen. */
   public notifyDamage(botId: string, now: number): void {
     this.bots.get(botId)?.notifyDamage(now);
   }

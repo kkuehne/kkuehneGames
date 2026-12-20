@@ -6,6 +6,8 @@ import type { NavGrid } from './NavGrid.ts';
 export interface CellPos {
   cx: number;
   cz: number;
+  /** Nav-Ebene (0 = Boden, 1 = Deck, 2 = Spitze) */
+  layer?: number;
 }
 
 const NEIGHBOURS: readonly [number, number][] = [
@@ -14,6 +16,9 @@ const NEIGHBOURS: readonly [number, number][] = [
   [0, 1],
   [0, -1],
 ];
+
+/** Kosten einer Rampe gegenueber einem flachen Zellschritt. */
+const LAYER_STEP_COST = 2;
 
 /**
  * Binaerer Min-Heap fuer die offene Liste des A*.
@@ -92,29 +97,32 @@ class MinHeap {
 }
 
 /**
- * Pathfinder - A* auf dem NavGrid.
+ * Pathfinder - A* auf dem mehrstufigen NavGrid.
  *
- * 4-Nachbarn, Manhattan-Heuristik. Start- und Zielzelle werden auf freie Zellen
- * gezogen; liegt das Ziel in einer Sperre, wird die naechste freie Zelle genom-
- * men (sonst waere "hinter der Kiste" grundsaetzlich unerreichbar).
+ * 4-Nachbarn je Ebene, Manhattan-Heuristik plus Ebenen-Abstand. Rampen sind
+ * zusaetzliche Kanten zwischen zwei Ebenen: nur so findet ein Bot den Weg
+ * ueber eine Bruecke oder auf das Turmdeck, statt unten durchzulaufen.
  */
 export function findPath(nav: NavGrid, from: Vec3Like, to: Vec3Like): Vec3Like[] | null {
-  const startCell = nearestFreeCell(nav, nav.worldToCell(from.x), nav.worldToCell(from.z));
-  const goalCell = nearestFreeCell(nav, nav.worldToCell(to.x), nav.worldToCell(to.z));
+  const fromLayer = nav.layerForY(from.y);
+  const toLayer = nav.layerForY(to.y);
+
+  const startCell = nearestFreeCell(nav, nav.worldToCell(from.x), nav.worldToCell(from.z), fromLayer);
+  const goalCell = nearestFreeCell(nav, nav.worldToCell(to.x), nav.worldToCell(to.z), toLayer);
   if (!startCell || !goalCell) return null;
 
-  const startIndex = nav.index(startCell.cx, startCell.cz);
-  const goalIndex = nav.index(goalCell.cx, goalCell.cz);
+  const startIndex = nav.node(startCell.cx, startCell.cz, startCell.layer ?? 0);
+  const goalIndex = nav.node(goalCell.cx, goalCell.cz, goalCell.layer ?? 0);
   if (startIndex === goalIndex) return [];
 
-  const total = nav.cols * nav.rows;
+  const total = nav.nodeTotal;
   const gScore = new Float32Array(total).fill(Infinity);
   const cameFrom = new Int32Array(total).fill(-1);
   const closed = new Uint8Array(total);
   const open = new MinHeap();
 
   gScore[startIndex] = 0;
-  open.push(startIndex, heuristic(startCell, goalCell));
+  open.push(startIndex, heuristic(nav, startCell, goalCell));
 
   let found = false;
   let guard = 0;
@@ -130,17 +138,16 @@ export function findPath(nav: NavGrid, from: Vec3Like, to: Vec3Like): Vec3Like[]
       break;
     }
 
-    const cx = current % nav.cols;
-    const cz = Math.floor(current / nav.cols);
+    const cell = nav.cellOfNode(current);
     const baseCost = gScore[current]!;
 
     for (const [dx, dz] of NEIGHBOURS) {
-      const nx = cx + dx;
-      const nz = cz + dz;
+      const nx = cell.cx + dx;
+      const nz = cell.cz + dz;
       if (!nav.isInside(nx, nz)) continue;
-      if (nav.isBlocked(nx, nz)) continue;
+      if (nav.isBlockedAt(nx, nz, cell.layer)) continue;
 
-      const neighbour = nav.index(nx, nz);
+      const neighbour = nav.node(nx, nz, cell.layer);
       if (closed[neighbour] === 1) continue;
 
       const tentative = baseCost + 1;
@@ -148,26 +155,42 @@ export function findPath(nav: NavGrid, from: Vec3Like, to: Vec3Like): Vec3Like[]
 
       gScore[neighbour] = tentative;
       cameFrom[neighbour] = current;
-      open.push(neighbour, tentative + heuristic({ cx: nx, cz: nz }, goalCell));
+      open.push(neighbour, tentative + heuristic(nav, { cx: nx, cz: nz }, goalCell));
+    }
+
+    // Rampen: Kanten auf eine andere Ebene
+    for (const edge of nav.neighbours(current)) {
+      if (closed[edge.node] === 1) continue;
+      if (nav.isBlockedNode(edge.node)) continue;
+
+      const tentative = baseCost + edge.cost;
+      if (tentative >= gScore[edge.node]!) continue;
+
+      gScore[edge.node] = tentative;
+      cameFrom[edge.node] = current;
+      open.push(edge.node, tentative + heuristic(nav, nav.cellOfNode(edge.node), goalCell));
     }
   }
 
   if (!found) return null;
 
   // Pfad rueckwaerts einsammeln, Startzelle weglassen (dort steht der Bot schon)
-  const cells: CellPos[] = [];
+  const nodes: number[] = [];
   let cursor = goalIndex;
   while (cursor !== -1 && cursor !== startIndex) {
-    cells.push({ cx: cursor % nav.cols, cz: Math.floor(cursor / nav.cols) });
+    nodes.push(cursor);
     cursor = cameFrom[cursor]!;
   }
-  cells.reverse();
+  nodes.reverse();
 
-  const points = cells.map((cell) => ({
-    x: nav.cellCenter(cell.cx),
-    y: 0,
-    z: nav.cellCenter(cell.cz),
-  }));
+  const points = nodes.map((node) => {
+    const cell = nav.cellOfNode(node);
+    return {
+      x: nav.cellCenter(cell.cx),
+      y: nav.layerHeight(cell.layer),
+      z: nav.cellCenter(cell.cz),
+    };
+  });
 
   return simplify(points);
 }
@@ -176,10 +199,15 @@ export function findPath(nav: NavGrid, from: Vec3Like, to: Vec3Like): Vec3Like[]
  * Naechste freie Zelle. Sucht in Ringen nach aussen, damit ein Ziel knapp hinter
  * einer Wand trotzdem erreichbar bleibt.
  */
-export function nearestFreeCell(nav: NavGrid, cx: number, cz: number): CellPos | null {
+export function nearestFreeCell(
+  nav: NavGrid,
+  cx: number,
+  cz: number,
+  layer = 0
+): CellPos | null {
   const startX = Math.max(0, Math.min(nav.cols - 1, cx));
   const startZ = Math.max(0, Math.min(nav.rows - 1, cz));
-  if (!nav.isBlocked(startX, startZ)) return { cx: startX, cz: startZ };
+  if (!nav.isBlockedAt(startX, startZ, layer)) return { cx: startX, cz: startZ, layer };
 
   const maxRadius = 4;
 
@@ -195,12 +223,12 @@ export function nearestFreeCell(nav: NavGrid, cx: number, cz: number): CellPos |
         const nx = cx + dx;
         const nz = cz + dz;
         if (!nav.isInside(nx, nz)) continue;
-        if (nav.isBlocked(nx, nz)) continue;
+        if (nav.isBlockedAt(nx, nz, layer)) continue;
 
         const distance = dx * dx + dz * dz;
         if (distance < bestDistance) {
           bestDistance = distance;
-          best = { cx: nx, cz: nz };
+          best = { cx: nx, cz: nz, layer };
         }
       }
     }
@@ -222,6 +250,12 @@ export function simplify(points: Vec3Like[]): Vec3Like[] {
     const current = points[i]!;
     const next = points[i + 1]!;
 
+    // Ein Ebenenwechsel ist immer ein Wegpunkt, auch wenn X/Z gleich bleiben.
+    if (previous.y !== current.y || current.y !== next.y) {
+      result.push(current);
+      continue;
+    }
+
     const inX = Math.sign(current.x - previous.x);
     const inZ = Math.sign(current.z - previous.z);
     const outX = Math.sign(next.x - current.x);
@@ -234,6 +268,8 @@ export function simplify(points: Vec3Like[]): Vec3Like[] {
   return result;
 }
 
-function heuristic(a: CellPos, b: CellPos): number {
-  return Math.abs(a.cx - b.cx) + Math.abs(a.cz - b.cz);
+function heuristic(nav: NavGrid, a: CellPos, b: CellPos): number {
+  const layerA = a.layer ?? 0;
+  const layerB = b.layer ?? 0;
+  return Math.abs(a.cx - b.cx) + Math.abs(a.cz - b.cz) + Math.abs(layerA - layerB) * LAYER_STEP_COST;
 }

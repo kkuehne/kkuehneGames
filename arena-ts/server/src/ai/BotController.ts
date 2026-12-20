@@ -50,8 +50,8 @@ const TELEPORT_THRESHOLD = 3;
 const SHOTGUN_READY_DELAY_MS = 350;
 /** Ab hier gilt ein Wegpunkt als erreicht (m) */
 const WAYPOINT_REACHED = 0.8;
-/** So viele Ticks mit schlechtem horizontalRatio gelten als "haengt fest" */
-const STUCK_TICKS = 3;
+/** Hoehenunterschied, ab dem ein Wegpunkt noch nicht erreicht ist (m) */
+const WAYPOINT_HEIGHT_TOLERANCE = 1.2;
 
 /**
  * BotController - fuehrt aus, was das BotBrain entscheidet.
@@ -82,7 +82,6 @@ export class BotController {
   /** Aktueller Pfad (Identitaet merken, damit der Index nicht verrutscht) */
   private pathSource: Vec3Like[] | null = null;
   private pathIndex = 0;
-  private stuckTicks = 0;
 
   constructor(options: BotOptions) {
     this.preferredWeapon = options.weaponId;
@@ -128,7 +127,7 @@ export class BotController {
     this.difficulty = BOT_DIFFICULTIES[difficulty];
   }
 
-  /** Vom Raum aufgerufen, wenn der Bot getroffen wurde (loest DEFEND_BUILD aus). */
+  /** Vom Raum aufgerufen, wenn der Bot getroffen wurde (loest TURTLE aus). */
   public notifyDamage(now: number): void {
     this.brain.notifyDamage(now);
   }
@@ -144,7 +143,6 @@ export class BotController {
     this.targetSince = 0;
     this.pathSource = null;
     this.pathIndex = 0;
-    this.stuckTicks = 0;
     this.brain.invalidatePath();
     this.syncWeaponSchema();
   }
@@ -253,8 +251,9 @@ export class BotController {
     // erreichte Wegpunkte ueberspringen (auch mehrere auf einmal)
     while (this.pathIndex < path.length - 1) {
       const waypoint = path[this.pathIndex]!;
-      const reached = Math.hypot(waypoint.x - this.player.x, waypoint.z - this.player.z);
-      if (reached >= WAYPOINT_REACHED) break;
+      const horizontal = Math.hypot(waypoint.x - this.player.x, waypoint.z - this.player.z);
+      const vertical = Math.abs(waypoint.y - this.player.y);
+      if (horizontal >= WAYPOINT_REACHED || vertical > WAYPOINT_HEIGHT_TOLERANCE) break;
       this.pathIndex += 1;
     }
 
@@ -277,7 +276,7 @@ export class BotController {
     if (!character) return;
 
     const speed = PLAYER.moveSpeed * this.difficulty.moveFactor;
-    const jump = intent.jump || this.stuckTicks >= STUCK_TICKS - 1;
+    const jump = intent.jump;
 
     if (jump && this.grounded) {
       this.velocityY = PLAYER.jumpSpeed;
@@ -297,7 +296,6 @@ export class BotController {
     });
 
     this.grounded = result.grounded;
-    this.trackStuck(intent, result.horizontalRatio);
 
     // Arena-Grenze: nicht hinauslaufen, sonst faellt der Bot ins Leere
     const limit = 28 - PLAYER.radius;
@@ -314,30 +312,6 @@ export class BotController {
       this.player.y = result.y;
       this.player.z = result.z;
     }
-  }
-
-  /**
-   * Feststecken erkennen: laeuft der Bot einen Pfad, aber die Physik laesst ihn
-   * kaum vorwaerts kommen, wird der Pfad verworfen und der Weg neu gesucht.
-   */
-  private trackStuck(intent: BotIntent, horizontalRatio: number): void {
-    if (!intent.path || intent.path.length === 0) {
-      this.stuckTicks = 0;
-      return;
-    }
-
-    if (horizontalRatio < 0.45) {
-      this.stuckTicks += 1;
-      if (this.stuckTicks >= STUCK_TICKS) {
-        this.brain.invalidatePath();
-        this.pathSource = null;
-        this.pathIndex = 0;
-        this.stuckTicks = 0;
-      }
-      return;
-    }
-
-    this.stuckTicks = 0;
   }
 
   /** Zielen mit Traegheit: die Richtung wird pro Tick nur begrenzt nachgezogen. */

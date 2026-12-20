@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Prueft Navigationsraster und A*-Wegfindung deterministisch:
+ * Prueft das 2-m-Navigationsraster und die A*-Wegfindung deterministisch:
  * freie Flaeche, Umweg ueber zwei Ecken, Wand blockiert, Rampe blockiert nicht,
  * zerstoerte Wand oeffnet den Weg, blockiertes Ziel wird auf die Nachbarzelle
  * gezogen, Kisten aus der Arena landen im Raster.
@@ -38,9 +38,15 @@ function corners(path) {
   return count;
 }
 
-/** Alle Wegpunkte muessen auf freien Zellen liegen. */
+/** Alle Wegpunkte muessen auf freien Zellen ihrer Ebene liegen. */
 function allCellsFree(nav, path) {
-  return path.every((point) => !nav.isBlocked(nav.worldToCell(point.x), nav.worldToCell(point.z)));
+  return path.every((point) =>
+    !nav.isBlockedAt(
+      nav.worldToCell(point.x),
+      nav.worldToCell(point.z),
+      nav.layerForY(point.y)
+    )
+  );
 }
 
 // --- Freie Flaeche ------------------------------------------------------
@@ -49,43 +55,35 @@ function allCellsFree(nav, path) {
   const path = findPath(nav, { x: -10, y: 0, z: 0 }, { x: 10, y: 0, z: 0 });
 
   check('freie Flaeche liefert einen Pfad', path !== null);
-  check('Pfad endet am Ziel', lastPoint(path) !== null && distance(lastPoint(path), { x: 10, z: 0 }) <= 1.5,
+  check('Pfad endet am Ziel', lastPoint(path) !== null && distance(lastPoint(path), { x: 10, z: 0 }) <= 2.5,
     lastPoint(path) ? `(${lastPoint(path).x}, ${lastPoint(path).z})` : 'kein Punkt');
   check('gerade Strecke bleibt gerade (max. 2 Wegpunkte)', path !== null && path.length <= 2,
     path ? String(path.length) : '-');
+  check('Zellmitten liegen auf dem 2-m-Raster',
+    path !== null && path.every((point) => Math.abs(point.x % 2) === 1 && Math.abs(point.z % 2) === 1),
+    path ? path.map((point) => `(${point.x},${point.z})`).join(' ') : '-');
 }
 
 // --- Umweg ueber zwei Ecken --------------------------------------------
 {
   const maze = new NavGrid();
 
-  // Kasten mit offener Nordseite: links, rechts und unten zu
-  const cxLeft = maze.worldToCell(-8);
-  const cxRight = maze.worldToCell(0);
-  const czBottom = maze.worldToCell(0);
-  const czOpenTop = maze.worldToCell(10);
+  // Wand aus Zellen bei cx = 16, von cz = 8 bis 18 - der Weg muss aussen herum.
+  for (let cz = 8; cz <= 18; cz += 1) maze.setBlocked(16, cz, true);
 
-  for (let cz = czBottom; cz <= czOpenTop; cz += 1) {
-    maze.setBlocked(cxLeft, cz, true);
-    maze.setBlocked(cxRight, cz, true);
-  }
-  for (let cx = cxLeft; cx <= cxRight; cx += 1) {
-    maze.setBlocked(cx, czBottom, true);
-  }
-
-  const start = { x: -4, y: 0, z: 4 };
-  const goal = { x: 6, y: 0, z: 16 };
+  const start = { x: -10, y: 0, z: -10 };
+  const goal = { x: 10, y: 0, z: -10 };
   const path = findPath(maze, start, goal);
 
   check('Labyrinth: Pfad gefunden', path !== null);
-  check('Labyrinth: Ziel erreicht', lastPoint(path) !== null && distance(lastPoint(path), goal) <= 1.5,
+  check('Labyrinth: Ziel erreicht', lastPoint(path) !== null && distance(lastPoint(path), goal) <= 2.5,
     lastPoint(path) ? `(${lastPoint(path).x}, ${lastPoint(path).z})` : 'kein Punkt');
   check('Labyrinth: nur freie Zellen', path !== null && allCellsFree(maze, path));
   check('Labyrinth: mindestens zwei Ecken', path !== null && corners(path) >= 2,
     path ? String(corners(path)) : '-');
-  check('Labyrinth: Weg fuehrt um die Nordkante',
-    path !== null && Math.max(...path.map((point) => point.z)) > 11,
-    path ? String(Math.max(...path.map((point) => point.z)).toFixed(1)) : '-');
+  check('Labyrinth: Weg laeuft um das Wandende',
+    path !== null && Math.max(...path.map((point) => Math.abs(point.z))) > 11,
+    path ? String(Math.max(...path.map((point) => Math.abs(point.z))).toFixed(1)) : '-');
 }
 
 // --- Wand blockiert, Rampe nicht ---------------------------------------
@@ -93,9 +91,9 @@ function allCellsFree(nav, path) {
   const nav = new NavGrid();
   nav.addPiece('wall-1', { type: 'wall', gridX: 0, gridY: 0, gridZ: 0, rotationY: 90 });
 
-  const wallCellX = nav.worldToCell(0);
-  const wallCellZ = nav.worldToCell(0);
-  check('Wand blockiert ihre Zelle', nav.isBlocked(wallCellX, wallCellZ) === true);
+  check('Wand blockiert ihre Zellen',
+    nav.isBlocked(nav.worldToCell(0), nav.worldToCell(0)) === true &&
+      nav.isBlocked(nav.worldToCell(0), nav.worldToCell(-1)) === true);
 
   const path = findPath(nav, { x: -8, y: 0, z: 0 }, { x: 8, y: 0, z: 0 });
   check('Wand: Umweg wird gefunden', path !== null);
@@ -134,10 +132,25 @@ function allCellsFree(nav, path) {
   check('Wand laesst sich austragen', removed === true);
   check('Zelle ist wieder frei', nav.isBlocked(nav.worldToCell(0), nav.worldToCell(0)) === false);
   check('Weg ist nach dem Zerstoeren kuerzer',
-    blockedPath !== null && openPath !== null && openPath.length <= blockedPath.length,
+    blockedPath !== null && openPath !== null && openPath.length < blockedPath.length,
     `${blockedPath?.length} -> ${openPath?.length}`);
   check('Weg ist jetzt gerade', openPath !== null && openPath.length <= 2,
     openPath ? String(openPath.length) : '-');
+}
+
+// --- Referenzzaehlung: zwei Waende auf derselben Zelle ------------------
+{
+  const nav = new NavGrid();
+  nav.addPiece('wall-a', { type: 'wall', gridX: 0, gridY: 0, gridZ: 0, rotationY: 90 });
+  nav.addPiece('wall-b', { type: 'wall', gridX: 0, gridY: 0, gridZ: 0, rotationY: 90 });
+
+  nav.removePiece('wall-a');
+  check('zweite Wand haelt die Zelle weiter gesperrt',
+    nav.isBlocked(nav.worldToCell(0), nav.worldToCell(0)) === true);
+
+  nav.removePiece('wall-b');
+  check('erst die letzte Wand gibt die Zelle frei',
+    nav.isBlocked(nav.worldToCell(0), nav.worldToCell(0)) === false);
 }
 
 // --- Blockiertes Ziel --------------------------------------------------
@@ -151,7 +164,7 @@ function allCellsFree(nav, path) {
 
   const path = findPath(nav, { x: -10, y: 0, z: -10 }, { x: 10, y: 0, z: 10 });
   check('blockiertes Ziel: Pfad endet auf der Nachbarzelle',
-    path !== null && lastPoint(path) !== null && distance(lastPoint(path), { x: 10, z: 10 }) <= 2.5,
+    path !== null && lastPoint(path) !== null && distance(lastPoint(path), { x: 10, z: 10 }) <= 4,
     lastPoint(path) ? `(${lastPoint(path).x}, ${lastPoint(path).z})` : 'kein Punkt');
   check('blockiertes Ziel: nur freie Zellen', path !== null && allCellsFree(nav, path));
 
@@ -191,8 +204,40 @@ function allCellsFree(nav, path) {
   check('Parcours: Pfad gefunden', path !== null);
   check('Parcours: nur freie Zellen', path !== null && allCellsFree(nav, path));
   check('Parcours: Ziel erreicht',
-    lastPoint(path) !== null && distance(lastPoint(path), { x: 8, z: 8 }) <= 2,
+    lastPoint(path) !== null && distance(lastPoint(path), { x: 8, z: 8 }) <= 4,
     lastPoint(path) ? `(${lastPoint(path).x}, ${lastPoint(path).z})` : 'kein Punkt');
+}
+
+// --- Gebaute Rampe verbindet die Ebenen --------------------------------
+{
+  const nav = new NavGrid();
+  nav.rebuild([], [], {
+    decks: [
+      {
+        layer: 1,
+        height: 4.4,
+        rects: [{ minX: -2, maxX: 2, minZ: -2, maxZ: 2 }],
+        note: 'Testplattform',
+      },
+    ],
+  });
+
+  check('Testplattform liegt auf Ebene 1', nav.layerCount === 2, String(nav.layerCount));
+
+  nav.addPiece('floor-up', { type: 'floor', gridX: 0, gridY: 1, gridZ: 0, rotationY: 0 });
+  nav.addPiece('ramp-up', { type: 'ramp', gridX: 0, gridY: 0, gridZ: -1, rotationY: 180 });
+
+  const path = findPath(nav, { x: 0, y: 0, z: 6 }, { x: 0, y: 4.4, z: 0 });
+  check('gebaute Rampe: Pfad auf die Plattform', path !== null,
+    path ? String(path.length) : 'keiner');
+  check('gebaute Rampe: endet oben',
+    lastPoint(path) !== null && Math.abs(lastPoint(path).y - 4.4) < 0.01,
+    lastPoint(path) ? `y=${lastPoint(path).y}` : 'kein Punkt');
+  check('gebaute Rampe: nur freie Zellen', path !== null && allCellsFree(nav, path));
+
+  nav.removePiece('ramp-up');
+  const withoutRamp = findPath(nav, { x: 0, y: 0, z: 6 }, { x: 0, y: 4.4, z: 0 });
+  check('ohne Rampe ist die Plattform nicht erreichbar', withoutRamp === null);
 }
 
 console.log('');

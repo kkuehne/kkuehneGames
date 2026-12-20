@@ -3,12 +3,16 @@ import { PLAYER, type Vec3Like } from '@arena/shared/config/GameConfig';
 import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
 
 import type { Player } from '../schema/GameState.ts';
-import { createDefensiveBox, createHighgroundRamp, type BuildBlueprint } from './BuildBlueprints.ts';
+import {
+  createArchitektFortress,
+  createTurtleBox,
+  type BuildBlueprint,
+} from './BuildBlueprints.ts';
 import type { NavGrid } from './NavGrid.ts';
 import { findPath } from './Pathfinder.ts';
 import { BotPerception, type SightReport } from './BotPerception.ts';
 
-export type BotState = 'PATROL' | 'FLANK' | 'ENGAGE' | 'BREACH' | 'DEFEND_BUILD';
+export type BotState = 'PATROL' | 'FLANK' | 'ENGAGE' | 'BREACH' | 'TURTLE' | 'FORTIFY';
 
 /** Was der Controller in diesem Tick tun soll. */
 export interface BotIntent {
@@ -20,7 +24,7 @@ export interface BotIntent {
   shoot: boolean;
   weaponId: WeaponId;
   /**
-   * Wegpunkte vom NavGrid (Weltpunkte, Startzelle ausgelassen).
+   * Wegpunkte vom NavGrid (Weltpunkte inkl. Hoehe, Startzelle ausgelassen).
    * null = direkt in moveX/moveZ-Richtung laufen (Kampf, freie Sicht).
    */
   path: Vec3Like[] | null;
@@ -52,16 +56,29 @@ const SHOTGUN_RANGE = 8;
 const IDEAL_MIN = 10;
 const IDEAL_MAX = 15;
 const BREACH_TIMEOUT_MS = 6000;
-const DEFEND_TIMEOUT_MS = 2500;
-const DEFEND_COOLDOWN_MS = 6000;
-const DEFEND_HP_THRESHOLD = 50;
+const FLANK_TIMEOUT_MS = 3500;
+
+/** Unter dieser HP baut jeder Bot die geschlossene Schutzbox. */
+const TURTLE_HP_THRESHOLD = 45;
+/** Nach einem Kasten bleibt es ruhig, bevor wieder gebaut werden darf. */
+const TURTLE_COOLDOWN_MS = 6000;
+/** So lange bleibt der Bot nach dem Dach in der Box stehen. */
+const TURTLE_HOLD_MS = 1400;
+
+/** Der Architekt baut nur, wenn kein Gegner naeher ist als das. */
+const FORTIFY_CALM_RANGE = 14;
+/** ... und er seit dieser Zeit keinen Treffer kassiert hat. */
+const FORTIFY_CALM_MS = 3000;
+const FORTIFY_COOLDOWN_MS = 8000;
+/** Nach dem letzten Bauteil laeuft er hoechstens so lange auf die Plattform. */
+const FORTIFY_SETTLE_MS = 2500;
+
 /**
- * Ab so vielen eigenen Bauteilen in der Welt beginnt ein Bot keinen neuen Kasten.
- * Ein DEFENSIVE_BOX besteht aus fuenf Teilen - die Schwelle bedeutet praktisch
- * "ein Bauwerk gleichzeitig", unabhaengig von Respawns.
+ * Ab so vielen eigenen Bauteilen in der Welt beginnt ein Bot kein neues
+ * Bauwerk. Eine TURTLE_BOX hat fuenf Teile, eine Festung acht - die Schwelle
+ * bedeutet praktisch "ein Bauwerk gleichzeitig", unabhaengig von Respawns.
  */
 const MAX_OWNED_PIECES = 2;
-const FLANK_TIMEOUT_MS = 3500;
 
 /** Pfad gilt 1,5 s, danach neu rechnen (Welt kann sich geaendert haben). */
 const PATH_TTL_MS = 1500;
@@ -69,23 +86,29 @@ const PATH_TTL_MS = 1500;
 const PATH_RETRY_MS = 300;
 /** Patrol-Ziel bleibt ein paar Sekunden stehen, damit kein Pfad-Flattern entsteht. */
 const PATROL_GOAL_MS = 4500;
+/** So lange ohne echte Bewegung gilt ein Bot als festgesteckt. */
+const STUCK_TIMEOUT_MS = 450;
 
 /**
  * BotBrain - Zustandsautomat der KI.
  *
- * PATROL  kein Ziel in Sichtweite: laeuft einen Wegpunkt ueber das NavGrid an
- * ENGAGE  freie Sicht: ideale Distanz halten, seitlich laufen, gelegentlich springen
- * FLANK   statische Box im Weg: umlaeuft sie ueber einen echten Pfad
- * BREACH  Bauteil im Weg: gezielt auf das Bauteil schiessen, bis das Feld frei ist
- * DEFEND_BUILD  Schaden genommen oder unter 50 HP: Bau-Blueprint (Kasten/Hochgrund)
+ * PATROL   kein Ziel in Sichtweite: laeuft einen Wegpunkt ueber das NavGrid an
+ * ENGAGE   freie Sicht: ideale Distanz halten, seitlich laufen, gelegentlich springen
+ * FLANK    statische Box im Weg: umlaeuft sie ueber einen echten Pfad
+ * BREACH   Bauteil im Weg: gezielt auf das Bauteil schiessen, bis das Feld frei ist
+ * TURTLE   unter 45 HP: geschlossene 1x1-Box (vier Waende + Dach) im 220-ms-Takt
+ * FORTIFY  Architekt in ruhigen Phasen: zweistoeckige Festung mit Aussichtsplattform
  *
  * Die Klasse entscheidet nur - Bewegung, Zielen und Schiessen macht der Controller.
+ * Sie erkennt auch Feststecken: bleibt ein Bot mit Pfad 450 ms am Fleck, springt
+ * er einmal und laesst den Weg neu rechnen.
  */
 export class BotBrain {
   public state: BotState = 'PATROL';
 
   private stateSince = 0;
   private lastDefendAt = 0;
+  private lastFortifyAt = 0;
   private lastDamageAt = 0;
   private flankSide = 1;
   private flankPoint: Vec3Like | null = null;
@@ -97,13 +120,31 @@ export class BotBrain {
   private path: Vec3Like[] | null = null;
   private pathGoal: Vec3Like | null = null;
   private pathAt = 0;
-  private pathTriedAt = 0;
+  /** -Infinity: die erste Suche ist sofort faellig, auch bei now = 0 */
+  private pathTriedAt = Number.NEGATIVE_INFINITY;
 
   private blueprint: BuildBlueprint | null = null;
+  /** Wohin der Architekt nach dem Bau noch steigt */
+  private focus: Vec3Like | null = null;
+  private climbIndex = 0;
+  /** Fortschritt auf der Hochlauf-Route (fuer den Sprung aus einer Ecke) */
+  private climbDistance = Number.POSITIVE_INFINITY;
+  private climbStuckSince = -1;
+  private holdUntil = 0;
+  private settleUntil = 0;
+
+  private lastPos: { x: number; z: number } | null = null;
+  private stuckSince = -1;
+  private unstickCount = 0;
 
   /** Wie lange der aktuelle Zustand schon laeuft (ms). */
   public stateAge(now: number): number {
     return now - this.stateSince;
+  }
+
+  /** Wie oft der Bot aus einem Pfad-Stillstand befreit wurde (Tests/Diagnose). */
+  public get recoveries(): number {
+    return this.unstickCount;
   }
 
   /** Wird vom Raum aufgerufen, wenn der Bot getroffen wurde. */
@@ -112,8 +153,8 @@ export class BotBrain {
   }
 
   /**
-   * Weg verwerfen - der Controller ruft das auf, wenn der Bot an einer Kante
-   * haengt (physikalisch kaum vorangekommen). Im naechsten Tick wird neu gerechnet.
+   * Weg verwerfen - der Controller oder die Feststeck-Erkennung ruft das auf.
+   * Im naechsten Tick wird neu gerechnet.
    */
   public invalidatePath(): void {
     this.path = null;
@@ -133,47 +174,92 @@ export class BotBrain {
       this.flankPoint = null;
       this.flankSide = Math.random() > 0.5 ? 1 : -1;
       this.blueprint = null;
+      this.focus = null;
+      this.climbIndex = 0;
+      this.climbDistance = Number.POSITIVE_INFINITY;
+      this.climbStuckSince = -1;
+      this.holdUntil = 0;
+      this.settleUntil = 0;
       this.invalidatePath();
     }
 
+    let intent: BotIntent;
+
     switch (this.state) {
       case 'BREACH':
-        return this.thinkBreach(context, report);
-      case 'DEFEND_BUILD':
-        return this.thinkDefend(context, report);
+        intent = this.thinkBreach(context, report);
+        break;
+      case 'TURTLE':
+        intent = this.thinkTurtle(context);
+        break;
+      case 'FORTIFY':
+        intent = this.thinkFortify(context);
+        break;
       case 'FLANK':
-        return this.thinkFlank(context, report);
+        intent = this.thinkFlank(context, report);
+        break;
       case 'ENGAGE':
-        return this.thinkEngage(context, report);
+        intent = this.thinkEngage(context, report);
+        break;
       case 'PATROL':
       default:
-        return this.thinkPatrol(context);
+        intent = this.thinkPatrol(context);
+        break;
     }
+
+    this.applyStuckDetection(context, intent);
+    return intent;
   }
 
   // --- Zustandswahl ------------------------------------------------------
   private chooseState(context: BrainContext, report: SightReport | null, now: number): BotState {
     const { bot, target } = context;
 
-    if (!target) return 'PATROL';
+    // Laufenden Bau nicht mitten in der Sequenz abbrechen - ausser der
+    // Architekt wird beim Bauen beschossen, dann war es keine ruhige Phase.
+    if (this.blueprint && !this.blueprint.done) {
+      const fortifyInterrupted =
+        this.state === 'FORTIFY' &&
+        this.lastDamageAt > 0 &&
+        now - this.lastDamageAt < 600;
 
-    // Laufenden Bau nicht mitten in der Sequenz abbrechen (Budget hin oder her)
-    if (this.blueprint && !this.blueprint.done) return 'DEFEND_BUILD';
-
-    const recentlyDamaged = this.lastDamageAt > 0 && now - this.lastDamageAt < 1200;
-    const cooldownReady =
-      this.lastDefendAt === 0 || now - this.lastDefendAt > DEFEND_COOLDOWN_MS;
-    const canBuild = (context.ownedPieces ?? 0) < MAX_OWNED_PIECES;
-
-    const wantsDefend =
-      cooldownReady && canBuild && (bot.hp < DEFEND_HP_THRESHOLD || recentlyDamaged);
-
-    if (wantsDefend) return 'DEFEND_BUILD';
-
-    // laufende Zustaende nicht sofort abbrechen
-    if (this.state === 'DEFEND_BUILD' && now - this.stateSince < DEFEND_TIMEOUT_MS) {
-      return 'DEFEND_BUILD';
+      if (!fortifyInterrupted) return this.state;
+      this.blueprint = null;
+      this.focus = null;
     }
+
+    // Kurze Nachlaufzeit: der Bot bleibt in seiner Box, auch wenn die Sequenz
+    // schon abgegeben ist.
+    if (this.state === 'TURTLE' && this.holdUntil > now) return 'TURTLE';
+
+    const canBuild = (context.ownedPieces ?? 0) < MAX_OWNED_PIECES;
+    const hurt = bot.hp < TURTLE_HP_THRESHOLD;
+    const recentlyDamaged = this.lastDamageAt > 0 && now - this.lastDamageAt < 1200;
+    const turtleReady = this.lastDefendAt === 0 || now - this.lastDefendAt > TURTLE_COOLDOWN_MS;
+
+    // TURTLE_BOX: unter 45 HP baut jeder Bot seine Schutzbox
+    if (canBuild && turtleReady && (hurt || (target !== null && recentlyDamaged))) {
+      return 'TURTLE';
+    }
+
+    // Der Architekt steigt nach dem letzten Bauteil noch auf die Plattform.
+    if (
+      this.state === 'FORTIFY' &&
+      this.blueprint !== null &&
+      this.blueprint.done &&
+      this.settleUntil > now
+    ) {
+      return 'FORTIFY';
+    }
+
+    // ARCHITEKT_FORTRESS: nur der Architekt und nur in ruhigen Phasen
+    if (this.isArchitect(context) && canBuild) {
+      const fortifyReady =
+        this.lastFortifyAt === 0 || now - this.lastFortifyAt > FORTIFY_COOLDOWN_MS;
+      if (fortifyReady && this.isCalm(context, report, now)) return 'FORTIFY';
+    }
+
+    if (!target) return 'PATROL';
 
     if (this.state === 'BREACH' && now - this.stateSince < BREACH_TIMEOUT_MS) {
       if (report && !report.visible && report.block === 'build') return 'BREACH';
@@ -182,6 +268,18 @@ export class BotBrain {
     if (!report || report.visible) return 'ENGAGE';
     if (report.block === 'build') return 'BREACH';
     return 'FLANK';
+  }
+
+  private isArchitect(context: BrainContext): boolean {
+    return /architekt/i.test(context.bot.name);
+  }
+
+  /** Ruhig = kein naher Gegner in Sicht und seit ein paar Sekunden kein Treffer. */
+  private isCalm(context: BrainContext, report: SightReport | null, now: number): boolean {
+    if (this.lastDamageAt > 0 && now - this.lastDamageAt < FORTIFY_CALM_MS) return false;
+    if (!context.target) return true;
+    if (!report) return true;
+    return !report.visible || report.distance > FORTIFY_CALM_RANGE;
   }
 
   // --- Zustaende ---------------------------------------------------------
@@ -337,49 +435,215 @@ export class BotBrain {
     return target;
   }
 
-  private thinkDefend(context: BrainContext, report: SightReport | null): BotIntent {
+  /**
+   * TURTLE: geschlossene Box um die eigene Zelle.
+   *
+   * Der Bot steht still, damit die vier Waende ringsum passen, und haelt das
+   * Feuer an - die eigenen Waende waeren im Weg. Nach dem Dach wartet er kurz
+   * ab; danach uebernimmt wieder der normale Zustandsautomat (und schiesst
+   * sich notfalls durch die eigene Wand frei).
+   */
+  private thinkTurtle(context: BrainContext): BotIntent {
     const { bot, target, now } = context;
-    if (!target) return this.thinkPatrol(context);
 
-    const toAttacker = normalize2(target.x - bot.x, target.z - bot.z);
-
-    if (
-      !this.blueprint &&
-      (context.ownedPieces ?? 0) < MAX_OWNED_PIECES &&
-      (this.lastDefendAt === 0 || now - this.lastDefendAt > DEFEND_COOLDOWN_MS)
-    ) {
-      this.blueprint = this.chooseBlueprint(context, toAttacker);
+    if (!this.blueprint) {
+      this.blueprint = createTurtleBox(bot);
+      this.holdUntil = 0;
     }
 
-    if (this.blueprint) {
-      const step = this.blueprint.nextStep(now);
-      if (step) {
-        context.requestBuild(step.type, step.gridX, step.gridY, step.gridZ, step.rotationY);
-      }
+    const step = this.blueprint.nextStep(now, bot);
+    if (step) {
+      context.requestBuild(step.type, step.gridX, step.gridY, step.gridZ, step.rotationY);
+    }
 
-      if (this.blueprint.done) {
+    if (this.blueprint.done) {
+      if (this.holdUntil === 0) {
+        this.holdUntil = now + TURTLE_HOLD_MS;
+        // Cooldown startet mit dem Dach, nicht erst beim Verlassen der Box -
+        // sonst wuerde der Bot sie sofort wieder aufbauen.
         this.lastDefendAt = now;
+      }
+      if (now >= this.holdUntil) {
         this.blueprint = null;
+        this.holdUntil = 0;
       }
     }
 
-    // hinter die Wand zurueckweichen und weiterfeuern
+    const distance = target
+      ? Math.hypot(target.x - bot.x, target.z - bot.z)
+      : Number.POSITIVE_INFINITY;
+
     return {
-      moveX: -toAttacker.x * 0.9,
-      moveZ: -toAttacker.z * 0.9,
+      moveX: 0,
+      moveZ: 0,
       jump: false,
-      aimAt: { x: target.x, y: target.y + PLAYER.eyeHeight, z: target.z },
-      shoot: true,
-      weaponId: this.weaponFor(report?.distance ?? 12),
+      aimAt: target ? { x: target.x, y: target.y + PLAYER.eyeHeight, z: target.z } : null,
+      shoot: false,
+      weaponId: this.weaponFor(distance),
       path: null,
     };
   }
 
-  /** Der Architekt baut sich nach oben, alle anderen einen schuetzenden Kasten. */
-  private chooseBlueprint(context: BrainContext, toward: Vec3Like): BuildBlueprint {
-    const bot = context.bot;
-    if (/architekt/i.test(bot.name)) return createHighgroundRamp(bot, toward);
-    return createDefensiveBox(bot, toward);
+  /**
+   * FORTIFY: der Architekt baut seine zweistoeckige Festung.
+   *
+   * Nach drei Stuetzwanden und der Rampe laeuft er die Route zum Rampenfuss
+   * und hinauf; das Tor im Blueprint gibt die obere Etage erst ab y > 2 frei.
+   * Danach steigt er noch auf die Plattform und uebernimmt wieder Kampf/Patrol.
+   */
+  private thinkFortify(context: BrainContext): BotIntent {
+    const { bot, target, now } = context;
+
+    if (!this.blueprint) {
+      const toward = target
+        ? normalize2(target.x - bot.x, target.z - bot.z)
+        : { x: 0, y: 0, z: -1 };
+
+      this.blueprint = createArchitektFortress(bot, toward);
+      this.focus = this.blueprint.focus;
+      this.climbIndex = 0;
+      this.climbDistance = Number.POSITIVE_INFINITY;
+      this.climbStuckSince = -1;
+      this.holdUntil = 0;
+      this.settleUntil = 0;
+    }
+
+    const blueprint = this.blueprint;
+
+    // nextStep wertet auch das Tor aus; waehrend des Wartens wird nicht gebaut
+    const step = blueprint.nextStep(now, bot);
+    if (step) {
+      context.requestBuild(step.type, step.gridX, step.gridY, step.gridZ, step.rotationY);
+    }
+
+    if (blueprint.waiting) {
+      return this.thinkClimb(context, blueprint);
+    }
+
+    if (blueprint.done) {
+      if (this.settleUntil === 0) this.settleUntil = now + FORTIFY_SETTLE_MS;
+
+      const arrived = bot.y > 3.2;
+      if (this.focus && !arrived && now <= this.settleUntil) {
+        const direction = normalize2(this.focus.x - bot.x, this.focus.z - bot.z);
+
+        return {
+          moveX: direction.x,
+          moveZ: direction.z,
+          jump: false,
+          aimAt: null,
+          shoot: false,
+          weaponId: this.weaponFor(12),
+          path: null,
+        };
+      }
+
+      this.lastFortifyAt = now;
+      this.blueprint = null;
+      this.focus = null;
+    }
+
+    const distance = target
+      ? Math.hypot(target.x - bot.x, target.z - bot.z)
+      : Number.POSITIVE_INFINITY;
+
+    // Beim Bauen stillstehen - sonst landet kein Bauteil um die eigene Zelle.
+    return {
+      moveX: 0,
+      moveZ: 0,
+      jump: false,
+      aimAt: null,
+      shoot: false,
+      weaponId: this.weaponFor(distance),
+      path: null,
+    };
+  }
+
+  /** Route zum Rampenfuss und hinauf (Punkte kommen aus dem Blueprint). */
+  private thinkClimb(context: BrainContext, blueprint: BuildBlueprint): BotIntent {
+    const { bot, now } = context;
+    const route = blueprint.climbRoute;
+
+    if (!route || route.length === 0) {
+      const hint = blueprint.gate?.hint;
+      const direction = hint ? normalize2(hint.x - bot.x, hint.z - bot.z) : { x: 0, y: 0, z: 0 };
+      return {
+        moveX: direction.x,
+        moveZ: direction.z,
+        jump: false,
+        aimAt: null,
+        shoot: false,
+        weaponId: this.weaponFor(12),
+        path: null,
+      };
+    }
+
+    let waypoint = route[Math.min(this.climbIndex, route.length - 1)]!;
+
+    while (
+      this.climbIndex < route.length - 1 &&
+      Math.hypot(waypoint.x - bot.x, waypoint.z - bot.z) < 0.9
+    ) {
+      this.climbIndex += 1;
+      waypoint = route[this.climbIndex]!;
+      this.climbDistance = Number.POSITIVE_INFINITY;
+      this.climbStuckSince = -1;
+    }
+
+    // Kommt der Bot nicht naeher (z. B. Truhe im Weg), springt er einmal -
+    // die Feldtruhen sind nur 0,9 m hoch.
+    const remaining = Math.hypot(waypoint.x - bot.x, waypoint.z - bot.z);
+    if (remaining < this.climbDistance - 0.05) {
+      this.climbDistance = remaining;
+      this.climbStuckSince = -1;
+    } else if (this.climbStuckSince < 0) {
+      this.climbStuckSince = now;
+    }
+    const jump = this.climbStuckSince >= 0 && now - this.climbStuckSince > 400;
+
+    const direction = normalize2(waypoint.x - bot.x, waypoint.z - bot.z);
+
+    return {
+      moveX: direction.x,
+      moveZ: direction.z,
+      jump,
+      aimAt: null,
+      shoot: false,
+      weaponId: this.weaponFor(12),
+      path: null,
+    };
+  }
+
+  /**
+   * Feststecken: bleibt der Bot mit einem Pfad 450 ms am Fleck, wird der Pfad
+   * verworfen, der Bot springt einmal und rechnet im naechsten Tick neu.
+   */
+  private applyStuckDetection(context: BrainContext, intent: BotIntent): void {
+    const { now, bot } = context;
+    const previous = this.lastPos;
+    this.lastPos = { x: bot.x, z: bot.z };
+
+    if (!intent.path || intent.path.length === 0) {
+      this.stuckSince = -1;
+      return;
+    }
+
+    if (!previous) return;
+
+    const moved = Math.hypot(bot.x - previous.x, bot.z - previous.z);
+    if (moved >= 0.03) {
+      this.stuckSince = -1;
+      return;
+    }
+
+    if (this.stuckSince < 0) this.stuckSince = now;
+    if (now - this.stuckSince < STUCK_TIMEOUT_MS) return;
+
+    this.stuckSince = -1;
+    this.unstickCount += 1;
+    this.invalidatePath();
+    intent.path = null;
+    intent.jump = true;
   }
 
   /**

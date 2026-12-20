@@ -615,7 +615,8 @@ BotController   führt aus: Rapier-Bewegung, Zielen mit Trägheit, Schießen
 | **ENGAGE** | freie Sicht | 10–15 m halten, seitlich strafen, gelegentlich springen, schießen |
 | **FLANK** | statische Box im Weg | seitlichen Punkt mit freier Sicht umlaufen |
 | **BREACH** | **Bauteil** im Weg | gezielt auf das Bauteil schießen, bis das Feld frei ist (max. 6 s) |
-| **DEFEND_BUILD** | Schaden oder unter 50 HP (6 s Cooldown) | Bau-Blueprint: Kasten um sich herum oder Hochgrund mit Rampe |
+| **TURTLE** | unter 45 HP oder Treffer (6 s Cooldown) | geschlossene 1x1-Box: vier Waende plus Dach, im 220-ms-Takt |
+| **FORTIFY** | nur `[BOT] Architekt`, ruhige Phase (kein Gegner unter 14 m, 3 s kein Treffer) | zweistoeckige Festung mit Rampe, Hochlaufen und Aussichtsplattform |
 
 `BotPerception.scan()` unterscheidet die Blockade-Art bewusst: nur bei einem
 **Bauteil** lohnt BREACH (Zerstören), nur bei einer **statischen Box** lohnt FLANK
@@ -624,32 +625,39 @@ BotController   führt aus: Rapier-Bewegung, Zielen mit Trägheit, Schießen
 ### Wegfindung: NavGrid und A*
 
 ```
-NavGrid       begehbares Raster: Kisten, Wände und Arena-Hindernisse blockieren,
-              gebaute Böden und Rampen nicht
-Pathfinder    A* mit 4 Nachbarn, Manhattan-Heuristik, binärer Heap
-BotIntent     liefert eine Wegpunktliste (path) statt nur einer Richtung
+NavGrid       begehbares Raster mit drei Ebenen: Boden, Deck (4,4 m), Spitze (7,4 m)
+Pathfinder    A* mit 4 Nachbarn je Ebene, Rampen als Kanten, binaerer Heap
+BotIntent     liefert eine Wegpunktliste (path) mit Hoehe statt nur einer Richtung
 ```
 
-- Raster: 56 × 56 Zellen je 1 m (Arena 56 m). Der Plan nannte 2 m – bei 0,3 m
-dicken Wänden würde daraus eine 4 m breite Sperre, deshalb 1 m. Mit 3136 Zellen
-ist A* weiterhin im Mikrosekundenbereich.
-- Die festen Bauwerke kommen aus `ArenaLayout`: `ARENA_NAV_BLOCKERS` enthält
-  Pfeiler, Tunnelwände, Container und Stützen – aber keine Decken, denn unter
-  Brücken und Turmdeck ist der Boden frei. Die Rampenflächen der Arena meidet
-  das Raster ebenfalls: Das Gitter kennt keine Höhen, ein Bot würde oben am
-  Rand stehen und weiter einem Bodenpfad folgen.
-- Hindernisse werden um den Spielerradius (0,55 m) verdickt, damit Wegpunkte nicht
-an Kanten kleben und der Bot nicht mit der Kapsel schleift.
-- Start- und Zielzelle werden auf die nächste freie Zelle gezogen. Ein Ziel knapp
-hinter einer Wand bleibt so erreichbar, statt „unerreichbar“ zu melden.
+- Raster: 28 x 28 Zellen je 2 m (Arena 56 m), drei Ebenen. Begehbar ist nur, wo
+  es wirklich eine Flaeche gibt: der Boden ueberall, das Deck auf Turm,
+  Bruecken und Seitenplattformen, die Spitze oben. Unter einer Bruecke bleibt
+  der Boden frei - ein Bot laeuft dort weiter, statt auf die Bruecke zu springen.
+- Rampen sind Kanten zwischen den Ebenen (`ARENA_NAV_RAMPS`), keine Sperren.
+  Wer aufs Turmdeck will, bekommt einen Pfad ueber die Nord- oder Suedrampe;
+  der Wegpunkt springt dabei von y = 0 auf y = 4,4. Die Rampenkoerper selbst
+  sind am Boden gesperrt, damit niemand unten durch die Schraege laeuft.
+- Feste Hindernisse kommen aus `ArenaLayout` (`ARENA_GROUND_BLOCKERS`): Pfeiler,
+  Tunnelwaende, Container, Stuetzen. Fuer den Tunnel-Durchgang werden Zellen
+  ueber ihre Mitte geprueft - eine 2-m-Zelle an einem Pfeiler bleibt begehbar,
+  wenn der Bot an ihr vorbeipasst. Dafuer wird um Spielerradius plus 0,15 m
+  verdickt.
+- Gebaute Waende blockieren **ihre** Ebene (eine Wand auf dem Deck sperrt nicht
+  den Boden darunter). Weil 0,3 m duenne Waende sonst zwischen zwei Zellmitten
+  fallen, wird die duenne Achse ueberlappend eingetragen. Referenzzaehlung:
+  erst die letzte Wand auf einer Zelle gibt sie wieder frei. Gebaute Boeden
+  machen ihre 4-m-Platte begehbar, gebaute Rampen verbinden die Ebene darueber.
+- Start- und Zielzelle werden auf die naechste freie Zelle gezogen (Ringe bis
+  4 Zellen). Ein Ziel knapp hinter einer Wand bleibt so erreichbar.
 - Pfade werden vereinfacht (kollineare Zwischenpunkte raus) und 1,5 s gecacht.
-Wandert das Ziel mehr als 1 m, wird neu gerechnet; erfolglose Suchen sind 300 ms
-gesperrt.
-- Der Controller folgt den Wegpunkten mit 0,8 m Toleranz. Kommt er drei Ticks
-lang kaum voran (`horizontalRatio < 0,45`), verwirft er den Pfad, springt einmal
-und lässt neu rechnen – so löst sich ein Bot aus einer Ecke.
-- Nur **PATROL** und **FLANK** laufen über Pfade. **ENGAGE** bleibt direkt: im
-Kampf soll die Bewegung nicht rastern.
+  Wandert das Ziel mehr als 1 m, wird neu gerechnet; erfolglose Suchen sind
+  300 ms gesperrt.
+- Der Controller folgt den Wegpunkten mit 0,8 m Toleranz und prueft dabei die
+  Hoehe. Das Anti-Feststecken sitzt im **BotBrain**: bleibt ein Bot mit Pfad
+  450 ms am Fleck, verwirft er den Pfad, springt einmal und rechnet neu.
+  Nur **PATROL**, **FLANK** und der Hochlauf des Architekten nutzen Pfade;
+  **ENGAGE** bleibt direkt.
 
 Zwei Hooks halten das Raster aktuell: `placePiece()` trägt eine Wand ein,
 `damagePieceById()` trägt sie beim Zerstoeren wieder aus. Eine zerschossene Wand
@@ -657,25 +665,33 @@ Zwei Hooks halten das Raster aktuell: `placePiece()` trägt eine Wand ein,
 
 ### Bau-Blueprints
 
-DEFEND_BUILD setzt nicht mehr eine einzelne Wand, sondern eine Sequenz im
-250-ms-Takt:
+`TURTLE` und `FORTIFY` setzen keine Einzelwand mehr, sondern eine Sequenz im
+**220-ms-Takt**:
 
 | Blueprint | Wer | Schritte |
 | --- | --- | --- |
-| **DEFENSIVE_BOX** | alle Bots (unter 50 HP oder nach Treffer) | Boden, Wand links, rechts, vorne, Dach |
-| **HIGHGROUND_RAMP** | nur `[BOT] Architekt` | Rampe zum Gegner, Deckungswand eine Ebene höher |
+| **TURTLE_BOX** | jeder Bot unter 45 HP (oder nach Treffer) | vier Waende rund um die eigene Zelle, zuletzt das Dach - geschlossen |
+| **ARCHITEKT_FORTRESS** | nur `[BOT] Architekt`, in ruhigen Phasen | drei Stuetzwande, Rampe, dann Tor auf y > 2: Boden-Plattform und drei Bruestungen |
 
-`BuildBlueprint.nextStep(now)` gibt höchstens alle 250 ms einen Schritt heraus,
-belegte Felder werden übersprungen. Der Bauauftrag trägt jetzt den Bauteil-Typ
-mit (vorher konnte der Bot nur Wände bauen). Der Architekt erkennt sich am Namen
-(`/architekt/i`) – deshalb baut nur er den Hochgrund.
+`BuildBlueprint.nextStep(now, bot)` gibt hoechstens alle 220 ms einen Schritt
+heraus; belegte Felder werden uebersprungen. Der Bauauftrag traegt den
+Bauteil-Typ mit. Der Architekt erkennt sich am Namen (`/architekt/i`).
 
-Damit die Arena nicht zuwächst, beginnt ein Bot keinen neuen Kasten, solange er
-**zwei oder mehr eigene Bauteile** in der Welt hat (`MAX_OWNED_PIECES`). Ein
-DEFENSIVE_BOX besteht aus fünf Teilen – praktisch steht also **ein Bauwerk pro
-Bot**, unabhängig von Respawns (maximal sechs Teile, wenn ein Rest-Teil stehen
-bleibt). Erst wenn es zerlegt ist, darf er neu bauen. Ein laufender Kasten wird
-nie mitten in der Sequenz abgebrochen.
+Die Festung ist zweistoeckig: Die Rampe steht auf der Gegnerseite und zeigt mit
+der hohen Kante zur Basis. Nach der Rampe wartet der Blueprint an einem Tor,
+bis der Bot auf **y > 2** gelaufen ist; erst dann kommen Plattform und
+Bruestungen. Die Gegnerseite bleibt oben offen - von dort schiesst der
+Architekt hinunter. Am Arena-Rand wird die Basis eine Zelle nach innen
+geklemmt und die Rampe notfalls gedreht, damit Rampe und Hochlauf-Route im
+Raster bleiben; bei der Schutzbox entfallen Waende, die ausserhalb laegen
+(sonst steckte der Bot in einer Wand).
+
+Damit die Arena nicht zuwaechst, beginnt ein Bot kein neues Bauwerk, solange
+er **zwei oder mehr eigene Bauteile** in der Welt hat (`MAX_OWNED_PIECES`).
+Eine TURTLE_BOX hat fuenf Teile, eine Festung acht - praktisch steht also
+**ein Bauwerk pro Bot**, unabhaengig von Respawns. Ein laufendes Bauwerk wird
+nie mitten in der Sequenz abgebrochen; nur der Architekt bricht ab, wenn er
+beim Bauen getroffen wird.
 
 ### Menschliches Zielen
 
@@ -803,7 +819,7 @@ pnpm typecheck     # alle drei Pakete
 pnpm build         # Client bauen
 ```
 
-Rampen-Mathematik ohne Server und Browser:
+Deterministische Tests ohne Server und Browser:
 
 ```bash
 pnpm test:map       # 123 Pruefungen: Symmetrie, Startpunkte, Truhen auf Grund,
@@ -813,10 +829,11 @@ pnpm test:ramp      # 20 Pruefungen: Steigung, Drehung, Stufen, Kleben
 pnpm test:building  # 49 Pruefungen: 3D-Blickpunkt, Etagenrundung, Blick hoch/runter,
                     #                   Client = Server, Naht Rampe/obere Platte
 pnpm test:physics   # 38 Pruefungen: Rapier, Raycasts, Splash-Deckung, Durchschlag, Explosionsradius
-pnpm test:brain     # 33 Pruefungen: Sensorik, Zustaende, Waffenwahl, Pfade, Bau-Deckel, Schrot-Delay
-pnpm test:pathing   # 28 Pruefungen: NavGrid, A*, Umwege, zerstoerte Wand
-pnpm test:blueprint # 26 Pruefungen: Reihenfolge, 250-ms-Takt, Hochgrund
+pnpm test:brain     # 49 Pruefungen: Sensorik, TURTLE/FORTIFY, Waffenwahl, Pfade, Bau-Deckel, Anti-Feststecken
+pnpm test:pathing   # 36 Pruefungen: 2-m-NavGrid, A*, Ecken, Waende, gebaute Rampe
+pnpm test:blueprint # 58 Pruefungen: Reihenfolge, 220-ms-Takt, Tor, Festung am Rand
 pnpm test:follower  # 6 Pruefungen: Follower laeuft in echter Physik um die Kiste
+pnpm test:arena-nav # 26 Pruefungen: Tunnel, Rampe aufs Deck, Bruecke, Ebenen
 pnpm test:ballistics # 81 Pruefungen: Abfall, Schwerkraft, Zuendung, DPS, Scope, Anlauf, Hitze
 ```
 

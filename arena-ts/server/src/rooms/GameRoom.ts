@@ -13,7 +13,9 @@ import {
 } from '@arena/shared/config/GameConfig';
 import {
   ARENA_CRATES,
-  ARENA_NAV_BLOCKERS,
+  ARENA_GROUND_BLOCKERS,
+  ARENA_NAV_DECKS,
+  ARENA_NAV_RAMPS,
   ARENA_SPAWN_POINTS,
   buildChestPhysics,
   buildArenaPhysics,
@@ -143,8 +145,12 @@ export class GameRoom extends Room<GameState> {
     // sind damit auf beiden Seiten zwangslaeufig identisch.
     buildArenaPhysics(this.physics);
 
-    // Navigationsraster mit denselben Kisten und Bauwerken wie die Physik
-    this.nav.rebuild(this.crates, ARENA_NAV_BLOCKERS);
+    // Navigationsraster: 2-m-Zellen, Boden + Deck + Turmspitze. Kisten und
+    // Bauwerke blockieren den Boden, die Rampen verbinden die Ebenen.
+    this.nav.rebuild(this.crates, ARENA_GROUND_BLOCKERS, {
+      decks: ARENA_NAV_DECKS,
+      ramps: ARENA_NAV_RAMPS,
+    });
 
     // Truhen und Loot (Schema fuellt sich dabei selbst)
     this.loot = new LootManager(this.state);
@@ -421,7 +427,7 @@ export class GameRoom extends Room<GameState> {
   /**
    * Platziert ein Bauteil in Schema UND Physik.
    * Gibt null bei Erfolg zurueck, sonst den Ablehnungsgrund.
-   * Genutzt von Spielern (Nachricht 'build') und von Bots (DEFEND_BUILD).
+   * Genutzt von Spielern (Nachricht 'build') und von Bots (TURTLE/FORTIFY).
    */
   private placePiece(ownerId: string, request: BuildRequest): BuildRejection | null {
     const result = this.building.place(ownerId, request);

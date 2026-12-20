@@ -14,6 +14,7 @@
     "test": "node scripts/smoke-test.mjs",
     "test:nav": "node scripts/nav-smoke.mjs",
     "test:pathing": "tsx --tsconfig ./tsconfig.base.json scripts/pathing.test.ts",
+    "test:arena-nav": "tsx --tsconfig ./tsconfig.base.json scripts/nav-arena.test.ts",
     "test:blueprint": "tsx --tsconfig ./tsconfig.base.json scripts/blueprint.test.ts",
     "test:follower": "tsx --tsconfig ./tsconfig.base.json scripts/nav-follower.test.ts",
     "test:ballistics": "tsx --tsconfig ./tsconfig.base.json scripts/ballistics.test.ts",

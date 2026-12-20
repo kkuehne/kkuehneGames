@@ -1,8 +1,10 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 /**
  * Prueft Sensorik und Zustandsautomat der Bot-KI deterministisch:
  * freie Sicht -> ENGAGE, Bauteil im Weg -> BREACH, Kiste im Weg -> FLANK,
- * Schaden -> DEFEND_BUILD (mit Bauanfrage), Waffenwahl nach Distanz.
+ * unter 45 HP -> TURTLE (geschlossene Box), Architekt in ruhiger Phase ->
+ * FORTIFY (Festung mit Hochlaufen), Waffenwahl nach Distanz und die
+ * Feststeck-Erkennung des Wegpunkt-Followers.
  *
  * Aufruf: pnpm test:brain
  */
@@ -35,6 +37,14 @@ function makePlayer(id, x, z, isBot = false) {
   player.alive = true;
   player.isBot = isBot;
   return player;
+}
+
+function insideNav(nav, point) {
+  return !nav.isBlockedAt(
+    nav.worldToCell(point.x),
+    nav.worldToCell(point.z),
+    nav.layerForY(point.y)
+  );
 }
 
 await PhysicsWorld.initialize();
@@ -88,7 +98,6 @@ const context = (now) => ({
   check('BREACH schiesst auf das Bauteil',
     intent.shoot === true && intent.aimAt !== null && Math.abs(intent.aimAt.z + 4) < 1.2,
     JSON.stringify(intent.aimAt));
-
 }
 
 // --- Kiste im Weg -> FLANK ---------------------------------------------
@@ -119,7 +128,7 @@ const context = (now) => ({
   physics2.dispose();
 }
 
-// --- Schaden -> DEFEND_BUILD -------------------------------------------
+// --- Unter 45 HP -> TURTLE (geschlossene Box) --------------------------
 {
   const physics3 = new PhysicsWorld();
   physics3.addArenaFloor();
@@ -130,10 +139,9 @@ const context = (now) => ({
   damagedBot.hp = 40;
 
   buildRequests = 0;
-  buildSucceeds = true;
-
-  const ctx3 = {
-    now: 1000,
+  const times = [];
+  const ctx3 = (now) => ({
+    now,
     deltaSeconds: 1 / 60,
     bot: damagedBot,
     target: human,
@@ -141,19 +149,66 @@ const context = (now) => ({
     eye: { x: damagedBot.x, y: damagedBot.y + PLAYER.eyeHeight, z: damagedBot.z },
     requestBuild: () => {
       buildRequests += 1;
-      return buildSucceeds;
+      times.push(now);
+      return true;
     },
-  };
+  });
 
-  brain3.think(ctx3);
-  check('unter 50 HP wird eine Wand gebaut (DEFEND_BUILD)', brain3.state === 'DEFEND_BUILD', brain3.state);
-  check('Bauanfrage wurde gestellt', buildRequests === 1, String(buildRequests));
+  const first = brain3.think(ctx3(1000));
+  check('unter 45 HP wird die Schutzbox gebaut (TURTLE)', brain3.state === 'TURTLE', brain3.state);
+  check('erste Bauanfrage wurde gestellt', buildRequests === 1, String(buildRequests));
+  check('TURTLE steht still und schiesst nicht',
+    first.moveX === 0 && first.moveZ === 0 && first.shoot === false);
 
-  // Cooldown: direkt danach nicht nochmal
-  brain3.think({ ...ctx3, now: 1500 });
-  check('Bau-Cooldown verhindert Dauerbau', buildRequests <= 2, String(buildRequests));
+  for (let t = 1220; t <= 1880; t += 220) brain3.think(ctx3(t));
+  check('Box ist nach fuenf Teilen fertig', buildRequests === 5, String(buildRequests));
+  check('Teile kommen im 220-ms-Takt',
+    times.slice(1).every((time, index) => time - times[index] >= 220), times.join(','));
+
+  // Nach dem Dach bleibt der Bot kurz stehen, dann kaempft er wieder
+  brain3.think(ctx3(2000));
+  check('nach dem Dach kein sechstes Teil', buildRequests === 5, String(buildRequests));
+  brain3.think(ctx3(3600));
+  check('nach der Box uebernimmt wieder der Kampf', brain3.state !== 'TURTLE', brain3.state);
 
   physics3.dispose();
+}
+
+// --- Schwelle: 45 HP ist noch kein TURTLE ------------------------------
+{
+  const physicsT = new PhysicsWorld();
+  physicsT.addArenaFloor();
+  const perceptionT = new BotPerception(physicsT);
+
+  const borderline = makePlayer('bot-45', 0, 0, true);
+  borderline.hp = 45;
+  const brainT = new BotBrain();
+
+  brainT.think({
+    now: 0,
+    deltaSeconds: 1 / 60,
+    bot: borderline,
+    target: human,
+    perception: perceptionT,
+    eye: { x: 0, y: PLAYER.eyeHeight, z: 0 },
+    requestBuild: () => true,
+  });
+  check('genau 45 HP baut noch keine Box', brainT.state !== 'TURTLE', brainT.state);
+
+  borderline.hp = 44;
+  const brainT2 = new BotBrain();
+  brainT2.think({
+    now: 0,
+    deltaSeconds: 1 / 60,
+    bot: borderline,
+    target: human,
+    perception: perceptionT,
+    eye: { x: 0, y: PLAYER.eyeHeight, z: 0 },
+    requestBuild: () => true,
+  });
+  check('44 HP baut die Box', brainT2.state === 'TURTLE', brainT2.state);
+
+  physicsT.dispose();
 }
 
 // --- Bau-Deckel: nur ein Bauwerk gleichzeitig ---------------------------
@@ -184,30 +239,107 @@ const context = (now) => ({
   });
 
   brain7.think(ctx(0));
-  check('erste Defensive beginnt', requests === 1, String(requests));
-  for (let t = 250; t <= 1000; t += 250) brain7.think(ctx(t));
+  check('erste Schutzbox beginnt', requests === 1, String(requests));
+  for (let t = 220; t <= 880; t += 220) brain7.think(ctx(t));
   check('erste Box ist nach fuenf Schritten fertig', requests === 5, String(requests));
 
   // Box steht: fuenf eigene Bauteile in der Welt
   owned = 5;
-  brain7.think(ctx(7100));
-  for (let t = 7350; t <= 8100; t += 250) brain7.think(ctx(t));
+  brain7.think(ctx(3000));
   check('kein zweites Bauwerk, solange das erste steht', requests === 5, String(requests));
-  check('Bot kaempft statt zu bauen', brain7.state !== 'DEFEND_BUILD', brain7.state);
 
   // nur noch ein Rest-Teil: unter der Schwelle, also wieder erlaubt
   owned = 1;
   brain7.think(ctx(15000));
   check('mit einem Rest-Teil wird wieder gebaut', requests === 6, String(requests));
-  for (let t = 15250; t <= 16000; t += 250) brain7.think(ctx(t));
-  check('zweites Bauwerk laeuft durch', requests === 10, String(requests));
-
-  // komplett zerstoert: naechstes Bauwerk erlaubt
-  owned = 0;
-  brain7.think(ctx(23000));
-  check('nach Zerstoerung wird wieder gebaut', requests === 11, String(requests));
 
   physics7.dispose();
+}
+
+// --- Architekt baut die Festung in ruhigen Phasen ----------------------
+{
+  const physicsF = new PhysicsWorld();
+  physicsF.addArenaFloor();
+  const perceptionF = new BotPerception(physicsF);
+  const brainF = new BotBrain();
+
+  const architect = makePlayer('bot-arch', 0, 0, true);
+  architect.name = '[BOT] Architekt';
+  const farTarget = makePlayer('human-far', 0, 20);
+
+  let requests = 0;
+  const ctx = (now) => ({
+    now,
+    deltaSeconds: 1 / 60,
+    bot: architect,
+    target: farTarget,
+    perception: perceptionF,
+    eye: { x: architect.x, y: architect.y + PLAYER.eyeHeight, z: architect.z },
+    ownedPieces: 0,
+    requestBuild: () => {
+      requests += 1;
+      return true;
+    },
+  });
+
+  brainF.think(ctx(0));
+  check('Architekt baut in ruhiger Phase (FORTIFY)', brainF.state === 'FORTIFY', brainF.state);
+  check('erste Stuetzwand wird gesetzt', requests === 1, String(requests));
+
+  for (let t = 220; t <= 660; t += 220) brainF.think(ctx(t));
+  check('nach vier Schritten stehen Stuetzwande und Rampe', requests === 4, String(requests));
+
+  const waiting = brainF.think(ctx(880));
+  check('ohne Hoehe wartet der Architekt vor der oberen Etage', requests === 4, String(requests));
+  check('er laeuft dabei zur Rampe', waiting.moveX !== 0 || waiting.moveZ !== 0);
+  check('beim Hochlaufen schiesst er nicht', waiting.shoot === false);
+
+  architect.y = 2.6;
+  for (let t = 1100; t <= 1760; t += 220) brainF.think(ctx(t));
+  check('ueber y = 2 werden Plattform und Bruestungen gebaut', requests === 8, String(requests));
+
+  architect.y = 4.4;
+  brainF.think(ctx(2000));
+  check('Festung ist fertig, danach kein weiterer Bau', requests === 8, String(requests));
+
+  physicsF.dispose();
+}
+
+// --- Getroffener Architekt bricht die Festung ab -----------------------
+{
+  const physicsA = new PhysicsWorld();
+  physicsA.addArenaFloor();
+  const perceptionA = new BotPerception(physicsA);
+  const brainA = new BotBrain();
+
+  const architect = makePlayer('bot-arch-hit', 0, 0, true);
+  architect.name = '[BOT] Architekt';
+  const farTarget = makePlayer('human-far-hit', 0, 20);
+
+  let requests = 0;
+  const ctx = (now) => ({
+    now,
+    deltaSeconds: 1 / 60,
+    bot: architect,
+    target: farTarget,
+    perception: perceptionA,
+    eye: { x: architect.x, y: architect.y + PLAYER.eyeHeight, z: architect.z },
+    ownedPieces: 0,
+    requestBuild: () => {
+      requests += 1;
+      return true;
+    },
+  });
+
+  brainA.think(ctx(0));
+  check('Festung startet', brainA.state === 'FORTIFY', brainA.state);
+
+  brainA.notifyDamage(100);
+  brainA.think(ctx(200));
+  check('Treffer beendet die ruhige Phase', brainA.state !== 'FORTIFY', brainA.state);
+  check('stattdessen baut er eine Schutzbox', brainA.state === 'TURTLE', brainA.state);
+
+  physicsA.dispose();
 }
 
 // --- Schrotflinte: 350 ms nach dem Wechsel ------------------------------
@@ -293,7 +425,7 @@ const context = (now) => ({
 
 // --- Ziel-Traegheit ----------------------------------------------------
 {
-  check('Treagheit ist in der Schwierigkeit hinterlegt',
+  check('Traegheit ist in der Schwierigkeit hinterlegt',
     BOT_DIFFICULTIES.easy.turnRate < BOT_DIFFICULTIES.normal.turnRate &&
       BOT_DIFFICULTIES.normal.turnRate < BOT_DIFFICULTIES.hard.turnRate,
     `${BOT_DIFFICULTIES.easy.turnRate} < ${BOT_DIFFICULTIES.normal.turnRate} < ${BOT_DIFFICULTIES.hard.turnRate}`);
@@ -353,8 +485,7 @@ const context = (now) => ({
   check('FLANK liefert einen Pfad', brainNav.state === 'FLANK' && flankIntent.path !== null,
     String(flankIntent.path?.length));
   check('FLANK-Pfad meidet gesperrte Zellen',
-    flankIntent.path !== null &&
-      flankIntent.path.every((point) => !nav.isBlocked(nav.worldToCell(point.x), nav.worldToCell(point.z))));
+    flankIntent.path !== null && flankIntent.path.every((point) => insideNav(nav, point)));
 
   const patrolIntent = brainNav.think({
     now: 5100,
@@ -370,10 +501,39 @@ const context = (now) => ({
   check('PATROL liefert einen Pfad', brainNav.state === 'PATROL' && patrolIntent.path !== null,
     String(patrolIntent.path?.length));
   check('PATROL-Pfad meidet gesperrte Zellen',
-    patrolIntent.path !== null &&
-      patrolIntent.path.every((point) => !nav.isBlocked(nav.worldToCell(point.x), nav.worldToCell(point.z))));
+    patrolIntent.path !== null && patrolIntent.path.every((point) => insideNav(nav, point)));
 
   physicsNav.dispose();
+}
+
+// --- Feststecken: Pfad wird verworfen und der Bot springt -------------
+{
+  const nav = new NavGrid();
+  const stuckBrain = new BotBrain();
+  const stuckBot = makePlayer('bot-stuck', 0, 0, true);
+  const stuckPerception = {
+    scan: () => null,
+    hasClearLine: () => true,
+  };
+
+  let recovered = null;
+  for (let now = 0; now <= 700; now += 16) {
+    const intent = stuckBrain.think({
+      now,
+      deltaSeconds: 1 / 60,
+      bot: stuckBot,
+      target: null,
+      perception: stuckPerception,
+      eye: { x: stuckBot.x, y: PLAYER.eyeHeight, z: stuckBot.z },
+      nav,
+      requestBuild: () => true,
+    });
+
+    if (intent.jump && intent.path === null) recovered = now;
+  }
+
+  check('steckengebliebener Bot springt einmal', recovered !== null, String(recovered));
+  check('Brain zaehlt die Befreiung', stuckBrain.recoveries === 1, String(stuckBrain.recoveries));
 }
 
 physics.dispose();

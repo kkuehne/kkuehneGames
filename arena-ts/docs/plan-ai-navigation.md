@@ -4,6 +4,29 @@ Stand: 2026-12-19 · **Umgesetzt in diesem Lauf** (NavGrid, A*, Wegpunkt-Followe
 Bau-Blueprints, Tests). Der Plan unten bleibt als Grundlage stehen; die Abweichungen
 stehen im Abschnitt „Was anders umgesetzt wurde“.
 
+## Nachtrag 2026-12-20: KI-Upgrade auf der neuen Arena-Map
+
+Die Punkte aus "Offene Punkte" sind erledigt:
+
+- **2-m-Raster mit Ebenen** statt 1 m: `NavGrid` hat jetzt Boden, Deck (4,4 m) und
+  Turmspitze (7,4 m). Begehbare Flaechen kommen aus `ARENA_NAV_DECKS`, Rampen aus
+  `ARENA_NAV_RAMPS` als Kanten zwischen den Ebenen. Der Tunnel-Durchgang bleibt
+  offen, weil feste Hindernisse ueber die Zellmitte geprueft werden (dickere
+  Sperren fuer duenne, gebaute Waende bewusst ueberlappend).
+- **Dynamische Waende** blockieren ihre Ebene (Deck-Wand sperrt nicht den Boden)
+  und nutzen eine Referenzzaehlung, damit eine zerstoerte Wand keine Zelle
+  freigibt, die noch von einer anderen gehalten wird. Gebaute Boeden und Rampen
+  aktualisieren das Raster ebenfalls.
+- **Anti-Feststecken im BotBrain** (nicht mehr im Controller): 450 ms ohne
+  Bewegung mit Pfad -> Pfad verwerfen, einmal springen, neu rechnen.
+- **TURTLE_BOX** ersetzt DEFENSIVE_BOX: unter 45 HP vier Waende plus Dach im
+  220-ms-Takt.
+- **ARCHITEKT_FORTRESS** ersetzt HIGHGROUND_RAMP: drei Stuetzwande, Rampe, Tor
+  auf y > 2, dann Plattform und drei Bruestungen. Am Arena-Rand wird die Basis
+  nach innen geklemmt und die Rampe gedreht.
+- Neue Tests: `pnpm test:arena-nav` (Tunnel, Rampe, Bruecke) und
+  `pnpm test:blueprint` mit schrittweiser Konstruktion ueber das echte
+  `BuildingSystem` inklusive Tor.
 ## Was anders umgesetzt wurde
 
 | Plan | Umsetzung | Warum |

@@ -59,6 +59,32 @@ export interface ArenaRect {
   readonly maxZ: number;
 }
 
+/**
+ * Eine begehbare Decksflaeche fuer das mehrstufige Navigationsraster.
+ *
+ * Das NavGrid kennt Hoehen: Boden, Deck (4,4 m) und Spitze (7,4 m) sind eigene
+ * Ebenen. Eine Ebene entsteht nur dort, wo es wirklich eine Flaeche gibt -
+ * unter einer Bruecke bleibt der Boden frei.
+ */
+export interface ArenaNavDeck {
+  /** Ebene im NavGrid (0 = Boden, 1 = Deck, 2 = Spitze) */
+  readonly layer: number;
+  /** Standhoehe in Weltenheiten */
+  readonly height: number;
+  readonly rects: readonly ArenaRect[];
+  readonly note: string;
+}
+
+/** Rampe als Verbindung zwischen zwei Nav-Ebenen. */
+export interface ArenaNavRamp {
+  readonly id: string;
+  readonly lowLayer: number;
+  readonly highLayer: number;
+  readonly low: { readonly x: number; readonly y: number; readonly z: number };
+  readonly high: { readonly x: number; readonly y: number; readonly z: number };
+  readonly width: number;
+}
+
 /** Truhen-Platz aus dem Layout (y = Standflaeche). */
 export interface ArenaChestAnchor {
   readonly id: string;
@@ -124,6 +150,8 @@ export const BRIDGE = {
 // --- Bausteine ------------------------------------------------------------
 
 const boxes: ArenaBox[] = [];
+/** Rampen zusaetzlich als Nav-Verbindungen (from = Fuss, to = Auflage). */
+const navRamps: ArenaNavRamp[] = [];
 
 function push(box: ArenaBox): ArenaBox {
   boxes.push(box);
@@ -225,6 +253,15 @@ function ramp(
   const yaw = Math.atan2(dx, dz);
   const toDeg = 180 / Math.PI;
 
+  navRamps.push({
+    id,
+    lowLayer: navLayerForHeight(from.y),
+    highLayer: navLayerForHeight(to.y),
+    low: { x: from.x, y: from.y, z: from.z },
+    high: { x: to.x, y: to.y, z: to.z },
+    width,
+  });
+
   return push(
     box(
       id,
@@ -240,6 +277,13 @@ function ramp(
       yaw * toDeg
     )
   );
+}
+
+/** Nav-Ebene zu einer Standhoehe (0 Boden, 1 Deck, 2 Spitze). */
+export function navLayerForHeight(height: number): number {
+  if (height <= 0.6) return 0;
+  if (height <= ARENA_HEIGHTS.deck + 0.6) return 1;
+  return 2;
 }
 
 // --- Wachturm -------------------------------------------------------------
@@ -596,15 +640,96 @@ function collectBlockers(includeRamps: boolean): ArenaRect[] {
 export const ARENA_GROUND_BLOCKERS: readonly ArenaRect[] = collectBlockers(false);
 
 /**
- * Zusaetzlich die Rampenflaechen - fuer die Bot-Navigation.
+ * Bodenhindernisse plus Rampenflaechen - die grobe 2D-Variante.
  *
- * Das NavGrid ist zweidimensional und kennt keine Hoehen. Laeuft ein Bot die
- * Rampe hinauf, folgt er weiter einem Bodenpfad und steht oben am Rand. Unter
- * dem flachen Ende einer Rampe bleibt er dagegen haengen. Deshalb meiden Bots
- * Rampenflaechen einfach - hoch kommen sie ueber die Physik trotzdem, wenn ein
- * Pfad sie ueber die obere Kante fuehrt.
+ * Das mehrstufige `NavGrid` nutzt stattdessen `ARENA_GROUND_BLOCKERS` und
+ * haengt die Rampen als Kanten zwischen den Ebenen ein (`ARENA_NAV_RAMPS`).
+ * Diese Liste bleibt fuer Werkzeuge und Tests, die bewusst nur eine flache
+ * Sperrkarte brauchen.
  */
 export const ARENA_NAV_BLOCKERS: readonly ArenaRect[] = collectBlockers(true);
+
+/**
+ * Begehbare Decksflaechen ueber dem Boden.
+ *
+ * Daraus legt `NavGrid` eigene Ebenen an: Turmdeck, beide Bruecken und die
+ * Seitenplattformen teilen sich die 4,4-m-Ebene, die Turmspitze ist die
+ * 7,4-m-Ebene. Ohne diese Ebenen wuerde ein Bot unter einer Bruecke
+ * entlanglaufen statt sie zu ueberqueren.
+ */
+export const ARENA_NAV_DECKS: readonly ArenaNavDeck[] = [
+  {
+    layer: 1,
+    height: ARENA_HEIGHTS.deck,
+    rects: [
+      // Turmdeck
+      {
+        minX: -TOWER.deckHalf,
+        maxX: TOWER.deckHalf,
+        minZ: -TOWER.deckHalf,
+        maxZ: TOWER.deckHalf,
+      },
+      // Seitenplattformen Ost und West
+      {
+        minX: PLATFORM.centerX - PLATFORM.halfX,
+        maxX: PLATFORM.centerX + PLATFORM.halfX,
+        minZ: -PLATFORM.halfZ,
+        maxZ: PLATFORM.halfZ,
+      },
+      {
+        minX: -PLATFORM.centerX - PLATFORM.halfX,
+        maxX: -PLATFORM.centerX + PLATFORM.halfX,
+        minZ: -PLATFORM.halfZ,
+        maxZ: PLATFORM.halfZ,
+      },
+      // Bruecken (Nord und Sued, je Ost und West)
+      {
+        minX: BRIDGE.fromX,
+        maxX: BRIDGE.toX,
+        minZ: BRIDGE.centerZ - BRIDGE.halfWidth,
+        maxZ: BRIDGE.centerZ + BRIDGE.halfWidth,
+      },
+      {
+        minX: -BRIDGE.toX,
+        maxX: -BRIDGE.fromX,
+        minZ: BRIDGE.centerZ - BRIDGE.halfWidth,
+        maxZ: BRIDGE.centerZ + BRIDGE.halfWidth,
+      },
+      {
+        minX: BRIDGE.fromX,
+        maxX: BRIDGE.toX,
+        minZ: -BRIDGE.centerZ - BRIDGE.halfWidth,
+        maxZ: -BRIDGE.centerZ + BRIDGE.halfWidth,
+      },
+      {
+        minX: -BRIDGE.toX,
+        maxX: -BRIDGE.fromX,
+        minZ: -BRIDGE.centerZ - BRIDGE.halfWidth,
+        maxZ: -BRIDGE.centerZ + BRIDGE.halfWidth,
+      },
+    ],
+    note: 'Turmdeck, zwei Bruecken, zwei Seitenplattformen',
+  },
+  {
+    layer: 2,
+    height: ARENA_HEIGHTS.summit,
+    rects: [
+      {
+        minX: -TOWER.summitHalf,
+        maxX: TOWER.summitHalf,
+        minZ: -TOWER.summitHalf,
+        maxZ: TOWER.summitHalf,
+      },
+    ],
+    note: 'Turmspitze mit goldener Truhe',
+  },
+];
+
+/**
+ * Alle Rampen der Arena als Verbindung zwischen zwei Nav-Ebenen.
+ * Gefuellt von `ramp()` - so kann keine Rampe im Raster fehlen.
+ */
+export const ARENA_NAV_RAMPS: readonly ArenaNavRamp[] = navRamps;
 
 /** Prueft, ob ein Punkt in einer Box liegt (fuer Tests und Werkzeuge). */
 export function pointInsideBox(point: { x: number; y: number; z: number }, item: ArenaBox): boolean {

@@ -118,8 +118,9 @@ async function main() {
       `max ${track.maxCoordinate.toFixed(1)} m vom Zentrum`);
   }
 
-  // Schwelle 2: ein Rest-Teil plus ein neuer Kasten (5) sind maximal 6
-  check('kein Bot stapelt Bauwerke', maxBotPieces <= 6, `${maxBotPieces} Teile`);
+  // Ein Bauwerk pro Bot: Festung 8 Teile, Schutzbox 5, plus hoechstens ein
+  // Rest-Teil aus einem alten Bauwerk.
+  check('kein Bot stapelt Bauwerke', maxBotPieces <= 9, `${maxBotPieces} Teile`);
 
   room.leave(true);
 
