@@ -1,5 +1,5 @@
-import { ARENA_SPAWN_POINTS } from '@arena/shared/map/ArenaLayout';
 import type { BuildPieceType } from '@arena/shared/building/BuildingConfig';
+import type { SpawnPoint } from '@arena/shared/config/GameConfig';
 import {
   DEFAULT_DIFFICULTY,
   getBotDifficulty,
@@ -86,7 +86,11 @@ export class BotManager {
   }
 
   /** Erzeugt die Bots und traegt sie in den Zustand ein. */
-  public spawnAll(state: GameState, count = this.configs.length): void {
+  public spawnAll(
+    state: GameState,
+    count = this.configs.length,
+    spawns: readonly SpawnPoint[] = []
+  ): void {
     const wanted = Math.max(0, Math.floor(count));
 
     for (let index = 0; index < wanted; index += 1) {
@@ -94,8 +98,7 @@ export class BotManager {
       if (this.bots.has(id)) continue;
 
       const config = this.configs[index % this.configs.length]!;
-      const spawn =
-        ARENA_SPAWN_POINTS[(index * 3 + 1) % ARENA_SPAWN_POINTS.length] ?? ARENA_SPAWN_POINTS[0]!;
+      const spawn = this.spawnFor(spawns, index);
 
       const bot = new BotController({
         id,
@@ -137,6 +140,25 @@ export class BotManager {
    */
   public resetPosition(botId: string): void {
     this.bots.get(botId)?.resetPosition();
+  }
+
+  /**
+   * Neue Physikwelt (Rundenwechsel): alle Bots werfen Kapsel und Sensorik weg.
+   * Die Sensoren halten sonst eine Referenz auf die entsorgte Rapier-Welt.
+   */
+  public resetWorld(): void {
+    for (const bot of this.bots.values()) bot.resetWorld();
+  }
+
+  /** Bot an eine neue Stelle setzen (Rundenstart). */
+  public relocate(botId: string, x: number, z: number): void {
+    this.bots.get(botId)?.relocate(x, z);
+  }
+
+  /** Startpunkt aus der Karte; ohne Liste in der Mitte. */
+  private spawnFor(spawns: readonly SpawnPoint[], index: number): SpawnPoint {
+    if (spawns.length === 0) return { x: 0, z: 0 };
+    return spawns[(index * 3 + 1) % spawns.length] ?? spawns[0]!;
   }
 
   /** Aktueller Zustand eines Bots (fuer Tests und Diagnose). */

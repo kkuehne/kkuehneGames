@@ -1,6 +1,6 @@
 ﻿import * as THREE from 'three';
 
-import { CAMERA, NETWORK, PLAYER } from '@arena/shared/config/GameConfig';
+import { CAMERA, NETWORK, PLAYER, WORLD } from '@arena/shared/config/GameConfig';
 import {
   BUILD_ORDER,
   getPieceConfig,
@@ -11,7 +11,12 @@ import { PhysicsWorld, type CharacterHandle } from '@arena/shared/physics/Physic
 import type { Player } from '@arena/shared/schema/GameState';
 import type { GameState } from '@arena/shared/schema/GameState';
 import { clampToArena } from '@arena/shared/utils/ArenaMath';
-import { buildArenaPhysics, buildChestPhysics } from '@arena/shared/map/ArenaLayout';
+import {
+  buildMapChests,
+  buildMapPhysics,
+  generateArenaMap,
+} from '@arena/shared/map/MapGenerator';
+import type { ArenaMap } from '@arena/shared/map/MapTemplates';
 import {
   DEFAULT_WEAPON_ID,
   getWeaponStats,
@@ -39,8 +44,9 @@ import { VfxManager } from '../effects/VfxManager.ts';
 import { AudioManager } from '../audio/AudioManager.ts';
 import { Hud, type ActionHint } from '../ui/Hud.ts';
 import { JoinOverlay } from '../ui/JoinOverlay.ts';
-import { ArenaBuilder } from '../world/ArenaBuilder.ts';
-import { EnvironmentBuilder } from '../graphics/EnvironmentBuilder.ts';
+import { WorldRenderer } from '../map/WorldRenderer.ts';
+import { Minimap, type MinimapPlayer } from '../map/Minimap.ts';
+import { DEFAULT_ENVIRONMENT, EnvironmentBuilder } from '../graphics/EnvironmentBuilder.ts';
 import { RenderPipeline } from '../graphics/RenderPipeline.ts';
 import { BuildController } from '../building/BuildController.ts';
 import { BuildPreview } from '../building/BuildPreview.ts';
@@ -68,7 +74,14 @@ export class GameApp {
   private readonly graphics: RenderPipeline;
   /** Himmel, gebackene Environment-Map und Distanznebel */
   private readonly environment: EnvironmentBuilder;
-  private readonly arena: ArenaBuilder;
+  /** Richtung zur Sonne - wird beim Bau jeder neuen Karte gebraucht */
+  private readonly sunDirection: THREE.Vector3;
+  /** Welt-Renderer der aktuellen Karte (wird pro Runde neu gebaut) */
+  private world: WorldRenderer | null = null;
+  /** Karte, aus der Welt, Physik, Minimap und Loot-Positionen kommen */
+  private map: ArenaMap | null = null;
+  private worldSeed = -1;
+  private readonly minimap = new Minimap();
   private readonly clock = new THREE.Clock();
   /** Waffe in der Egoperspektive (haengt an der Kamera) */
   private readonly viewWeapon: WeaponAttachment;
@@ -140,13 +153,17 @@ export class GameApp {
     // Renderer + EffectComposer (RenderPass, Bloom, OutputPass mit ACES)
     this.graphics = new RenderPipeline(document.body);
 
-    // Himmel und Umgebungslicht backen, Sonnenrichtung fuer den Schattenwurf
-    this.environment = new EnvironmentBuilder(this.graphics.renderer, this.scene);
+    // Himmel und Umgebungslicht backen, Sonnenrichtung fuer den Schattenwurf.
+    // Die 120-m-Karte braucht mehr Sichtweite als die alte 56-m-Arena.
+    this.environment = new EnvironmentBuilder(this.graphics.renderer, this.scene, {
+      ...DEFAULT_ENVIRONMENT,
+      fogNear: 110,
+      fogFar: 300,
+    });
     const { sunDirection } = this.environment.build();
+    this.sunDirection = sunDirection;
 
     window.addEventListener('resize', this.handleResize);
-
-    this.arena = new ArenaBuilder(this.scene, sunDirection);
 
     // Kamera in die Szene, damit die View-Waffe als Kind mitgerendert wird
     this.camera.fov = CAMERA.firstPerson.fov;
@@ -194,6 +211,10 @@ export class GameApp {
           y: this.position.y,
           z: this.position.z,
           grounded: this.grounded,
+          mapSeed: this.worldSeed,
+          mapSize: this.map ? this.map.halfSize * 2 : 0,
+          round: this.network?.state?.round ?? 0,
+          roundEndsAt: this.network?.state?.roundEndsAt ?? 0,
           buildMode: this.buildController.active,
           firstPerson: this.firstPerson,
           hasCharacter: this.character !== null,
@@ -248,16 +269,9 @@ export class GameApp {
   }
 
   public async start(): Promise<void> {
-    this.arena.build();
-
-    // Rapier ist WASM - erst laden, dann Welt bauen
+    // Rapier ist WASM - vor dem ersten Weltaufbau laden. Die Welt selbst
+    // entsteht erst, wenn der Server seinen Karten-Seed geschickt hat.
     await PhysicsWorld.initialize();
-    this.physics = new PhysicsWorld();
-    // Genau dieselbe Funktion wie im Server: Boden, Kisten, Turm, Bruecken,
-    // Tunnel. Damit stimmen die statischen Collider beider Seiten exakt.
-    buildArenaPhysics(this.physics);
-    // Truhen stehen fest und sind auch hier Koerper (sonst laeuft man durch sie)
-    buildChestPhysics(this.physics);
 
     this.input = new InputController(this.graphics.domElement, {
       onPrimaryAction: this.primaryAction,
@@ -298,7 +312,8 @@ export class GameApp {
         playerName,
         GameApp.resolveDifficulty(),
         GameApp.resolveBotCount(),
-        GameApp.resolveUnlockAll()
+        GameApp.resolveUnlockAll(),
+        GameApp.resolveSeed()
       );
     } catch (error) {
       console.error('Verbindung fehlgeschlagen:', error);
@@ -373,6 +388,8 @@ export class GameApp {
 
       this.camera3d.onExplosion(distance);
       this.vfx.explosion(new THREE.Vector3(message.x, message.y, message.z), message.radius);
+      // Explosionen sind auf der Minimap ein dicker Ring
+      this.minimap.addPing(message.x, message.z, true);
     });
 
     this.network.onProjectileImpact((message) => {
@@ -402,8 +419,18 @@ export class GameApp {
       this.hud.setStatus(`KI-Schwierigkeit: ${message.name}`);
     });
 
+    // Neue Runde: die Welt baut sich im naechsten Frame ueber den neuen Seed neu auf
+    this.network.onRoundStarted((message) => {
+      this.hud.hideDeath();
+      this.hud.setStatus(`Neue Karte · Runde ${message.round}`);
+    });
+
     // Mechanik der Mitspieler: Schlitten, Pumpe, Muendungsfeuer
     this.network.onWeaponFired((message) => {
+      // Schuss-Ping auf der Minimap - fuer alle, auch fuer den eigenen Schuss
+      const shooter = this.network?.state?.players.get(message.id);
+      if (shooter) this.minimap.addPing(shooter.x, shooter.z);
+
       if (message.id === this.network?.sessionId) return;
 
       const entity = this.entities.get(message.id);
@@ -456,6 +483,9 @@ export class GameApp {
 
     // Der Zustand kann in den ersten Frames noch unvollstaendig sein.
     if (!state.players || !state.projectiles) return;
+
+    // Neue Karte (erster Frame oder Rundenwechsel): Welt, Physik und Minimap
+    this.ensureWorld(state.mapSeed);
 
     const ownId = this.network.sessionId;
     const players: Player[] = [];
@@ -535,9 +565,107 @@ export class GameApp {
     this.updateRibbons(delta);
     this.vfx.update(delta);
     this.updateCamera(delta);
-    this.arena.update(performance.now() / 1000);
+    this.world?.update(performance.now() / 1000);
+    this.updateMinimap(state);
     this.updateOverlayState();
     this.sendState(delta);
+  }
+
+  // --- Karte --------------------------------------------------------------
+
+  /**
+   * Baut die Welt auf, wenn der Server einen neuen Karten-Seed meldet.
+   *
+   * Der Seed steht im Zustand - dadurch klappt es auch, wenn das Ereignis
+   * `round-started` verloren geht.
+   */
+  private ensureWorld(seed: number): void {
+    if (!seed || seed === this.worldSeed) return;
+    this.worldSeed = seed;
+    this.applyWorld(generateArenaMap(seed));
+  }
+
+  /**
+   * Komplette Welt neu aufbauen: Renderer, Physik, Entity-Caches, Figur.
+   *
+   * Die generierte Karte ist auf Server und Client identisch, deshalb stehen
+   * hier exakt dieselben Collider wie dort.
+   */
+  private applyWorld(map: ArenaMap): void {
+    this.world?.dispose();
+
+    this.map = map;
+    this.world = new WorldRenderer(this.scene, this.sunDirection);
+    this.world.build(map);
+    this.minimap.setMap(map);
+
+    // Alte Collider haengen an der alten Welt - Liste leeren, nicht einzeln loeschen
+    this.pieceBodies.clear();
+    this.physics?.dispose();
+    this.physics = new PhysicsWorld();
+    buildMapPhysics(this.physics, map);
+    buildMapChests(this.physics, map);
+
+    // Alles, was zur alten Karte gehoerte, verschwindet
+    for (const entity of this.lootEntities.values()) entity.dispose();
+    this.lootEntities.clear();
+    for (const entity of this.chestEntities.values()) entity.dispose();
+    this.chestEntities.clear();
+    for (const entity of this.projectiles.values()) entity.dispose();
+    this.projectiles.clear();
+    for (const ribbon of this.ribbons) ribbon.dispose();
+    this.ribbons.clear();
+
+    const me = this.network?.state?.players.get(this.network.sessionId);
+    const start = me ?? map.spawnPoints[0] ?? { x: 0, z: 0 };
+
+    this.character = this.physics.createCharacter({
+      x: start.x,
+      z: start.z,
+      feetY: 0.05,
+      ownerId: this.network?.sessionId ?? 'local',
+    });
+
+    this.position.set(start.x, 0, start.z);
+    this.velocityY = 0;
+    this.grounded = true;
+
+    this.hud.setStatus(`Karte ${map.seed} · ${map.halfSize * 2} × ${map.halfSize * 2} m`);
+  }
+
+  /** Minimap: eigene Position, Blickrichtung, Mitspieler, Truhen, Rundentimer. */
+  private updateMinimap(state: GameState): void {
+    if (!this.map) return;
+
+    const ownId = this.network?.sessionId ?? '';
+    const players: MinimapPlayer[] = [];
+
+    state.players.forEach((player) => {
+      players.push({
+        x: player.x,
+        z: player.z,
+        color: player.color,
+        isBot: player.isBot,
+        alive: player.alive,
+        isSelf: player.id === ownId,
+      });
+    });
+
+    const chests = [...(state.chests?.values() ?? [])].map((chest) => ({
+      x: chest.x,
+      z: chest.z,
+      opened: chest.isOpened,
+    }));
+
+    this.minimap.update({
+      x: this.position.x,
+      z: this.position.z,
+      yaw: this.input?.yaw ?? 0,
+      players,
+      chests,
+      round: state.round ?? 1,
+      roundEndsAt: state.roundEndsAt ?? 0,
+    });
   }
 
   private syncLocalPlayer(entity: PlayerEntity, player: Player): void {
@@ -585,8 +713,11 @@ export class GameApp {
         const dirZ = movement.z / length;
         const cos = Math.cos(input.yaw);
         const sin = Math.sin(input.yaw);
-        // Schwere Waffen bremsen beim Laufen (Sniper 0.8x, Minigun 0.68x)
-        const step = PLAYER.moveSpeed * this.currentWeaponStats().moveSpeedMultiplier * delta;
+        // Sprint (Shift) auf dem Boden, schwere Waffen bremsen
+        // (Sniper 0.8x, Minigun 0.68x) - beides multipliziert sich.
+        const sprint = input.sprinting ? PLAYER.sprintMultiplier : 1;
+        const step =
+          PLAYER.moveSpeed * this.currentWeaponStats().moveSpeedMultiplier * sprint * delta;
 
         desiredX = (dirX * cos + dirZ * sin) * step;
         desiredZ = (-dirX * sin + dirZ * cos) * step;
@@ -631,7 +762,7 @@ export class GameApp {
 
       const beforeX = this.position.x;
       const beforeZ = this.position.z;
-      clampToArena(this.position, PLAYER.radius);
+      clampToArena(this.position, PLAYER.radius, WORLD.halfSize);
 
       if (beforeX !== this.position.x || beforeZ !== this.position.z) {
         physics.setCharacterPosition(character, this.position.x, this.position.y, this.position.z);
@@ -1269,6 +1400,7 @@ export class GameApp {
     const stats = this.currentWeaponStats();
     const hints: ActionHint[] = [
       { keys: ['WASD'], label: 'Laufen' },
+      { keys: ['Shift'], label: 'Sprint', active: Boolean(this.input?.sprinting) },
       { keys: ['Leertaste'], label: 'Springen' },
       { keys: ['1–6'], label: 'Waffe' },
       { keys: ['R'], label: 'Nachladen' },
@@ -1278,11 +1410,11 @@ export class GameApp {
     ];
 
     if (stats.zoomFov > 0) {
-      hints.push({ keys: ['Shift'], label: 'Zielfernrohr', active: this.scoped });
+      hints.push({ keys: ['F'], label: 'Zielfernrohr', active: this.scoped });
     }
 
     if (stats.spinUpMs > 0) {
-      hints.push({ keys: ['Shift'], label: 'Vorwärmen', active: this.spinHeld });
+      hints.push({ keys: ['F'], label: 'Vorwärmen', active: this.spinHeld });
     }
 
     this.hud.setActions(hints);
@@ -1374,6 +1506,15 @@ export class GameApp {
     const configured = new URLSearchParams(window.location.search).get('unlock');
     if (configured === null) return undefined;
     return configured === '1' || configured === 'true';
+  }
+
+  /** Feste Karte: ?seed=12345 (sonst wuerfelt der Server). */
+  private static resolveSeed(): number | undefined {
+    const configured = new URLSearchParams(window.location.search).get('seed');
+    if (configured === null) return undefined;
+
+    const parsed = Number(configured);
+    return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : undefined;
   }
 
   private static resolveServerUrl(): string {

@@ -13,6 +13,7 @@
     "typecheck": "pnpm -r typecheck",
     "test": "node scripts/smoke-test.mjs",
     "test:nav": "node scripts/nav-smoke.mjs",
+    "test:round": "node scripts/map-round.smoke.mjs",
     "test:pathing": "tsx --tsconfig ./tsconfig.base.json scripts/pathing.test.ts",
     "test:arena-nav": "tsx --tsconfig ./tsconfig.base.json scripts/nav-arena.test.ts",
     "test:blueprint": "tsx --tsconfig ./tsconfig.base.json scripts/blueprint.test.ts",
@@ -23,7 +24,8 @@
     "test:building": "tsx --tsconfig ./tsconfig.base.json scripts/build-snap.test.ts",
     "test:physics": "tsx --tsconfig ./tsconfig.base.json scripts/physics.test.ts",
     "test:brain": "tsx --tsconfig ./tsconfig.base.json scripts/bot-brain.test.ts",
-    "test:map": "tsx --tsconfig ./tsconfig.base.json scripts/map.test.ts"
+    "test:map": "tsx --tsconfig ./tsconfig.base.json scripts/map.test.ts",
+    "test:world": "tsx --tsconfig ./tsconfig.base.json scripts/world.test.ts"
   },
   "devDependencies": {
     "colyseus.js": "^0.16.0",

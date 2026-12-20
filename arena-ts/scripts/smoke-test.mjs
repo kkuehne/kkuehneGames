@@ -402,53 +402,81 @@ async function main() {
   await waitFor('leicht im Zustand', () => botRoom.state.difficulty === 'easy', 2500).catch(() => null);
   check('auch leicht ist waehlbar', botRoom.state.difficulty === 'easy', botRoom.state.difficulty);
 
-  // Bewegen sie sich?
+  // Bewegen sie sich? Ueber 6 s gemessen - ein Bot, der gerade schiesst oder
+  // sich einbaut (TURTLE), steht auch mal zwei Sekunden still.
   const startPositions = new Map();
   allBots.forEach((bot) => startPositions.set(bot.id, { x: bot.x, z: bot.z }));
-  await sleep(1200);
+  await sleep(6000);
 
   let moved = 0;
   botRoom.state.players.forEach((player) => {
     if (!player.isBot) return;
     const start = startPositions.get(player.id);
     if (!start) return;
-    if (Math.hypot(player.x - start.x, player.z - start.z) > 0.5) moved += 1;
+    if (Math.hypot(player.x - start.x, player.z - start.z) > 1) moved += 1;
   });
   check('Bots bewegen sich durch die Arena', moved >= 2, `${moved} von 3`);
 
-  // Einen Bot erlegen: sechs Pistolentreffer (18 Schaden)
-  const victim = [...botRoom.state.players.values()].find((player) => player.isBot);
-  const myScoreBefore = botRoom.state.players.get(botRoom.sessionId).score;
+  // Einen Bot erlegen: ein Sniper-Treffer (105 Schaden) beendet ihn sofort.
+  // Auf der grossen Karte kaempfen die Bots auch gegeneinander - angezielt wird
+  // deshalb jeweils der naechste lebende Bot. Geprueft wird die Regel, nicht die
+  // Identitaet des Opfers: genau ein Punkt, und zwar fuer den Schuetzen.
+  const scoresBefore = new Map(
+    [...botRoom.state.players.values()].map((player) => [player.id, player.score])
+  );
+  const myScoreBefore = scoresBefore.get(botRoom.sessionId) ?? 0;
+  const eliminations = [];
+  botRoom.onMessage('player-eliminated', (message) => eliminations.push(message));
 
-  let hits = 0;
-  for (let attempt = 0; attempt < 24 && victim.hp > 0; attempt += 1) {
-    // direkt vor den Bot stellen und feuern
-    botRoom.send('state', { x: victim.x, y: 0, z: victim.z + 1.8, ry: 0 });
-    await sleep(60);
-    botRoom.send('shoot', { x: victim.x, y: 1.15, z: victim.z + 1.8, dx: 0, dy: 0, dz: -1 });
-    await sleep(240);
-    if (victim.hp < (hits === 0 ? 100 : 100 - hits * 18) + 1) hits += 1;
+  const myScore = () => botRoom.state.players.get(botRoom.sessionId).score;
 
-    const me = botRoom.state.players.get(botRoom.sessionId);
-    if (me.ammo === 0) {
-      botRoom.send('reload', {});
-      await sleep(900);
-    }
+  botRoom.send('switch-weapon', { weaponId: 'sniper' });
+  await sleep(300);
+
+  for (let attempt = 0; attempt < 8 && myScore() === myScoreBefore; attempt += 1) {
+    const target = [...botRoom.state.players.values()].find((player) => player.isBot && player.alive);
+    if (!target) break;
+
+    // 0,9 m vor dem Bot: keine Wand eines Bot-Bauwerks (TURTLE-Box) passt dazwischen
+    botRoom.send('state', { x: target.x, y: 0, z: target.z + 0.9, ry: 0 });
+    await sleep(80);
+    // zoom: true -> Zielfernrohr-Streuung (0,001 rad), der Treffer sitzt
+    botRoom.send('shoot', {
+      x: target.x,
+      y: 1.15,
+      z: target.z + 0.9,
+      dx: 0,
+      dy: 0,
+      dz: -1,
+      zoom: true,
+    });
+    await sleep(420);
   }
 
-  check('Bot nimmt Schaden', victim.hp < 100, String(victim.hp));
-
-  await waitFor('Bot wird eliminiert', () => victim.alive === false, 6000).catch(() => null);
-  check('Bot wird bei 0 HP eliminiert', victim.alive === false && victim.hp === 0,
-    `${victim.hp} HP / alive=${victim.alive}`);
-
   const meAfter = botRoom.state.players.get(botRoom.sessionId);
-  check('Abschuss gibt genau einen Punkt', meAfter.score === myScoreBefore + 1,
-    `${myScoreBefore} -> ${meAfter.score}`);
+  const kill = eliminations.find((message) => message.byId === botRoom.sessionId);
+  const victim = kill ? botRoom.state.players.get(kill.id) : null;
 
-  await waitFor('Bot wird wiederbelebt', () => victim.alive === true, 6000).catch(() => null);
-  check('Bot lebt nach drei Sekunden wieder', victim.alive === true && victim.hp === 100,
-    `${victim.hp} HP / alive=${victim.alive}`);
+  check('eigener Abschuss wird gemeldet', Boolean(kill), kill ? `${kill.name}` : 'keine Meldung');
+  check(
+    'Abschuss gibt genau einen Punkt',
+    meAfter.score === myScoreBefore + 1,
+    `${myScoreBefore} -> ${meAfter.score}`
+  );
+  check(
+    'Eliminierter Bot liegt bei 0 HP',
+    Boolean(victim) && victim.alive === false && victim.hp === 0,
+    victim ? `${victim.hp} HP / alive=${victim.alive}` : 'kein Opfer'
+  );
+
+  await waitFor('Bot wird wiederbelebt', () => Boolean(victim) && victim.alive === true, 6000).catch(
+    () => null
+  );
+  check(
+    'Bot lebt nach drei Sekunden wieder',
+    Boolean(victim) && victim.alive === true && victim.hp === 100,
+    victim ? `${victim.hp} HP / alive=${victim.alive}` : 'kein Opfer'
+  );
 
   botRoom.leave(true);
 

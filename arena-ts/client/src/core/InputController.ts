@@ -88,9 +88,14 @@ export class InputController {
     return this.leftDown;
   }
 
-  /** Shift gehalten? Zielfernrohr beim Scharfschuetzen. */
-  public get aiming(): boolean {
+  /** Shift gehalten? Sprint - schneller laufen (nur mit Bewegung). */
+  public get sprinting(): boolean {
     return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+  }
+
+  /** F gehalten? Zielfernrohr (Sniper) bzw. Vorwaermen (Minigun). */
+  public get aiming(): boolean {
+    return this.keys.has('KeyF');
   }
 
   /** Empfindlichkeit skalieren (1 = normal, 0.45 = Zielfernrohr). */

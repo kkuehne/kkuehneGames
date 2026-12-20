@@ -48,6 +48,12 @@
       <!-- Kontextabhaengige Aktionsleiste, wird von Hud.setActions() gefuellt -->
       <div id="actionBar" class="action-bar"></div>
 
+      <!-- Kompakte runde Minimap: Bauwerke, Blickrichtung, Mitspieler, Schuss-Pings -->
+      <section id="minimap" aria-label="Minimap">
+        <canvas id="minimapCanvas" width="360" height="360"></canvas>
+        <span id="minimapMeta">Runde 1 · 4:00</span>
+      </section>
+
       <!-- Hitze der Minigun, direkt unter dem Fadenkreuz -->
       <div id="heatBar" class="heat-bar hidden"><div id="heatFill"></div></div>
 

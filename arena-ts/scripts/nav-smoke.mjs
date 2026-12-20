@@ -21,6 +21,11 @@ const DURATION_MS = 20000;
 const MIN_DISTANCE = 12;
 /** So lange darf ein lebender Bot hoechstens stehen (ms). */
 const MAX_STALL_MS = 4000;
+/**
+ * Kante der gespielten Welt: 120 x 120 m, also 60 m Halbbreite. Der Bot darf
+ * den Rand nicht ueberschreiten (vorher 28 m - die feste Alt-Arena).
+ */
+const ARENA_LIMIT = 59.4;
 
 const failures = [];
 
@@ -79,7 +84,7 @@ async function main() {
       const track = tracks.get(bot.id);
       if (!track) continue;
 
-      if (Math.abs(bot.x) > 27.6 || Math.abs(bot.z) > 27.6) track.outside = true;
+      if (Math.abs(bot.x) > ARENA_LIMIT || Math.abs(bot.z) > ARENA_LIMIT) track.outside = true;
       track.maxCoordinate = Math.max(track.maxCoordinate, Math.abs(bot.x), Math.abs(bot.z));
 
       // Tote Bots respawnen irgendwo - nicht als Bewegung oder Stillstand werten

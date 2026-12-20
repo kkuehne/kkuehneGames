@@ -2,25 +2,25 @@
 import { Room } from '@colyseus/core';
 
 import {
-  ARENA,
   NETWORK,
   PLAYER,
   PLAYER_COLORS,
   PROJECTILE,
   RESPAWN,
   ROOM,
-  type CrateDefinition,
+  ROUND,
+  WORLD,
 } from '@arena/shared/config/GameConfig';
+import { clamp, randomSpawnFrom } from '@arena/shared/utils/ArenaMath';
 import {
-  ARENA_CRATES,
-  ARENA_GROUND_BLOCKERS,
-  ARENA_NAV_DECKS,
-  ARENA_NAV_RAMPS,
-  ARENA_SPAWN_POINTS,
-  buildChestPhysics,
-  buildArenaPhysics,
-} from '@arena/shared/map/ArenaLayout';
-import { clamp, isInsideCrate, randomSpawn } from '@arena/shared/utils/ArenaMath';
+  buildMapChests,
+  buildMapPhysics,
+  describeMap,
+  generateArenaMap,
+  normalizeSeed,
+  randomMapSeed,
+} from '@arena/shared/map/MapGenerator';
+import type { ArenaMap } from '@arena/shared/map/MapTemplates';
 import { pieceBounds } from '@arena/shared/building/BuildingMath';
 import {
   alignBuildAim,
@@ -93,6 +93,8 @@ export interface JoinOptions {
    * Im normalen Spiel kommen Sniper, Minigun und Rakete aus Truhen.
    */
   unlockAll?: boolean;
+  /** Fester Karten-Seed (Tests, Wiederholung einer Karte); sonst zufaellig */
+  seed?: number;
 }
 
 /** Nachricht zum Umschalten der Schwierigkeit */
@@ -111,13 +113,13 @@ const isFiniteNumber = (value: unknown): value is number =>
  * Respawn rechnet ausschliesslich diese Klasse.
  */
 export class GameRoom extends Room<GameState> {
-  private readonly crates: readonly CrateDefinition[] = ARENA_CRATES;
   private readonly inventories = new Map<string, WeaponInventory>();
   private readonly building = new BuildingSystem();
-  /** Begehbares Raster fuer die Bot-Navigation (Kisten + Waende) */
-  private readonly nav = new NavGrid();
+  /** Begehbares Raster fuer die Bot-Navigation (Kisten, Bauwerke, Decks) */
+  private readonly nav = new NavGrid(WORLD.halfSize);
   private readonly bots = new BotManager();
-  /** Truhen und Loot-Items der Arena */
+  /** Aktuelle Karte (Seed-generiert) - Server und Client bauen identisch daraus */
+  private map: ArenaMap = generateArenaMap(1);
   private physics: PhysicsWorld | null = null;
   private loot!: LootManager;
   private readonly characterHandles = new Map<string, CharacterHandle>();
@@ -130,6 +132,8 @@ export class GameRoom extends Room<GameState> {
   private joinedCount = 0;
   /** Testmodus: alle Waffen frei (Join-Option `unlockAll`) */
   private unlockAll = false;
+  /** Eine neue Runde wurde angefordert - wird im naechsten Tick ausgefuehrt */
+  private roundRequested = false;
 
   public override async onCreate(options: JoinOptions = {}): Promise<void> {
     this.setState(new GameState());
@@ -138,35 +142,31 @@ export class GameRoom extends Room<GameState> {
     this.setPatchRate(1000 / ROOM.patchRateHz);
     this.setSimulationInterval((deltaMs) => this.simulate(deltaMs / 1000), 1000 / ROOM.simulationHz);
 
-    // Autoritative Physik: statische Hindernisse der Arena
+    // Autoritative Physik: Rapier ist WASM und muss vor der Welt geladen sein
     await PhysicsWorld.initialize();
-    this.physics = new PhysicsWorld();
-    // Dieselbe Funktion wie im Client - Turm, Bruecken, Tunnel und Kisten
-    // sind damit auf beiden Seiten zwangslaeufig identisch.
-    buildArenaPhysics(this.physics);
 
-    // Navigationsraster: 2-m-Zellen, Boden + Deck + Turmspitze. Kisten und
-    // Bauwerke blockieren den Boden, die Rampen verbinden die Ebenen.
-    this.nav.rebuild(this.crates, ARENA_GROUND_BLOCKERS, {
-      decks: ARENA_NAV_DECKS,
-      ramps: ARENA_NAV_RAMPS,
-    });
+    // Karte wuerfeln (oder den Seed aus den Join-Optionen nehmen) und aufbauen.
+    // Dieselben Funktionen baut der Client - Collider, Deckung und Truhen sind
+    // damit auf beiden Seiten zwangslaeufig identisch.
+    const seed = typeof options.seed === 'number' ? options.seed : randomMapSeed();
+    this.rebuildWorld(seed);
 
     // Truhen und Loot (Schema fuellt sich dabei selbst)
-    this.loot = new LootManager(this.state);
+    this.loot = new LootManager(this.state, this.map);
     this.loot.onChestOpened((chest) => {
       this.broadcast('chest-opened', chest);
     });
-
-    // Truhen sind ebenfalls statisch und in beiden Welten gleich
-    buildChestPhysics(this.physics);
 
     const botCount = typeof options.bots === 'number' ? options.bots : 3;
     const difficulty = isBotDifficultyId(options.difficulty) ? options.difficulty : DEFAULT_DIFFICULTY;
 
     this.bots.setDifficulty(difficulty);
     this.state.difficulty = difficulty;
-    this.bots.spawnAll(this.state, botCount);
+    this.bots.spawnAll(this.state, botCount, this.map.botSpawns);
+
+    this.state.round = 1;
+    this.state.roundEndsAt = Date.now() + ROUND.lengthMs;
+    console.log(`[GameRoom] Runde 1 startet - ${describeMap(this.map)}`);
 
     this.onMessage('state', (client: Client, message: PlayerStateMessage) => {
       this.handleState(client, message);
@@ -203,13 +203,116 @@ export class GameRoom extends Room<GameState> {
     this.onMessage('interact', (client: Client) => {
       this.handleInteract(client);
     });
+
+    // Neue Runde erzwingen (jede Person im Raum darf das - Heimnetz-Spiel)
+    this.onMessage('new-round', (client: Client) => {
+      if (!this.state.players.has(client.sessionId)) return;
+      this.roundRequested = true;
+    });
+  }
+
+  // --- Welt und Runden ----------------------------------------------------
+
+  /**
+   * Baut Karte, Physik und NavGrid fuer einen Seed neu auf.
+   *
+   * Alte Collider und Figurenkapseln haengen an der alten Rapier-Welt und
+   * werden verworfen - die Aufrufer erzeugen die Kapseln danach neu.
+   */
+  private rebuildWorld(seed: number): void {
+    this.map = generateArenaMap(seed);
+    this.state.mapSeed = this.map.seed;
+
+    // Sensoren der Bots zeigen auf die alte Welt
+    this.bots.resetWorld();
+
+    this.characterHandles.clear();
+    this.pieceColliders.clear();
+    this.physics?.dispose();
+
+    const physics = new PhysicsWorld();
+    buildMapPhysics(physics, this.map);
+    buildMapChests(physics, this.map);
+    this.physics = physics;
+
+    // Navigationsraster: 2-m-Zellen, Boden + alle Decks, Rampen als Kanten
+    this.nav.rebuild(this.map.crates, this.map.blockers, {
+      decks: this.map.decks,
+      ramps: this.map.ramps,
+    });
+  }
+
+  /**
+   * Rundenstart: neuer Seed, neue Karte, neue Collider, neue Truhen, alle
+   * Spieler und Bots an die neuen Startpunkte.
+   */
+  private beginRound(seed: number, resetScores: boolean): void {
+    const now = Date.now();
+
+    this.rebuildWorld(seed);
+
+    // Bauteile der alten Runde verschwinden mit ihrer Welt
+    this.building.clear();
+    for (const id of [...this.state.buildings.keys()]) this.state.buildings.delete(id);
+    this.pieceCountByOwner.clear();
+
+    for (const id of [...this.state.projectiles.keys()]) this.state.projectiles.delete(id);
+
+    // Truhen und Loot an die neuen Positionen
+    this.loot.reset(this.map);
+
+    this.state.players.forEach((player) => {
+      if (resetScores) player.score = 0;
+
+      const spawn = randomSpawnFrom(player.isBot ? this.map.botSpawns : this.map.spawnPoints);
+
+      player.x = spawn.x;
+      player.y = 0;
+      player.z = spawn.z;
+      player.ry = Math.atan2(spawn.x, spawn.z);
+      player.hp = PLAYER.maxHp;
+      player.shield = 0;
+      player.alive = true;
+      player.respawnAt = 0;
+      player.weaponMask = this.unlockAll ? ALL_WEAPON_MASK : STARTER_WEAPON_MASK;
+
+      if (player.isBot) {
+        this.bots.relocate(player.id, spawn.x, spawn.z);
+        this.bots.onRespawn(player.id);
+        return;
+      }
+
+      const inventory = this.inventories.get(player.id);
+      if (inventory) {
+        inventory.reset();
+        this.syncWeaponState(player, inventory);
+      }
+
+      this.characterHandles.set(
+        player.id,
+        this.physics!.createCharacter({ x: spawn.x, z: spawn.z, feetY: 0, ownerId: player.id })
+      );
+    });
+
+    this.state.round += 1;
+    this.state.roundEndsAt = now + ROUND.lengthMs;
+
+    this.broadcast('round-started', {
+      seed: this.state.mapSeed,
+      round: this.state.round,
+    });
+
+    console.log(`[GameRoom] Runde ${this.state.round} - ${describeMap(this.map)}`);
   }
 
   public override onJoin(client: Client, options: JoinOptions = {}): void {
     this.joinedCount += 1;
 
     const spawn =
-      ARENA_SPAWN_POINTS[(this.joinedCount - 1) % ARENA_SPAWN_POINTS.length] ?? ARENA_SPAWN_POINTS[0]!;
+      this.map.spawnPoints[(this.joinedCount - 1) % this.map.spawnPoints.length] ?? {
+        x: 0,
+        z: 0,
+      };
 
     const player = new Player();
     player.id = client.sessionId;
@@ -286,9 +389,9 @@ export class GameRoom extends Room<GameState> {
     if (!player || !player.alive) return;
     if (!message) return;
 
-    if (isFiniteNumber(message.x)) player.x = clamp(message.x, -ARENA.halfSize, ARENA.halfSize);
-    if (isFiniteNumber(message.y)) player.y = clamp(message.y, 0, ARENA.halfSize);
-    if (isFiniteNumber(message.z)) player.z = clamp(message.z, -ARENA.halfSize, ARENA.halfSize);
+    if (isFiniteNumber(message.x)) player.x = clamp(message.x, -WORLD.halfSize, WORLD.halfSize);
+    if (isFiniteNumber(message.y)) player.y = clamp(message.y, 0, 24);
+    if (isFiniteNumber(message.z)) player.z = clamp(message.z, -WORLD.halfSize, WORLD.halfSize);
     if (isFiniteNumber(message.ry)) player.ry = message.ry;
 
     // Der Server folgt der Clientposition mit einer echten Kapsel, damit
@@ -514,6 +617,20 @@ export class GameRoom extends Room<GameState> {
   // --- Simulation ---------------------------------------------------------
   private simulate(deltaSeconds: number): void {
     const now = Date.now();
+
+    // Rundenwechsel zuerst: er tauscht Welt, Karte und Collider aus. Danach
+    // darf in diesem Tick nichts mehr mit der alten Welt gerechnet werden.
+    if (this.roundRequested) {
+      this.roundRequested = false;
+      this.beginRound(randomMapSeed(), true);
+      return;
+    }
+
+    if (this.state.roundEndsAt > 0 && now >= this.state.roundEndsAt) {
+      this.beginRound(randomMapSeed(), true);
+      return;
+    }
+
     const physics = this.physics;
     const finished: string[] = [];
 
@@ -757,8 +874,8 @@ export class GameRoom extends Room<GameState> {
 
   private projectileLeftArena(projectile: Projectile): boolean {
     return (
-      Math.abs(projectile.x) > ARENA.halfSize ||
-      Math.abs(projectile.z) > ARENA.halfSize ||
+      Math.abs(projectile.x) > WORLD.halfSize ||
+      Math.abs(projectile.z) > WORLD.halfSize ||
       projectile.y < 0 ||
       projectile.y > PROJECTILE.maxHeight
     );
@@ -804,7 +921,7 @@ export class GameRoom extends Room<GameState> {
   }
 
   private respawn(player: Player): void {
-    const spawn = randomSpawn();
+    const spawn = randomSpawnFrom(player.isBot ? this.map.botSpawns : this.map.spawnPoints);
 
     player.x = spawn.x;
     player.y = 0;

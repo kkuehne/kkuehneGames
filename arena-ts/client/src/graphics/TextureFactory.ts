@@ -11,7 +11,7 @@ import type { ArenaSurface } from '@arena/shared/map/ArenaLayout';
  * vier Materialsätze anfassen.
  *
  * Die Texturen sind auf Weltmasse ausgelegt: die Modelle skalieren ihre UVs in
- * `ArenaBuilder` auf `WORLD_TILE` Meter pro Kachel, deshalb sieht eine 14 m
+ * `WorldRenderer` auf `WORLD_TILE` Meter pro Kachel, deshalb sieht eine 14 m
  * breite Plattform genauso aus wie ein 0,6 m Pfeiler.
  */
 

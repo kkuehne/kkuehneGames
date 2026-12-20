@@ -15,6 +15,8 @@
     "./building/BuildSnapping": "./building/BuildSnapping.ts",
     "./ai/BotDifficulty": "./ai/BotDifficulty.ts",
     "./map/ArenaLayout": "./map/ArenaLayout.ts",
+    "./map/MapTemplates": "./map/MapTemplates.ts",
+    "./map/MapGenerator": "./map/MapGenerator.ts",
     "./physics/PhysicsWorld": "./physics/PhysicsWorld.ts"
   },
   "scripts": {

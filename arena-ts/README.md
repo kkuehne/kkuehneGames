@@ -36,7 +36,9 @@ Rechner, auf dem die Seite geladen wurde. Abweichender Server:
 arena-ts/
 ├── shared/                     von Server UND Client benutzt
 │   ├── config/GameConfig.ts    alle Zahlen: Speed, Schaden, Respawn
-│   ├── map/ArenaLayout.ts      die Arena: Turm, Bruecken, Tunnel, Kisten, Truhen
+│   ├── map/MapGenerator.ts     seed-basierte 120-m-Karte: Bauwerke, Deckung, Spawns
+│   ├── map/MapTemplates.ts     Bausteine, Props, Laufwege, MapDraft
+│   ├── map/ArenaLayout.ts      Alt-Arena (Werkzeugkarte) fuer Tests
 │   ├── schema/GameState.ts     Colyseus-Schema: GameState, Player, Projectile
 │   ├── weapons/WeaponTypes.ts  WeaponStats + WEAPONS (pistol, shotgun, blaster)
 │   ├── building/BuildingConfig.ts  Raster, Bauteil-Typen, Einrasten
@@ -67,7 +69,9 @@ arena-ts/
 │       ├── graphics/RenderPipeline.ts   Renderer + EffectComposer (Bloom, ACES)
 │       ├── graphics/TextureFactory.ts   prozedurale PBR-Texturen (Canvas)
 │       ├── graphics/EnvironmentBuilder.ts  Sky, PMREM-Environment, Nebel
-│       ├── world/ArenaBuilder.ts   Meshes der Arena aus dem Layout
+│       ├── map/WorldRenderer.ts   Meshes der Karte, InstancedMesh fuer Deckung
+│       ├── map/Minimap.ts         runde Minimap: Umrisse, Blips, Schuss-Pings
+│       ├── world/ArenaBuilder.ts   Alt-Name, reicht an WorldRenderer weiter
 │       ├── entities/PlayerEntity.ts  Figur + Namensschild + Lebensbalken
 │       ├── entities/HealthBar3D.ts   wiederverwendbarer 3D-Lebensbalken
 │       ├── weapons/WeaponAttachment.ts Waffe am Traeger: Mechanik und Animation
@@ -85,7 +89,9 @@ arena-ts/
 │       ├── building/BuildPreview.ts    halbtransparente Vorschau
 │       ├── building/BuildingView.ts    platzierte Bauteile aus dem Zustand
 │       └── ui/Hud.ts           HP, Punkte, Waffe/Munition, Baumodus, Todes-Overlay
-└── scripts/smoke-test.mjs      automatischer Test mit zwei echten Clients
+├── scripts/smoke-test.mjs      automatischer Test mit zwei echten Clients
+├── scripts/world.test.ts       Generator, Spawns, Truhen, Laufwege, Collider
+└── scripts/map-round.smoke.mjs Rundenwechsel am echten Server
 ```
 
 ## Klassen und ihre Aufgaben
@@ -94,8 +100,11 @@ arena-ts/
 | --- | --- | --- |
 | `GameApp` | Schleife, Kamera, eigene Bewegung, Entities zusammenhalten | Colyseus-Details || `NetworkManager` | Verbindung, `state`/`shoot`/`switch-weapon`/`reload` senden, Ereignisse | Three.js |
 | `InputController` | Tastatur, Maus, Pointer Lock, Waffenwechsel-Tasten | Spielregeln |
-| `ArenaLayout` | Turm, Brücken, Tunnel, Kisten, Truhen – eine Liste, aus der **beide** Seiten bauen | Three.js, Rapier |
-| `ArenaBuilder` | Meshes der Arena aus dem Layout, Welt-UVs, Sonnenlicht, Tunnellampen | Netzwerk |
+| `ArenaLayout` | Alt-Arena: Turm, Brücken, Tunnel, Kisten, Truhen (Werkzeugkarte) | Three.js, Rapier |
+| `generateArenaMap` | würfelt aus einem Seed Bauwerke, Deckung, Spawns und Truhen der 120-m-Karte | Three.js, Rapier |
+| `WorldRenderer` | Meshes der Karte, bündelt Deckung und Deko in `InstancedMesh` | Netzwerk |
+| `Minimap` | runde Karte im HUD: Umrisse, Blickkegel, Blips, Schuss-Pings | Spielregeln |
+| `ArenaBuilder` | Alt-Name für `WorldRenderer` (bleibt für bestehende Importe) | Netzwerk |
 | `TextureFactory` | prozedurale PBR-Texturen (Beton, Metall, Holz, Gold) als Canvas | Spielregeln |
 | `EnvironmentBuilder` | Sky → PMREM-Environment, Himmelsverlauf, Distanznebel | Netzwerk |
 | `RenderPipeline` | Renderer, `EffectComposer` mit Bloom und ACES-Ausgabe | Spielregeln |
@@ -150,33 +159,96 @@ dem `PMREMGenerator` zu einer Environment-Map und setzt sie als
 `scene.environment` (Intensität 0,5). Metall, Gold und die Waffen spiegeln
 damit den echten Himmel. Der sichtbare Hintergrund ist ein prozeduraler
 Himmelsverlauf mit Sonnenschein – er bleibt unter der Bloom-Schwelle, damit
-nicht der ganze Himmel milchig aufleuchtet. Ein linearer Nebel (68 → 205 m)
-gibt der Arena Tiefe. Die Sonnenrichtung aus dem Himmel steuert auch das
+nicht der ganze Himmel milchig aufleuchtet. Ein linearer Nebel (110 → 300 m)
+gibt der 120-m-Karte Tiefe. Die Sonnenrichtung aus dem Himmel steuert auch das
 Richtungslicht, Schatten und Glanz liegen also auf derselben Seite.
 
-## Arena-Map
+## Karte: 120 × 120 m aus einem Seed
 
-`shared/map/ArenaLayout.ts` ist die eine Wahrheit über die Karte: 80 Boxen
-(Position, halbe Kanten, Neigung, Drehung, Material, Rolle) plus acht Kisten,
-sechs Truhen, zehn Startpunkte und drei feste Waffen-Spawns. Server und Client
-bauen ihre Rapier-Welt mit derselben Funktion (`buildArenaPhysics` +
-`buildChestPhysics`), damit die statischen Collider nicht auseinanderlaufen
-können – der Test `pnpm test:map` vergleicht beide Welten über 169 Raycasts.
+Die gespielte Arena ist **120 × 120 m** groß und wird bei jeder Runde neu
+gewürfelt. Ein `mapSeed` (uint32) läuft durch einen **Mulberry32**-Generator;
+derselbe Seed liefert auf Server und Client **exakt dieselbe** Karte. Beide
+bauen ihre Rapier-Welt mit derselben Funktion (`buildMapPhysics` +
+`buildMapChests`), deshalb können die statischen Collider nicht auseinanderlaufen.
+`pnpm test:world` vergleicht beide Welten über 169 Raycasts und prüft den
+Determinismus (gleicher Seed = gleiche Karte, anderer Seed = andere Karte).
 
-Die Karte ist punktsymmetrisch (180°) und in X und Z gespiegelt:
+```
+generateArenaMap(seed)          shared/map/MapGenerator.ts
+├── SeededRandom                Mulberry32 + fork(salt) je Sektor
+├── buildCore                   Wachturm, Tunnel, zwei Brücken, zwei Plattformen
+├── 8 Aussensektoren (3 × 3 à 40 m)
+│   ├── bunker | tunnel | bridge | watchpost     je zweimal, gedreht (0/90/180/270)
+│   └── 2–3 Deckungsgruppen     Felsen, Bäume, Container, Kisten, Fässer
+└── placeSpawns                 12 Spieler- und 6 Bot-Startpunkte
+```
 
 | Bauwerk | Aufbau |
 | --- | --- |
-| **Wachturm** (Mitte) | Deck auf 4,4 m (14 × 14), Spitze auf 7,4 m (6 × 6). Zwei Rampen von Nord und Süd führen hinauf, zwei weitere vom Deck zur Spitze. Oben steht die **goldene Truhe** mit Leuchtfeuer. |
-| **Zwei Brücken** (4,4 m) | Je zwei Segmente von der Turmkante (x = ±7) bis an die Seitenplattformen (x = ±15), mit Geländer und Stützen. Sie verbinden Ost- und Westplattform über den Turm hinweg. |
-| **Tunnel** (unter dem Turm) | Durchgang in X-Richtung unter dem Deck: zwei niedrige Wände (1,3 m), sechs Pfeiler, warme Lampen und die **versteckte Truhe** im Zentrum. |
-| **Seitenplattformen** | 12 × 14 m auf 4,4 m, je vier Stützen, Geländer mit Lücke, zwei Rampen vom Boden. |
-| **Container & Kisten** | Vier Metallcontainer (5 × 2,6 × 2,5 m) und acht Holzkisten als Deckung im offenen Feld. |
+| **Zentraler Wachturm** | Deck auf 5 m (14 × 14), Spitze auf 8 m (6 × 6), goldene Truhe oben. Vier diagonale Rampen (33°) führen vom Boden hinauf, zwei weitere vom Deck zur Spitze. |
+| **Tunnel-Durchgang (Kern)** | Durchgang in X-Richtung unter dem Deck: zwei niedrige Wände, vier Pfeiler, warme Lampen, versteckte Truhe. |
+| **Zwei erhöhte Brücken** | Deck auf 5 m von der Turmkante (x = ±7) auf die Seitenplattformen (x = 14…21) — Sniper im Osten, Minigun im Westen. |
+| **Bunker-Haus** | 8 × 8 m, drei Wände plus Türwand, begehbares Dach auf 3,2 m mit Rampe, Truhe innen. |
+| **Tunnel-Durchgang (Sektor)** | 16 m lang, 6 m breit, Dach auf 3 m — unten durchlaufen, über zwei Rampen oben drüber. |
+| **Erhöhte Brücke (Sektor)** | Deck auf 4,2 m mit Geländer, Stützen und Rampen an beiden Enden; oben liegt eine Waffe. |
+| **Wachposten** | 6 × 6 m Plattform auf 6,2 m, Geländer an drei Seiten, eine Rampe (38°). |
 
-Alle Rampen liegen zwischen 26° und 38° und sind damit unter dem
-`maxSlopeClimbAngle` von 50° begehbar. Die Startpunkte liegen im äußeren Ring
-(der Turm steht in der Mitte) und blicken zur Arenamitte.
+**Deckung und Deko** stehen als `MapProp` in der Karte: Felsen (1,1–2,1 m hoch),
+Baumgruppen (4,2–6,4 m), Büsche (reine Deko, keine Kollision), Container
+(5,2 × 2,6 × 2,5 m), Holzkisten (2,2 × 2 × 2,2 m, begehbar) und Fassreihen. Der
+Client zeichnet sie als `THREE.InstancedMesh` — ein Draw-Call je Bauart.
 
+**Laufwege** sind Teil der Karte (`lanes`): ein 8 m breiter Randring (dort liegen
+die Startpunkte) und vier 5 m breite Trennstreifen bei x/z = ±24. Dort steht
+**kein** Prop; `pnpm test:world` tastet jede Mittellinie im NavGrid ab und
+schlägt fehl, sobald ein Weg blockiert ist.
+
+**Startpunkte und Truhen** sind exakt definiert und werden mitgeliefert:
+12 Spieler- und 6 Bot-Spawnpunkte im äußeren Ring (55–56 m vom Zentrum, ganze
+Meter, mindestens 3,2 m von jedem Prop entfernt) sowie sechs Truhen — die
+goldene auf der Turmspitze, je eine pro Bunker und pro Tunnel. Dazu kommen fünf
+feste Waffen-Spawns: Sniper, Minigun, Rakete, und je eine Waffe auf den beiden
+Sektor-Brücken.
+
+Alle Rampen liegen zwischen 25° und 38° und sind damit unter dem
+`maxSlopeClimbAngle` von 50° begehbar.
+
+### Alt-Arena als Werkzeugkarte
+
+`shared/map/ArenaLayout.ts` bleibt als **feste** 56-m-Arena erhalten — mit
+`buildArenaPhysics`/`buildChestPhysics`, `ARENA_SPAWN_POINTS` und den alten
+Decks. Im Spiel wird sie nicht mehr benutzt, sondern von den Rechentests
+(`pnpm test:map`, `pnpm test:arena-nav`, `pnpm test:pathing`). Das NavGrid kann
+beides: `new NavGrid()` = Alt-Arena (28 × 28 Zellen),
+`new NavGrid(WORLD.halfSize)` = gespielte Karte (60 × 60 Zellen).
+
+## Karten-Seed und Runden
+
+Der Server ist die einzige Quelle des Seeds: `GameState.mapSeed` (dazu `round`
+und `roundEndsAt`) steht im Schema, alle Clients lesen ihn dort.
+
+| Auslöser | Was passiert |
+| --- | --- |
+| Raumstart | neuer `mapSeed`, Karte + Collider + NavGrid + Truhen, Bots auf `map.botSpawns` |
+| Runde vorbei (`ROUND.lengthMs`, 4 min) | neuer Seed, neue Karte, Punkte zurück, Bauteile weg, alle an neue Startpunkte |
+| Nachricht `new-round` | dasselbe sofort (jede Person im Raum darf das) |
+| Join-Option `seed` | fester Seed statt Zufall (`?seed=12345` im Client) |
+
+Beim Wechsel wird die Rapier-Welt **neu gebaut**: alte Collider und
+Figurenkapseln verschwinden mit ihr, die Bots werfen Kapsel und Sensorik weg
+(`BotManager.resetWorld()`), das NavGrid entsteht aus der neuen Karte, der
+`LootManager` setzt Truhen und Waffen-Spawns neu. Clients erkennen den Wechsel
+am `mapSeed` und bauen Welt, Physik, Minimap und Entity-Caches ebenfalls neu
+auf — auch wenn sie das Ereignis `round-started` nicht mitbekommen haben.
+
+### Minimap
+
+Unten rechts sitzt eine runde Minimap (172 px): Bauwerksumrisse und Laufwege
+aus der Karte (einmal je Karte in ein Offscreen-Canvas gebacken), geschlossene
+Truhen als goldene Punkte, Mitspieler in 48 m Umkreis (Bots als rote Dreiecke,
+Menschen als Punkte), die eigene Position mit Blickkegel und aktive
+**Schuss-Pings** (aufsteigende Ringe, Explosionen dicker) für 1,4 s. Norden ist
+oben — nur der Kegel dreht sich. Darunter steht die Runde mit Restzeit.
 ## Steuerung
 
 | Eingabe | Wirkung |
@@ -189,7 +261,8 @@ Alle Rampen liegen zwischen 26° und 38° und sind damit unter dem
 | **1 – 6** | Pistole, Schrotflinte, Blaster, Sniper, Minigun, Rakete (im Baumodus: Wand, Boden, Rampe) |
 | **Mausrad** | Waffe durchschalten (im Baumodus oder bei Schnellbau: Bauteil) |
 | **R** | nachladen (im Baumodus oder bei Schnellbau: um 90° drehen) |
-| **Shift** | Zielfernrohr (Sniper) bzw. Vorwärmen (Minigun) |
+| **Shift** | Sprint – 1,45× Tempo, solange man läuft |
+| **F** | Zielfernrohr (Sniper) bzw. Vorwärmen (Minigun) |
 | **B** / **Q** | Baumodus an/aus |
 | **Y / X / C** | Wand, Boden, Rampe direkt wählen |
 | **V** | Perspektive umschalten (First / Third Person) |
@@ -387,7 +460,7 @@ mit dem Zustand umschaltet statt feste Tastenlisten zu zeigen:
 
 | Modus | Einträge |
 | --- | --- |
-| **Waffen** | WASD · Leertaste · 1–6 · R · V · B · Rechtsklick Schnellbau, dazu bei Sniper „Shift Zielfernrohr" und bei Minigun „Shift Vorwärmen" |
+| **Waffen** | WASD · Shift Sprint · Leertaste · 1–6 · R · V · B · Rechtsklick Schnellbau, dazu bei Sniper „F Zielfernrohr" und bei Minigun „F Vorwärmen" |
 | **Bauen** | 1/Y Wand · 2/X Boden · 3/C Rampe (aktives Teil leuchtet) · Rechtsklick/R Drehen · Linksklick Bauen · B zurück |
 
 `Hud` baut das DOM nur neu, wenn sich die Belegung wirklich ändert (Signatur-
@@ -403,7 +476,7 @@ sind entfallen, damit es genau eine Wahrheit über die Tasten gibt.
   desto stärker.
 - **Lauftempo:** `moveSpeedMultiplier` bremst schwere Waffen (Sniper 0,8×,
   Minigun 0,68×, Rakete 0,72×).
-- **Zielfernrohr:** Shift mit dem Scharfschützen zieht das FOV auf 28°, blendet
+- **Zielfernrohr:** F mit dem Scharfschützen zieht das FOV auf 28°, blendet
   die Scope-Maske ein und senkt die Maus-Empfindlichkeit auf 45 %.
 - **Projektil-Optik:** `ProjectileEntity` zeichnet je Typ anders – weiße
   Tracer mit Schweif (Sniper), dunkle Schrotkugeln, farbige Plasmaspur
@@ -630,10 +703,11 @@ Pathfinder    A* mit 4 Nachbarn je Ebene, Rampen als Kanten, binaerer Heap
 BotIntent     liefert eine Wegpunktliste (path) mit Hoehe statt nur einer Richtung
 ```
 
-- Raster: 28 x 28 Zellen je 2 m (Arena 56 m), drei Ebenen. Begehbar ist nur, wo
-  es wirklich eine Flaeche gibt: der Boden ueberall, das Deck auf Turm,
-  Bruecken und Seitenplattformen, die Spitze oben. Unter einer Bruecke bleibt
-  der Boden frei - ein Bot laeuft dort weiter, statt auf die Bruecke zu springen.
+- Raster: 60 x 60 Zellen je 2 m (Karte 120 m) mit einer Ebene je Deckhoehe
+  (Boden, Tunneldaecher 3 m, Bunkerdach 3,2 m, Bruecken 4,2 m, Turmdeck 5 m,
+  Wachposten 6,2 m, Spitze 8 m). Begehbar ist nur, wo es wirklich eine Flaeche
+  gibt; unter einer Bruecke bleibt der Boden frei - ein Bot laeuft dort weiter,
+  statt auf die Bruecke zu springen.
 - Rampen sind Kanten zwischen den Ebenen (`ARENA_NAV_RAMPS`), keine Sperren.
   Wer aufs Turmdeck will, bekommt einen Pfad ueber die Nord- oder Suedrampe;
   der Wegpunkt springt dabei von y = 0 auf y = 4,4. Die Rampenkoerper selbst
@@ -777,7 +851,9 @@ Alles Zentrale steht in `shared/config/GameConfig.ts`:
 | Konstante | Bedeutung |
 | --- | --- |
 | `NETWORK` | Port 2567, Host `0.0.0.0`, Raumname, 20 Client-Updates/s |
-| `ARENA` | halbe Kantenlänge, Gitter |
+| `ARENA` | halbe Kantenlänge, Gitter (Alt-Arena, Werkzeugkarte) |
+| `WORLD` | gespielte Karte: halbe Kantenlänge 60, Sektor 40, NavGrid 2 m |
+| `ROUND` | Rundendauer (4 min) und damit der Takt der neuen Karten |
 | `PLAYER` | 100 HP, Tempo, Sprungkraft, Schwerkraft, Radius |
 | `PROJECTILE` | Tempo, **25 Schaden**, Lebensdauer, 190 ms Feuerrate |
 | `RESPAWN` | **3000 ms** |
@@ -822,6 +898,8 @@ pnpm build         # Client bauen
 Deterministische Tests ohne Server und Browser:
 
 ```bash
+pnpm test:world     # 46 Pruefungen: Determinismus, 120-m-Mass, Bauwerke, Spawns,
+                    #                   Truhen, Laufwege, Rampe + A*, Server = Client
 pnpm test:map       # 123 Pruefungen: Symmetrie, Startpunkte, Truhen auf Grund,
                     #                   Rampen/Tunnel/Bruecken begehbar,
                     #                   Server- und Client-Collider identisch
@@ -841,6 +919,7 @@ Navigation im echten Server (Server muss laufen):
 
 ```bash
 pnpm test:nav       # drei Bots, 20 s: Strecke, Stillstand, Arena-Grenze
+pnpm test:round     # Karten-Seed, Truhen, Rundenwechsel (neuer Seed, neue Spawns)
 pnpm test:weapons   # Sniper-Tracer, Minigun-Anlauf, Rakete zerstoert Bauteile im Radius
 ```
 
@@ -855,7 +934,10 @@ pnpm test:weapons   # Sniper-Tracer, Minigun-Anlauf, Rakete zerstoert Bauteile i
 - **Firewall:** Beim ersten Start fragt Windows nach Netzzugriff – private
   Netzwerke erlauben, sonst erreichen andere Geräte Port 2567 nicht.
 - **Nur fürs Heimnetz:** keine Anmeldung, kein Anti-Cheat. Wer im WLAN ist, spielt mit.
-- Three.js liegt im Client-Bundle (ca. 650 kB), es braucht kein CDN und kein Internet.
+- Three.js liegt im Client-Bundle, es braucht kein CDN und kein Internet.
+- Die große Karte kostet wenig: Bauwerke und Deckung laufen über
+  `InstancedMesh` (ein Draw-Call je Bauart), die Minimap backt ihre Umrisse
+  einmal je Karte in ein Offscreen-Canvas.
 
 ## Ideen für später
 
@@ -863,4 +945,4 @@ pnpm test:weapons   # Sniper-Tracer, Minigun-Anlauf, Rakete zerstoert Bauteile i
 - Teams, Punkte pro Runde, Rundentimer
 - Waffen mit unterschiedlichem Schaden (Werte in `GameConfig`)
 - Server-seitige Bewegung statt Client-Vorhersage mit Rollback
-- Level-Dateien statt einer festen Arena in `ArenaLayout`
+- Handgebaute Karten zusätzlich zum Generator (derselbe `ArenaMap`-Typ)

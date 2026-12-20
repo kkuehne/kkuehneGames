@@ -83,13 +83,16 @@ export class NetworkManager {
     difficulty?: BotDifficultyId,
     bots?: number,
     /** Nur fuer Tests: alle Waffen von Anfang an frei */
-    unlockAll?: boolean
+    unlockAll?: boolean,
+    /** Fester Karten-Seed (Tests, Wiederholung einer Karte) */
+    seed?: number
   ): Promise<Room<GameState>> {
     const room = await this.client.joinOrCreate<GameState>(NETWORK.roomName, {
       name: playerName,
       difficulty,
       bots,
       unlockAll,
+      seed,
     });
     this.room = room;
     return room;
@@ -209,6 +212,18 @@ export class NetworkManager {
     callback: (message: { id: string; name: string; byId: string }) => void
   ): void {
     this.room?.onMessage<{ id: string; name: string; byId: string }>('difficulty-changed', callback);
+  }
+
+  /** Eine neue Runde mit neuer Karte (der Client baut seine Welt neu auf). */
+  public onRoundStarted(
+    callback: (message: { seed: number; round: number }) => void
+  ): void {
+    this.room?.onMessage<{ seed: number; round: number }>('round-started', callback);
+  }
+
+  /** Neue Runde anfordern (jede Person im Raum darf das). */
+  public sendNewRound(): void {
+    this.room?.send('new-round', {});
   }
 
   public onWeaponFired(callback: (message: WeaponFiredMessage) => void): void {

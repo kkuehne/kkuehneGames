@@ -1,0 +1,522 @@
+import * as THREE from 'three';
+
+import { MAP_HEIGHTS, type ArenaMap, type MapProp } from '@arena/shared/map/MapTemplates';
+import type { ArenaBox, ArenaSurface } from '@arena/shared/map/ArenaLayout';
+
+import { TextureFactory } from '../graphics/TextureFactory.ts';
+
+/** Oben ist oben - eine Konstante statt einer Allokation pro Instanz. */
+const UP = new THREE.Vector3(0, 1, 0);
+
+/**
+ * WorldRenderer - baut die sichtbare, seed-generierte 120-m-Arena.
+ *
+ * Die Geometrie kommt ausschliesslich aus der `ArenaMap` des Generators - also
+ * aus derselben Liste, aus der Server und Client ihre Rapier-Collider bauen.
+ *
+ * Zwei Wege, damit die grosse Karte fluessig bleibt:
+ *
+ * 1. **Instancing.** Wiederkehrende Elemente (Felsen, Baeume, Buesche, Kisten,
+ *    Container, Faesser) und gleich grosse Bauwerk-Boxen landen in einem
+ *    `THREE.InstancedMesh` je Bauart. Aus ~300 Objekten werden so ein paar
+ *    Dutzend Draw-Calls; die GPU zeichnet dieselbe Geometrie mit vielen
+ *    Matrizen.
+ * 2. **Statische Matrizen.** Nichts in der Welt bewegt sich - `matrixAutoUpdate`
+ *    ist aus, `frustumCulled` bleibt an, Schatten werfen nur die grossen
+ *    Bauwerke.
+ *
+ * Boden-UVs laufen in Weltmass (eine Kachel = 2-4 m), damit die prozeduralen
+ * Texturen auf einem 16-m-Deck genauso dicht sitzen wie auf einem 0,3-m-Pfosten.
+ */
+export class WorldRenderer {
+  private readonly root = new THREE.Group();
+  private readonly structureGroup = new THREE.Group();
+  private readonly propGroup = new THREE.Group();
+  private readonly lightGroup = new THREE.Group();
+
+  private readonly geometries: THREE.BufferGeometry[] = [];
+  private readonly materials: THREE.Material[] = [];
+  private readonly instanced: THREE.InstancedMesh[] = [];
+  private readonly lights: THREE.PointLight[] = [];
+
+  private map: ArenaMap | null = null;
+
+  constructor(
+    private readonly scene: THREE.Scene,
+    /** Richtung zur Sonne (kommt aus dem EnvironmentBuilder) */
+    private readonly sunDirection: THREE.Vector3 = new THREE.Vector3(0.5, 0.8, 0.3).normalize()
+  ) {
+    this.root.add(this.structureGroup, this.propGroup, this.lightGroup);
+  }
+
+  public get arenaMap(): ArenaMap | null {
+    return this.map;
+  }
+
+  public build(map: ArenaMap): void {
+    this.map = map;
+
+    this.buildLights(map);
+    this.buildFloor(map);
+    this.buildBorder(map);
+    this.buildStructures(map);
+    this.buildProps(map);
+
+    this.scene.add(this.root);
+  }
+
+  /** Laesst die Tunnellampen flackern (winzig, aber die Halle lebt). */
+  public update(time: number): void {
+    this.lights.forEach((light, index) => {
+      const base = light.userData.baseIntensity as number;
+      const flicker = Math.sin(time * 7.1 + index * 2.3) * 0.05 + Math.sin(time * 2.3 + index) * 0.03;
+      light.intensity = base * (1 + flicker);
+    });
+  }
+
+  // --- Licht --------------------------------------------------------------
+
+  private buildLights(map: ArenaMap): void {
+    // Das Umgebungslicht kommt aus der gebackenen Sky-Environment-Map; hier
+    // bleibt nur ein schwacher Himmelsrest, sonst wirkt alles flach.
+    this.lightGroup.add(new THREE.HemisphereLight(0x9ec5ff, 0x1a2330, 0.3));
+
+    const sun = new THREE.DirectionalLight(0xffe6bd, 3.1);
+    sun.position.copy(this.sunDirection).multiplyScalar(150);
+    sun.target.position.set(0, 0, 0);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+
+    // Die 120-m-Karte braucht ein weiteres Schattenfenster als die alte 56-m-Arena
+    const extent = map.halfSize + 14;
+    const shadowCamera = sun.shadow.camera;
+    shadowCamera.left = -extent;
+    shadowCamera.right = extent;
+    shadowCamera.top = extent;
+    shadowCamera.bottom = -extent;
+    shadowCamera.near = 40;
+    shadowCamera.far = 330;
+    shadowCamera.updateProjectionMatrix();
+
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.04;
+    sun.shadow.radius = 2.5;
+
+    this.lightGroup.add(sun);
+    this.lightGroup.add(sun.target);
+
+    // Warme Lampen in den Tunneln - unten ist es sonst stockdunkel
+    const tunnels = map.landmarks.filter((landmark) => landmark.kind === 'tunnel');
+    const spots: Array<[number, number]> = [[-4.2, 0], [4.2, 0]];
+    for (const tunnel of tunnels) {
+      spots.push([tunnel.x - 4.2, tunnel.z], [tunnel.x + 4.2, tunnel.z]);
+    }
+
+    for (const [x, z] of spots) {
+      this.addLamp(x, MAP_HEIGHTS.tunnelRoof - 0.35, z, 0xffb066, 10, 13);
+    }
+
+    // Kalter Spot auf die goldene Truhe
+    this.addLamp(0, MAP_HEIGHTS.towerSummit + 2.4, 0, 0xffd27a, 16, 15);
+
+    // Zwei Farbakzente, damit die grosse Flaeche nicht monoton wirkt
+    this.addLamp(-map.halfSize * 0.55, 9, -map.halfSize * 0.45, 0x22d3ee, 60, 55);
+    this.addLamp(map.halfSize * 0.55, 9, map.halfSize * 0.45, 0xf472b6, 60, 55);
+  }
+
+  private addLamp(
+    x: number,
+    y: number,
+    z: number,
+    color: number,
+    intensity: number,
+    distance: number
+  ): void {
+    const light = new THREE.PointLight(color, intensity, distance, 2);
+    light.position.set(x, y, z);
+    light.userData.baseIntensity = intensity;
+    this.lightGroup.add(light);
+    this.lights.push(light);
+  }
+
+  // --- Boden --------------------------------------------------------------
+
+  private buildFloor(map: ArenaMap): void {
+    const size = map.halfSize * 2;
+    const tile = TextureFactory.tile('concrete');
+    const floorMaterial = TextureFactory.material('concrete');
+
+    const floorGeometry = new THREE.PlaneGeometry(size, size);
+    this.geometries.push(floorGeometry);
+
+    // Ebene UVs auf Weltmass bringen: 1 Kachel = 4 m
+    const uv = floorGeometry.getAttribute('uv') as THREE.BufferAttribute;
+    const repeat = size / tile;
+    for (let index = 0; index < uv.count; index += 1) {
+      uv.setXY(index, uv.getX(index) * repeat, uv.getY(index) * repeat);
+    }
+    uv.needsUpdate = true;
+
+    const floor = new THREE.Mesh(floorGeometry, floorMaterial);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    floor.matrixAutoUpdate = false;
+    floor.updateMatrix();
+    this.structureGroup.add(floor);
+
+    // Dunkle Fuge unter der Arena: der Boden endet nicht im Nichts
+    const plinthGeometry = new THREE.BoxGeometry(size + 8, 3, size + 8);
+    this.geometries.push(plinthGeometry);
+    const plinth = new THREE.Mesh(plinthGeometry, TextureFactory.material('metal'));
+    plinth.position.y = -1.52;
+    plinth.matrixAutoUpdate = false;
+    plinth.updateMatrix();
+    this.structureGroup.add(plinth);
+  }
+
+  private buildBorder(map: ArenaMap): void {
+    const half = map.halfSize;
+    const points = [
+      new THREE.Vector3(-half, 0.04, -half),
+      new THREE.Vector3(half, 0.04, -half),
+      new THREE.Vector3(half, 0.04, half),
+      new THREE.Vector3(-half, 0.04, half),
+      new THREE.Vector3(-half, 0.04, -half),
+    ];
+
+    const geometry = new THREE.BufferGeometry().setFromPoints(points);
+    this.geometries.push(geometry);
+    const material = new THREE.LineBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.55,
+    });
+    this.materials.push(material);
+
+    this.structureGroup.add(new THREE.Line(geometry, material));
+  }
+
+  // --- Bauwerke -----------------------------------------------------------
+
+  /**
+   * Alle Bauwerk-Boxen, nach (Flaeche, Masse) gebuendelt.
+   *
+   * Gleich grosse Boxen teilen sich eine Geometrie - eine Wand, ein Gelaender
+   * oder ein Pfosten ist damit ein einziger Draw-Call fuer die ganze Karte.
+   */
+  private buildStructures(map: ArenaMap): void {
+    const buckets = new Map<
+      string,
+      { surface: ArenaSurface; w: number; h: number; d: number; items: ArenaBox[] }
+    >();
+
+    for (const item of map.boxes) {
+      const w = item.hx * 2;
+      const h = item.hy * 2;
+      const d = item.hz * 2;
+      const key = `${item.surface}|${w.toFixed(2)}|${h.toFixed(2)}|${d.toFixed(2)}|${item.role === 'decor' ? 'd' : 's'}`;
+
+      const bucket = buckets.get(key);
+      if (bucket) bucket.items.push(item);
+      else buckets.set(key, { surface: item.surface, w, h, d, items: [item] });
+    }
+
+    for (const bucket of buckets.values()) {
+      const geometry = this.boxGeometry(bucket.w, bucket.h, bucket.d, TextureFactory.tile(bucket.surface));
+      const material = TextureFactory.material(bucket.surface);
+      const decor = bucket.items[0]?.role === 'decor';
+
+      const mesh = new THREE.InstancedMesh(geometry, material, bucket.items.length);
+      mesh.castShadow = !decor;
+      mesh.receiveShadow = !decor;
+      mesh.name = `structures-${bucket.surface}-${bucket.w.toFixed(1)}x${bucket.h.toFixed(1)}`;
+
+      const matrix = new THREE.Matrix4();
+      const quaternion = new THREE.Quaternion();
+      const position = new THREE.Vector3();
+      const scale = new THREE.Vector3(1, 1, 1);
+
+      bucket.items.forEach((item, index) => {
+        position.set(item.x, item.y, item.z);
+        quaternion.setFromEuler(
+          new THREE.Euler(
+            THREE.MathUtils.degToRad(item.rotX),
+            THREE.MathUtils.degToRad(item.rotY),
+            0,
+            'YXZ'
+          )
+        );
+        matrix.compose(position, quaternion, scale);
+        mesh.setMatrixAt(index, matrix);
+      });
+
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+      this.structureGroup.add(mesh);
+      this.instanced.push(mesh);
+    }
+  }
+
+  // --- Props (Deckung und Deko) ------------------------------------------
+
+  private buildProps(map: ArenaMap): void {
+    const rockMaterial = this.material(0x707a86, 0.94, 0.05, true);
+    const barkMaterial = this.material(0x4b3627, 0.9, 0.02, true);
+    const leafMaterial = this.material(0x2f6b3a, 0.85, 0.02, true);
+    const bushMaterial = this.material(0x3a7344, 0.9, 0.02, true);
+    const barrelMaterial = this.material(0x93a1ad, 0.38, 0.78, false);
+
+    // Einheitsgeometrien - die Groesse steckt in der Matrix
+    const rockGeometry = this.keep(new THREE.DodecahedronGeometry(0.5, 0));
+    const trunkGeometry = this.keep(new THREE.CylinderGeometry(0.5, 0.62, 1, 7, 1));
+    const canopyGeometry = this.keep(new THREE.IcosahedronGeometry(0.5, 0));
+    const bushGeometry = this.keep(new THREE.IcosahedronGeometry(0.5, 0));
+    const barrelGeometry = this.keep(new THREE.CylinderGeometry(0.5, 0.5, 1, 10, 1));
+
+    const rockMesh = this.instancedMesh('props-rock', rockGeometry, rockMaterial, map);
+    const trunkMesh = this.instancedMesh('props-tree', trunkGeometry, barkMaterial, map);
+    const leafMesh = this.instancedMesh('props-leaf', canopyGeometry, leafMaterial, map, 2);
+    const bushMesh = this.instancedMesh('props-bush', bushGeometry, bushMaterial, map);
+    const barrelMesh = this.instancedMesh('props-barrel', barrelGeometry, barrelMaterial, map);
+
+    // Kisten und Container behalten ihre Welt-UVs - sie sind alle gleich gross
+    const crateProps = map.props.filter((prop) => prop.kind === 'crate');
+    const containerProps = map.props.filter((prop) => prop.kind === 'container');
+    const crateMesh = this.sizedPropsMesh('props-crate', crateProps, TextureFactory.material('wood'));
+    const containerMesh = this.sizedPropsMesh(
+      'props-container',
+      containerProps,
+      TextureFactory.material('metal')
+    );
+
+    const counts = {
+      rock: 0,
+      tree: 0,
+      leaf: 0,
+      bush: 0,
+      barrel: 0,
+      crate: 0,
+      container: 0,
+    };
+
+    const matrix = new THREE.Matrix4();
+    const quaternion = new THREE.Quaternion();
+    const position = new THREE.Vector3();
+    const scale = new THREE.Vector3();
+
+    const place = (
+      mesh: THREE.InstancedMesh | null,
+      index: number,
+      prop: MapProp,
+      sx: number,
+      sy: number,
+      sz: number,
+      y: number
+    ): void => {
+      if (!mesh) return;
+      position.set(prop.x, y, prop.z);
+      quaternion.setFromAxisAngle(UP, THREE.MathUtils.degToRad(prop.rotY));
+      scale.set(sx, sy, sz);
+      matrix.compose(position, quaternion, scale);
+      mesh.setMatrixAt(index, matrix);
+    };
+
+    for (const prop of map.props) {
+      switch (prop.kind) {
+        case 'rock': {
+          place(rockMesh, counts.rock, prop, prop.sx, prop.sy, prop.sz, prop.y);
+          counts.rock += 1;
+          break;
+        }
+        case 'tree': {
+          place(trunkMesh, counts.tree, prop, prop.sx, prop.sy, prop.sz, prop.sy / 2);
+          counts.tree += 1;
+
+          // Zwei Kronen: unten breit, oben schmaler - billiger als ein Modell
+          place(leafMesh, counts.leaf, prop, prop.sx * 4.2, prop.sy * 0.34, prop.sz * 4.2, prop.sy * 0.66);
+          counts.leaf += 1;
+          place(leafMesh, counts.leaf, prop, prop.sx * 3.0, prop.sy * 0.26, prop.sz * 3.0, prop.sy * 0.92);
+          counts.leaf += 1;
+          break;
+        }
+        case 'bush': {
+          place(bushMesh, counts.bush, prop, prop.sx, prop.sy, prop.sz, prop.y);
+          counts.bush += 1;
+          break;
+        }
+        case 'barrel': {
+          place(barrelMesh, counts.barrel, prop, prop.sx, prop.sy, prop.sz, prop.y);
+          counts.barrel += 1;
+          break;
+        }
+        case 'crate':
+        case 'container': {
+          const mesh = prop.kind === 'crate' ? crateMesh : containerMesh;
+          if (!mesh) break;
+          const index = prop.kind === 'crate' ? counts.crate : counts.container;
+          position.set(prop.x, prop.y, prop.z);
+          quaternion.setFromAxisAngle(UP, THREE.MathUtils.degToRad(prop.rotY));
+          scale.set(1, 1, 1);
+          matrix.compose(position, quaternion, scale);
+          mesh.setMatrixAt(index, matrix);
+          if (prop.kind === 'crate') counts.crate += 1;
+          else counts.container += 1;
+          break;
+        }
+      }
+    }
+
+    for (const mesh of [rockMesh, trunkMesh, leafMesh, bushMesh, barrelMesh]) {
+      if (mesh && mesh.count > 0 && mesh.instanceMatrix) mesh.instanceMatrix.needsUpdate = true;
+    }
+    for (const mesh of [crateMesh, containerMesh]) {
+      if (mesh && mesh.count > 0 && mesh.instanceMatrix) mesh.instanceMatrix.needsUpdate = true;
+    }
+
+    // Nicht benutzte Instanz-Puffer wieder abhaengen (InstancedMesh mit count 0)
+    for (const mesh of [
+      rockMesh,
+      trunkMesh,
+      leafMesh,
+      bushMesh,
+      barrelMesh,
+      crateMesh,
+      containerMesh,
+    ]) {
+      if (!mesh) continue;
+      if (mesh.count === 0) {
+        this.propGroup.remove(mesh);
+        this.instanced.splice(this.instanced.indexOf(mesh), 1);
+        continue;
+      }
+      mesh.computeBoundingSphere();
+    }
+  }
+
+  /** Ein InstancedMesh fuer eine Prop-Art mit Platz fuer alle Instanzen. */
+  private instancedMesh(
+    name: string,
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    map: ArenaMap,
+    perProp = 1
+  ): THREE.InstancedMesh | null {
+    const count = map.props.reduce((sum, prop) => sum + (matches(name, prop) ? perProp : 0), 0);
+    if (count === 0) return null;
+
+    const mesh = new THREE.InstancedMesh(geometry, material, count);
+    mesh.name = name;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    this.propGroup.add(mesh);
+    this.instanced.push(mesh);
+    return mesh;
+  }
+
+  /** Kisten/Container: gleiche Masse, echte Welt-UVs. */
+  private sizedPropsMesh(
+    name: string,
+    props: readonly MapProp[],
+    material: THREE.Material
+  ): THREE.InstancedMesh | null {
+    const sample = props[0];
+    if (!sample) return null;
+
+    const geometry = this.boxGeometry(
+      sample.sx,
+      sample.sy,
+      sample.sz,
+      TextureFactory.tile(sample.surface)
+    );
+    const mesh = new THREE.InstancedMesh(geometry, material, props.length);
+    mesh.name = name;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    this.propGroup.add(mesh);
+    this.instanced.push(mesh);
+    return mesh;
+  }
+
+  // --- Geometrie und Material -------------------------------------------
+
+  /**
+   * Box mit UVs in Weltmass.
+   *
+   * `BoxGeometry` liefert je Flaeche 4 Eckpunkte in der Reihenfolge
+   * +X, -X, +Y, -Y, +Z, -Z. Jede Flaeche bekommt ihre echte Kantenlaenge
+   * geteilt durch die Kachelgroesse - so bleibt die Textur ueberall gleich gross.
+   */
+  private boxGeometry(width: number, height: number, depth: number, tile: number): THREE.BoxGeometry {
+    const geometry = new THREE.BoxGeometry(width, height, depth);
+    this.geometries.push(geometry);
+
+    const uv = geometry.getAttribute('uv') as THREE.BufferAttribute;
+    const faces: Array<[number, number]> = [
+      [depth, height],
+      [depth, height],
+      [width, depth],
+      [width, depth],
+      [width, height],
+      [width, height],
+    ];
+
+    for (let face = 0; face < 6; face += 1) {
+      const [uSize, vSize] = faces[face]!;
+      const uScale = uSize / tile;
+      const vScale = vSize / tile;
+      for (let corner = 0; corner < 4; corner += 1) {
+        const index = face * 4 + corner;
+        uv.setXY(index, uv.getX(index) * uScale, uv.getY(index) * vScale);
+      }
+    }
+    uv.needsUpdate = true;
+
+    return geometry;
+  }
+
+  private material(color: number, roughness: number, metalness: number, flatShading: boolean): THREE.MeshStandardMaterial {
+    const material = new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading });
+    this.materials.push(material);
+    return material;
+  }
+
+  private keep<T extends THREE.BufferGeometry>(geometry: T): T {
+    this.geometries.push(geometry);
+    return geometry;
+  }
+
+  public dispose(): void {
+    this.scene.remove(this.root);
+    this.structureGroup.clear();
+    this.propGroup.clear();
+    this.lightGroup.clear();
+
+    for (const mesh of this.instanced) mesh.dispose();
+    this.instanced.length = 0;
+
+    for (const geometry of this.geometries) geometry.dispose();
+    for (const material of this.materials) material.dispose();
+    this.geometries.length = 0;
+    this.materials.length = 0;
+    this.lights.length = 0;
+    this.map = null;
+  }
+}
+
+/** Welche Prop-Art gehoert zu welchem InstancedMesh-Namen? */
+function matches(meshName: string, prop: MapProp): boolean {
+  switch (meshName) {
+    case 'props-rock':
+      return prop.kind === 'rock';
+    case 'props-tree':
+      return prop.kind === 'tree';
+    case 'props-leaf':
+      return prop.kind === 'tree';
+    case 'props-bush':
+      return prop.kind === 'bush';
+    case 'props-barrel':
+      return prop.kind === 'barrel';
+    default:
+      return false;
+  }
+}

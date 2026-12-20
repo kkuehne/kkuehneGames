@@ -1,10 +1,7 @@
 import type { GameState, Player } from '../schema/GameState.ts';
 import { LootChestSchema as LootChestSchemaClass, LootItemSchema as LootItemSchemaClass } from '../schema/GameState.ts';
 import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
-import {
-  ARENA_CHESTS,
-  ARENA_LOOT_SPAWNS,
-} from '@arena/shared/map/ArenaLayout';
+import type { ArenaMap } from '@arena/shared/map/MapTemplates';
 import {
   CHEST_WEAPONS,
   LOOT,
@@ -34,11 +31,14 @@ interface FixedSpawn {
 }
 
 /**
- * LootManager - alle Items und Truhen der Arena.
+ * LootManager - alle Items und Truhen der aktuellen Karte.
  *
  * Haelt die Server-Objekte, schreibt ihre Kopie ins Schema und prueft jeden
  * Tick, ob ein Spieler nah genug an einem Item steht. Feste Spawns auf hohen
- * Kisten kommen nach einer Weile zurueck, Truhen schliessen sich nach 35 s.
+ * Positionen kommen nach einer Weile zurueck, Truhen schliessen sich nach 35 s.
+ *
+ * Die Plaetze kommen aus der generierten Karte (`ArenaMap`); bei einem
+ * Rundenwechsel baut `reset()` alles an den neuen Stellen neu auf.
  */
 export class LootManager {
   private readonly items = new Map<string, BaseLootItem>();
@@ -46,9 +46,28 @@ export class LootManager {
   private readonly fixedSpawns: FixedSpawn[] = [];
   private nextId = 1;
 
-  constructor(private readonly state: GameState) {
-    this.createChests();
-    this.createFixedSpawns();
+  constructor(
+    private readonly state: GameState,
+    map: ArenaMap
+  ) {
+    this.loadMap(map);
+  }
+
+  /** Neue Karte: alle Items und Truhen weg, dann an den neuen Plaetzen aufbauen. */
+  public reset(map: ArenaMap): void {
+    for (const id of [...this.items.keys()]) this.remove(id);
+    for (const id of [...this.chests.keys()]) {
+      this.chests.delete(id);
+      this.state.chests.delete(id);
+    }
+
+    this.fixedSpawns.length = 0;
+    this.loadMap(map);
+  }
+
+  private loadMap(map: ArenaMap): void {
+    this.createChests(map);
+    this.createFixedSpawns(map);
   }
 
   // --- Truhen -------------------------------------------------------------
@@ -177,8 +196,8 @@ export class LootManager {
 
   // --- Aufbau -------------------------------------------------------------
 
-  private createChests(): void {
-    for (const placement of ARENA_CHESTS) {
+  private createChests(map: ArenaMap): void {
+    for (const placement of map.chests) {
       const chest = new LootChest(
         placement.id,
         placement.x,
@@ -202,9 +221,9 @@ export class LootManager {
     schema.reopensAt = chest.reopensAt;
   }
 
-  private createFixedSpawns(): void {
+  private createFixedSpawns(map: ArenaMap): void {
     // Hochgelegene Plaetze: nur ueber Rampen oder Bruecken erreichbar
-    for (const spot of ARENA_LOOT_SPAWNS) {
+    for (const spot of map.lootSpawns) {
       this.fixedSpawns.push({
         x: spot.x,
         y: spot.y,

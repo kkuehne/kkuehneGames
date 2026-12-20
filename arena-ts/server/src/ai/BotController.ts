@@ -1,5 +1,5 @@
 import type { BuildPieceType } from '@arena/shared/building/BuildingConfig';
-import { PLAYER, type Vec3Like } from '@arena/shared/config/GameConfig';
+import { PLAYER, WORLD, type Vec3Like } from '@arena/shared/config/GameConfig';
 import {
   BOT_DIFFICULTIES,
   DEFAULT_DIFFICULTY,
@@ -154,6 +154,31 @@ export class BotController {
     this.grounded = false;
   }
 
+  /**
+   * Neue Physikwelt (Rundenwechsel): Kapsel **und** Sensorik verwerfen.
+   * `BotPerception` haelt eine Referenz auf die alte Rapier-Welt.
+   */
+  public resetWorld(): void {
+    this.character = null;
+    this.perception = null;
+    this.velocityY = 0;
+    this.grounded = false;
+    this.lastTargetId = null;
+    this.targetSince = 0;
+    this.pathSource = null;
+    this.pathIndex = 0;
+    this.brain.invalidatePath();
+  }
+
+  /** Bot an eine neue Stelle setzen (Rundenstart). */
+  public relocate(x: number, z: number): void {
+    this.player.x = x;
+    this.player.y = 0;
+    this.player.z = z;
+    this.player.ry = Math.atan2(x, z);
+    this.resetWorld();
+  }
+
   public update(now: number, deltaSeconds: number, world: BotWorld): void {
     if (!this.player.alive) return;
 
@@ -162,6 +187,9 @@ export class BotController {
 
     // Sicherheitsnetz: aus der Welt gefallen (unter dem Boden, kein Grund mehr)
     if (!Number.isFinite(this.player.y) || this.player.y < -5) {
+      console.warn(
+        `[Bot] ${this.player.name} faellt aus der Welt (y=${this.player.y}, x=${this.player.x}, z=${this.player.z}) - Respawn`
+      );
       this.player.y = 0;
       this.player.hp = 0;
       this.player.alive = false;
@@ -297,8 +325,9 @@ export class BotController {
 
     this.grounded = result.grounded;
 
-    // Arena-Grenze: nicht hinauslaufen, sonst faellt der Bot ins Leere
-    const limit = 28 - PLAYER.radius;
+    // Arena-Grenze: nicht hinauslaufen, sonst faellt der Bot ins Leere.
+    // Die gespielte Welt ist 120 m breit - nicht die 56 m der Alt-Arena.
+    const limit = WORLD.halfSize - PLAYER.radius;
     const clampedX = Math.max(-limit, Math.min(limit, result.x));
     const clampedZ = Math.max(-limit, Math.min(limit, result.z));
 

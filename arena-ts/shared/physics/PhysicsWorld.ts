@@ -119,15 +119,18 @@ export class PhysicsWorld {
   }
 
   // --- Statische Hindernisse ---------------------------------------------
-  /** Arena-Boden als dicke Platte unter y = 0. */
-  public addArenaFloor(): RAPIER.Collider {
+  /**
+   * Arena-Boden als dicke Platte unter y = 0.
+   * `halfSize` ist die halbe Kantenlaenge - die gespielte Welt ist 60 (120 m).
+   */
+  public addArenaFloor(halfSize: number = ARENA.halfSize): RAPIER.Collider {
     return this.addBox({
       x: 0,
       y: -0.5,
       z: 0,
-      halfX: ARENA.halfSize,
+      halfX: halfSize,
       halfY: 0.5,
-      halfZ: ARENA.halfSize,
+      halfZ: halfSize,
       kind: 'arena',
     });
   }

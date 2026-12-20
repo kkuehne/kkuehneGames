@@ -93,18 +93,29 @@ export function resolveCrateCollisions(
   return position;
 }
 
-/** Haelt eine Position innerhalb der Arena. */
-export function clampToArena(position: Vec3Like, radius = PLAYER.radius): Vec3Like {
-  const limit = ARENA.halfSize - radius;
+/** Haelt eine Position innerhalb der Arena (Standard: feste Alt-Arena). */
+export function clampToArena(
+  position: Vec3Like,
+  radius: number = PLAYER.radius,
+  halfSize: number = ARENA.halfSize
+): Vec3Like {
+  const limit = halfSize - radius;
   position.x = clamp(position.x, -limit, limit);
   position.z = clamp(position.z, -limit, limit);
   return position;
 }
 
-/** Zufaelliger Startpunkt. */
+/** Zufaelliger Startpunkt der festen Alt-Arena (Werkzeuge und Tests). */
 export function randomSpawn(): SpawnPoint {
   const index = Math.floor(Math.random() * ARENA_SPAWN_POINTS.length);
   return ARENA_SPAWN_POINTS[index] ?? ARENA_SPAWN_POINTS[0]!;
+}
+
+/** Zufaelliger Startpunkt aus einer eigenen Liste (z. B. aus der generierten Karte). */
+export function randomSpawnFrom(points: readonly SpawnPoint[]): SpawnPoint {
+  if (points.length === 0) return { x: 0, z: 0 };
+  const index = Math.floor(Math.random() * points.length);
+  return points[index] ?? points[0]!;
 }
 
 /** Abstand zweier Punkte in der XZ-Ebene. */

@@ -1,0 +1,117 @@
+#!/usr/bin/env node
+/**
+ * Rauchtest fuer Karten-Seed und Rundenwechsel.
+ *
+ * Prueft am echten Server:
+ * - der Raum startet mit einer 120-m-Karte (`mapSeed`, Rundennummer, Timer)
+ * - Truhen und Bots stehen auf der Karte
+ * - `new-round` wuerfelt einen neuen Seed, baut die Karte neu und beamt alle
+ *   Spieler an neue Startpunkte
+ *
+ * Aufruf bei laufendem Server:  pnpm test:round
+ */
+
+import { Client } from 'colyseus.js';
+
+const PORT = Number(process.env.PORT ?? 2567);
+const ENDPOINT = `ws://127.0.0.1:${PORT}`;
+const ROOM = 'arena';
+
+const failures = [];
+
+function check(label, condition, extra) {
+  const mark = condition ? 'OK  ' : 'FAIL';
+  console.log(`[${mark}] ${label}${extra === undefined ? '' : ` -> ${extra}`}`);
+  if (!condition) failures.push(label);
+}
+
+const watchdog = setTimeout(() => {
+  console.error('Abbruch: Gesamtlaufzeit ueberschritten (45 s)');
+  process.exit(1);
+}, 45000);
+
+function waitFor(predicate, timeoutMs = 8000, intervalMs = 100) {
+  return new Promise((resolve, reject) => {
+    const started = Date.now();
+    const timer = setInterval(() => {
+      if (predicate()) {
+        clearInterval(timer);
+        resolve(true);
+        return;
+      }
+      if (Date.now() - started > timeoutMs) {
+        clearInterval(timer);
+        reject(new Error('Zeitueberschreitung'));
+      }
+    }, intervalMs);
+  });
+}
+
+const client = new Client(ENDPOINT);
+let room;
+
+try {
+  room = await client.joinOrCreate(ROOM, { name: 'Kartenpruefer', bots: 3 });
+  await waitFor(() => room.state?.players?.size > 0 && room.state.mapSeed > 0);
+
+  const state = room.state;
+  const seed = state.mapSeed;
+
+  check('Karte hat einen Seed', typeof seed === 'number' && seed > 0, `${seed}`);
+  check('Runde beginnt bei 1', state.round >= 1, `${state.round}`);
+  check('Rundentimer laeuft', state.roundEndsAt > Date.now(), `${state.roundEndsAt - Date.now()} ms`);
+  check('Truhen stehen auf der Karte', state.chests.size >= 5, `${state.chests.size}`);
+  check('Bots sind da', [...state.players.values()].filter((p) => p.isBot).length === 3, '');
+
+  const self = state.players.get(room.sessionId);
+  check('eigener Spieler existiert', Boolean(self));
+  check(
+    'Startpunkt liegt in der 120-m-Arena',
+    Boolean(self) && Math.abs(self.x) <= 60 && Math.abs(self.z) <= 60,
+    self ? `${self.x.toFixed(1)}/${self.z.toFixed(1)}` : ''
+  );
+
+  // Goldene Truhe oben auf dem Turm
+  const golden = [...state.chests.values()].filter((chest) => chest.tier === 'golden');
+  check('genau eine goldene Truhe', golden.length === 1, `${golden.length}`);
+  check(
+    'goldene Truhe steht auf der Turmspitze',
+    golden.length === 1 && Math.abs(golden[0].y - 8) < 0.01,
+    golden.length ? `${golden[0].y}` : ''
+  );
+
+  // Rundenwechsel erzwingen
+  const roundBefore = state.round;
+  room.send('new-round', {});
+
+  await waitFor(() => room.state.mapSeed !== seed && room.state.round > roundBefore, 12000);
+
+  check('neuer Seed nach dem Rundenwechsel', room.state.mapSeed !== seed, `${seed} -> ${room.state.mapSeed}`);
+  check('Rundennummer zaehlt hoch', room.state.round === roundBefore + 1, `${room.state.round}`);
+  check('Truhen neu aufgebaut', room.state.chests.size >= 5, `${room.state.chests.size}`);
+  check('Bauteile zurueckgesetzt', room.state.buildings.size === 0, `${room.state.buildings.size}`);
+
+  const after = room.state.players.get(room.sessionId);
+  check('Spieler lebt nach dem Wechsel', Boolean(after) && after.alive && after.hp === 100, after ? `hp ${after.hp}` : '');
+  check(
+    'Spieler steht am neuen Startpunkt',
+    Boolean(after) && Math.hypot(after.x, after.z) > 40 && Math.abs(after.x) <= 60 && Math.abs(after.z) <= 60,
+    after ? `${after.x.toFixed(1)}/${after.z.toFixed(1)}` : ''
+  );
+} catch (error) {
+  console.error('Fehler:', error?.message ?? error);
+  failures.push('Ablauf');
+} finally {
+  clearTimeout(watchdog);
+  await room?.leave(true);
+}
+
+console.log('');
+if (failures.length > 0) {
+  console.log(`${failures.length} Pruefung(en) fehlgeschlagen:`);
+  for (const failure of failures) console.log(` - ${failure}`);
+  process.exit(1);
+}
+
+console.log('Karte und Rundenwechsel laufen.');
+process.exit(0);

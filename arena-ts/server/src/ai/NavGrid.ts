@@ -11,9 +11,9 @@ import type { ArenaNavDeck, ArenaNavRamp, ArenaRect } from '@arena/shared/map/Ar
 /**
  * Kantenlaenge einer Navigationszelle in Weltenheiten.
  *
- * 2 m wie im Plan: die Arena (56 m) wird zu 28 x 28 Zellen je Ebene. Duenne
- * Waende (0,3 m) werden dabei bewusst konservativ ueberlappt eingetragen -
- * eine Wand darf nie "zwischen" zwei Zellmitten verschwinden.
+ * 2 m: die 120-m-Karte wird zu 60 x 60 Zellen je Ebene, die Alt-Arena (56 m)
+ * zu 28 x 28. Duenne Waende (0,3 m) werden dabei bewusst konservativ ueberlappt
+ * eingetragen - eine Wand darf nie "zwischen" zwei Zellmitten verschwinden.
  */
 export const NAV_CELL_SIZE = 2;
 

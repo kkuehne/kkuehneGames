@@ -38,13 +38,37 @@ export const NETWORK = {
   clientStateHz: 20,
 } as const;
 
-/** Spielfeld */
+/**
+ * Spielfeld der festen Alt-Arena (`shared/map/ArenaLayout.ts`).
+ *
+ * Wird vom Spiel selbst **nicht** mehr benutzt: die Karte kommt aus dem
+ * seed-basierten Generator (`shared/map/MapGenerator.ts`) und ist 120 x 120 m
+ * gross (`WORLD`). Die feste Arena bleibt als Werkzeug- und Testkarte erhalten
+ * (`pnpm test:map`, `pnpm test:arena-nav`).
+ */
 export const ARENA = {
   halfSize: 28,
   get size(): number {
     return this.halfSize * 2;
   },
   gridDivisions: 28,
+} as const;
+
+/**
+ * Die gespielte Welt: 120 x 120 m, in 4 x 4 Sektoren zu je 30 m geteilt.
+ *
+ * `halfSize` ist die halbe Kantenlaenge in Metern - alles, was mit der Karte
+ * zu tun hat (Boden, Collider, Klemmen, NavGrid), rechnet damit.
+ */
+export const WORLD = {
+  halfSize: 60,
+  get size(): number {
+    return this.halfSize * 2;
+  },
+  /** Kantenlaenge eines Sektors fuer den Map-Generator (3 x 3 Sektoren) */
+  sector: 40,
+  /** Zellgroesse des Bot-Navigationsrasters */
+  navCellSize: 2,
 } as const;
 
 /** Spieler */
@@ -56,6 +80,8 @@ export const PLAYER = {
   radius: 0.55,
   eyeHeight: 1.15,
   maxNameLength: 16,
+  /** Sprint (Shift halten): Tempo-Multiplikator auf dem Boden */
+  sprintMultiplier: 1.45,
 } as const;
 
 /** Projektile */
@@ -97,6 +123,15 @@ export const ROOM = {
   maxClients: 12,
   simulationHz: 60,
   patchRateHz: 30,
+} as const;
+
+/**
+ * Runden: jede Runde wuerfelt einen neuen `mapSeed`, baut die Karte neu auf und
+ * setzt Punkte, Truhen und Bauteile zurueck.
+ */
+export const ROUND = {
+  /** Laenge einer Runde in ms (4 Minuten) */
+  lengthMs: 240_000,
 } as const;
 
 /** Spielerfarben, der Reihe nach vergeben */
