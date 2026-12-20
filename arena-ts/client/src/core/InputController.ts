@@ -216,13 +216,16 @@ export class InputController {
       return;
     }
 
-    // Bot-Zahl live: - nimmt einen weg, + (Shift+Equal) legt einen nach
-    if (event.code === 'Minus' || event.code === 'NumpadSubtract') {
+    // Bot-Zahl live: - nimmt einen weg, + legt einen nach.
+    // `event.key` statt `event.code`: auf deutschem QWERTZ liegt + auf
+    // BracketRight und - auf Slash - die US-Codes Equal/Minus wuerden dort
+    // ins Leere greifen.
+    if (event.key === '-' || event.code === 'NumpadSubtract') {
       this.handlers.onBotCount(-1);
       return;
     }
 
-    if (event.code === 'Equal' || event.code === 'NumpadAdd') {
+    if (event.key === '+' || event.code === 'NumpadAdd') {
       this.handlers.onBotCount(1);
     }
   };
