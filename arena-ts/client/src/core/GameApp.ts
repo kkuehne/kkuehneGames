@@ -54,7 +54,12 @@ import { RibbonTrail } from '../effects/RibbonTrail.ts';
 import { VfxManager } from '../effects/VfxManager.ts';
 import { AudioManager } from '../audio/AudioManager.ts';
 import { Hud, type ActionHint } from '../ui/Hud.ts';
-import { JoinOverlay, loadSavedLook, type JoinSelection } from '../ui/JoinOverlay.ts';
+import {
+  JoinOverlay,
+  loadSavedLook,
+  loadSavedMode,
+  type JoinSelection,
+} from '../ui/JoinOverlay.ts';
 import { WorldRenderer } from '../map/WorldRenderer.ts';
 import { Minimap, type MinimapPlayer } from '../map/Minimap.ts';
 import { DEFAULT_ENVIRONMENT, EnvironmentBuilder } from '../graphics/EnvironmentBuilder.ts';
@@ -67,6 +72,13 @@ import { muzzleFlashColor, muzzleLightPeak } from '../weapons/WeaponMeshFactory.
 import { WeaponJuice } from '../weapons/WeaponJuice.ts';
 import { LOOT, isWeaponUnlocked, rarityStyle, type LootRarity } from '@arena/shared/loot/LootTypes';
 import { normalizeSkinConfig, type SkinConfig } from '@arena/shared/customization/SkinConfig';
+import {
+  normalizeGameMode,
+  normalizeTeamChoice,
+  normalizeTeamId,
+  type GameModeId,
+  type TeamChoice,
+} from '@arena/shared/teams/TeamConfig';
 import { CameraController } from './CameraController.ts';
 import { InputController } from './InputController.ts';
 import { NetworkManager } from './NetworkManager.ts';
@@ -378,14 +390,19 @@ export class GameApp {
     // Erst den Namen und den Look abfragen, dann verbinden (?name=... ueberspringt das Overlay)
     const joinOverlay = new JoinOverlay({
       initialLook: GameApp.resolveLook(loadSavedLook()),
+      initialGameMode: GameApp.resolveGameMode(),
+      initialTeam: GameApp.resolveTeam(),
     });
     const urlName = new URLSearchParams(window.location.search).get('name');
     let selection: JoinSelection;
 
     if (urlName && urlName.trim().length > 0) {
+      const savedMode = loadSavedMode();
       selection = {
         name: urlName.trim().slice(0, 16),
         ...GameApp.resolveLook(loadSavedLook()),
+        gameMode: GameApp.resolveGameMode() ?? savedMode.gameMode,
+        team: GameApp.resolveTeam() ?? savedMode.team,
       };
     } else {
       selection = await joinOverlay.waitForSelection();
@@ -405,6 +422,10 @@ export class GameApp {
           skinId: selection.skinId,
           accentColor: selection.accentColor,
           backpackId: selection.backpackId,
+        },
+        {
+          gameMode: selection.gameMode,
+          team: selection.team,
         }
       );
     } catch (error) {
@@ -471,6 +492,14 @@ export class GameApp {
       if (message.id !== this.network?.sessionId) return;
       this.applyRespawn(message.x, message.z);
       this.hud.setStatus('wieder im Spiel');
+    });
+
+    // Teammodus: ein Team hat 25 Kills - der Server startet kurz danach neu
+    this.network.onTeamVictory((message) => {
+      const winner = message.name;
+      this.hud.setStatus(
+        `${winner} gewinnt ${message.blueScore}:${message.redScore} - neue Runde in ${Math.round(message.restartIn)} s`
+      );
     });
 
     this.network.onLeave(() => {
@@ -691,6 +720,11 @@ export class GameApp {
     if (hudDue) {
       this.hud.setScoreboard(players, ownId);
       this.hud.setDifficulty(getBotDifficulty(this.currentDifficulty()).name);
+      this.hud.setTeamScore(
+        state.gameMode === 'team' ? 'team' : 'ffa',
+        state.blueScore ?? 0,
+        state.redScore ?? 0
+      );
     }
     this.updateWeaponHud(hudDue);
     this.updateScope();
@@ -883,6 +917,7 @@ export class GameApp {
         isBot: player.isBot,
         alive: player.alive,
         isSelf: player.id === ownId,
+        team: normalizeTeamId(player.team),
       });
     });
 
@@ -2002,6 +2037,23 @@ export class GameApp {
       accentColor: params.get('accent') ?? saved.accentColor,
       backpackId: params.get('pack') ?? saved.backpackId,
     });
+  }
+
+  /**
+   * Spielmodus aus der URL: ?mode=team (auch ?mode=ffa).
+   * Ohne Angabe bleibt die Wahl aus dem Startmenue (localStorage).
+   */
+  private static resolveGameMode(): GameModeId | undefined {
+    const configured = new URLSearchParams(window.location.search).get('mode');
+    if (configured === null) return undefined;
+    return normalizeGameMode(configured);
+  }
+
+  /** Team-Wahl aus der URL: ?team=blue|red|auto. */
+  private static resolveTeam(): TeamChoice | undefined {
+    const configured = new URLSearchParams(window.location.search).get('team');
+    if (configured === null) return undefined;
+    return normalizeTeamChoice(configured);
   }
 
   private static resolveServerUrl(): string {

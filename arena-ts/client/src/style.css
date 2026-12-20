@@ -89,10 +89,80 @@ canvas {
   color: #7dd3fc;
 }
 
+/* Teammodus: Punkt links vom Namen in der Teamfarbe */
+#scores li.team-blue .name {
+  color: #93c5fd;
+}
+
+#scores li.team-red .name {
+  color: #fca5a5;
+}
+
+#scores li.me .name {
+  font-weight: 700;
+}
+
 #scoreboard .difficulty {
   margin: 0 0 8px;
   font-size: 0.72rem;
   color: #8ea6c9;
+}
+
+/* --- Teammodus-Punktestand (oben in der Mitte) -------------------------- */
+#teamScore {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(90, 130, 190, 0.35);
+  background: rgba(6, 12, 22, 0.72);
+  backdrop-filter: blur(4px);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  z-index: 5;
+}
+
+#teamScore.hidden {
+  display: none;
+}
+
+#teamScore .team-name {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  opacity: 0.72;
+}
+
+#teamScoreBlue {
+  color: #60a5fa;
+}
+
+#teamScoreRed {
+  color: #f87171;
+}
+
+#teamScoreBlue.leading,
+#teamScoreRed.leading {
+  opacity: 1;
+  text-shadow: 0 0 14px currentColor;
+}
+
+#teamScoreValue {
+  font-size: 1.32rem;
+  font-weight: 800;
+  color: #eef4ff;
+}
+
+#teamScoreGoal {
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #7f93b3;
 }
 
 /* --- Abschuss-Feed ----------------------------------------------------- */
@@ -256,6 +326,19 @@ canvas {
   align-items: center;
   gap: 10px;
   margin-bottom: 8px;
+}
+
+/* Team-Wahl ohne Teammodus: sichtbar, aber nicht anklickbar */
+.choice-line.inactive {
+  opacity: 0.45;
+}
+
+.choice-line.inactive .look-chip {
+  cursor: not-allowed;
+}
+
+.look-chip:disabled {
+  pointer-events: none;
 }
 
 .choice-caption {

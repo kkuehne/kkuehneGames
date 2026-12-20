@@ -26,6 +26,8 @@
     "test:physics": "tsx --tsconfig ./tsconfig.base.json scripts/physics.test.ts",
     "test:brain": "tsx --tsconfig ./tsconfig.base.json scripts/bot-brain.test.ts",
     "test:skin": "tsx --tsconfig ./tsconfig.base.json scripts/skin.test.ts",
+    "test:team": "tsx --tsconfig ./tsconfig.base.json scripts/team.test.ts",
+    "test:team-live": "node scripts/team-smoke.mjs",
     "test:compass": "tsx --tsconfig ./tsconfig.base.json scripts/compass.test.ts",
     "test:map": "tsx --tsconfig ./tsconfig.base.json scripts/map.test.ts",
     "test:world": "tsx --tsconfig ./tsconfig.base.json scripts/world.test.ts",

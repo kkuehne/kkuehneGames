@@ -7,6 +7,7 @@ import {
   type SkinConfig,
 } from '@arena/shared/customization/SkinConfig';
 import { DEFAULT_WEAPON_ID, isWeaponId, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
+import { normalizeTeamId, type TeamId } from '@arena/shared/teams/TeamConfig';
 
 import { WeaponAttachment } from '../weapons/WeaponAttachment.ts';
 import { Nameplate3D } from '../components/Nameplate3D.ts';
@@ -49,6 +50,8 @@ export class PlayerEntity {
   public name: string;
   public isBot = false;
   public weaponId: WeaponId = DEFAULT_WEAPON_ID;
+  /** Team im Teammodus ('none' = FFA) */
+  public team: TeamId = 'none';
   /** Aktuell dargestellter Look */
   public look: SkinConfig;
 
@@ -104,6 +107,7 @@ export class PlayerEntity {
 
     this.setName(player.name);
     this.setColor(player.color);
+    this.setTeam(normalizeTeamId(player.team));
 
     this.setWeapon(player.currentWeaponId);
 
@@ -127,6 +131,15 @@ export class PlayerEntity {
     this.weapon?.setColor(color);
   }
 
+  /** Teamfarbe auf Namensschild, Ruestung und Bodenmarkierung. */
+  public setTeam(team: TeamId): void {
+    const next = normalizeTeamId(team);
+    if (next === this.team) return;
+    this.team = next;
+    this.rig.setTeam(next);
+    this.nameplate.setTeam(next);
+  }
+
   /**
    * Skin, Akzentfarbe oder Rucksack wechseln.
    *
@@ -144,6 +157,8 @@ export class PlayerEntity {
       this.rig = new CharacterRig(this.look, this.color);
       this.group.add(this.rig.group);
       this.rig.weaponMount.add(this.weapon.group);
+      // Neuer Rig startet neutral - Teamfarbe wieder aufsetzen
+      this.rig.setTeam(this.team);
       this.animator = new CharacterAnimator(this.rig);
       return;
     }
@@ -191,6 +206,7 @@ export class PlayerEntity {
     this.setAlive(player.alive);
     this.setWeapon(player.currentWeaponId);
     this.setName(player.name, player.isBot);
+    this.setTeam(normalizeTeamId(player.team));
 
     const look = normalizeSkinConfig({
       skinId: player.skinId,

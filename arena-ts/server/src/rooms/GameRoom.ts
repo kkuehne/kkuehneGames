@@ -52,6 +52,22 @@ import {
   isBotDifficultyId,
 } from '@arena/shared/ai/BotDifficulty';
 import { normalizeSkinConfig } from '@arena/shared/customization/SkinConfig';
+import {
+  TEAMS,
+  TEAM_KILLS_TO_WIN,
+  awardTeamKill,
+  isFriendly,
+  normalizeGameMode,
+  normalizeTeamChoice,
+  normalizeTeamId,
+  pickBalancedTeam,
+  teamName,
+  winningTeam,
+  type GameModeId,
+  type MatchTeamId,
+  type TeamChoice,
+  type TeamId,
+} from '@arena/shared/teams/TeamConfig';
 
 import { BuildingPieceSchema, GameState, Player, Projectile } from '../schema/GameState.ts';
 import { BuildingSystem, type BuildRejection, type BuildRequest } from '../building/BuildingSystem.ts';
@@ -124,6 +140,10 @@ export interface JoinOptions {
   accentColor?: string;
   /** Rucksack: 'jetpack' | 'ammo_pack' | 'none' */
   backpackId?: string;
+  /** Spielmodus: 'ffa' (Standard) oder 'team' */
+  gameMode?: string;
+  /** Team-Wahl im Teammodus: 'auto' | 'blue' | 'red' */
+  team?: string;
 }
 
 /** Nachricht zum Umschalten der Schwierigkeit */
@@ -159,6 +179,9 @@ const WORLD_ACTIVITY = {
   /** Statistik-Log alle ... ms */
   statsMs: 10_000,
 } as const;
+
+/** So lange bleibt der Endstand nach einem Team-Sieg stehen (ms). */
+const TEAM_VICTORY_PAUSE_MS = 3000;
 
 /**
  * GameRoom - die Spielregeln.
@@ -199,6 +222,13 @@ export class GameRoom extends Room<GameState> {
   private allBotsActive = false;
   /** Endlosmodus: kein Rundentimer (`roundEndsAt` bleibt 0) */
   private endless = false;
+  /** Aktueller Spielmodus (steht auch im Schema) */
+  private gameMode: GameModeId = 'ffa';
+  /**
+   * Zeitpunkt, ab dem nach einem Team-Sieg die naechste Runde startet.
+   * 0 = kein Sieg offen.
+   */
+  private teamVictoryAt = 0;
   /** Eine neue Runde wurde angefordert - wird im naechsten Tick ausgefuehrt */
   private roundRequested = false;
   /** Bots in der Naehe eines Spielers - nur die rechnen ihren Zustandsautomaten */
@@ -211,6 +241,10 @@ export class GameRoom extends Room<GameState> {
     this.unlockAll = options.unlockAll === true;
     this.allBotsActive = options.allBotsActive === true;
     this.endless = options.endless === true;
+    this.gameMode = normalizeGameMode(options.gameMode);
+    this.state.gameMode = this.gameMode;
+    this.state.blueScore = 0;
+    this.state.redScore = 0;
     this.maxClients = ROOM.maxClients;
     this.setPatchRate(1000 / ROOM.patchRateHz);
     this.setSimulationInterval((deltaMs) => this.simulate(deltaMs / 1000), 1000 / ROOM.simulationHz);
@@ -237,6 +271,8 @@ export class GameRoom extends Room<GameState> {
     this.state.difficulty = difficulty;
     this.bots.spawnAll(this.state, botCount, this.map.botSpawns);
     this.state.bots = this.bots.count;
+    // Teammodus: Bots fair auf Blau und Rot verteilen (FFA: alle ohne Team)
+    this.bots.applyTeams(this.state, this.gameMode);
 
     // Bots starten auf dem Gelaende, nicht auf Hoehe 0: die Welt hat Berge,
     // ein Bot bei y = 0 wuerde in der Festung im Boden stecken.
@@ -311,6 +347,82 @@ export class GameRoom extends Room<GameState> {
   }
 
   // --- Welt und Runden ----------------------------------------------------
+
+  /** Wie viele Spieler stehen gerade in welchem Team? */
+  private teamCounts(): { blue: number; red: number } {
+    let blue = 0;
+    let red = 0;
+
+    this.state.players.forEach((player) => {
+      if (player.team === 'blue') blue += 1;
+      else if (player.team === 'red') red += 1;
+    });
+
+    return { blue, red };
+  }
+
+  /**
+   * Team fuer einen neuen Spieler.
+   *
+   * Im FFA gibt es keine Teams. Im Teammodus gewinnt eine feste Wahl aus dem
+   * Startmenue; "automatisch" nimmt das kleinere Team (bei Gleichstand Blau).
+   */
+  private chooseTeam(choice: TeamChoice): TeamId {
+    if (this.gameMode !== 'team') return 'none';
+    if (choice === 'blue' || choice === 'red') return choice;
+
+    const counts = this.teamCounts();
+    return pickBalancedTeam(counts.blue, counts.red);
+  }
+
+  /** Ist der Schuetze ein Teamkamerad des Opfers? (nur im Teammodus) */
+  private isFriendlyFire(shooterId: string, victim: Player): boolean {
+    if (this.gameMode !== 'team') return false;
+    if (shooterId === victim.id) return false;
+
+    const shooter = this.state.players.get(shooterId);
+    if (!shooter) return false;
+
+    return isFriendly(normalizeTeamId(shooter.team), normalizeTeamId(victim.team));
+  }
+
+  /**
+   * Elimination fuer das Team des Schuetzen verbuchen.
+   *
+   * Bei 25 Team-Kills steht der Sieger fest: der Endstand bleibt kurz stehen,
+   * danach startet der naechste Vergleich mit neuer Karte.
+   */
+  private scoreTeamKill(killer: Player): void {
+    if (this.gameMode !== 'team') return;
+    if (this.teamVictoryAt > 0) return;
+
+    const killerTeam = normalizeTeamId(killer.team);
+    if (killerTeam === 'none') return;
+
+    const next = awardTeamKill(
+      { blue: this.state.blueScore, red: this.state.redScore },
+      killerTeam
+    );
+    this.state.blueScore = next.blue;
+    this.state.redScore = next.red;
+
+    const winner = winningTeam(next.blue, next.red);
+    if (!winner) return;
+
+    this.teamVictoryAt = Date.now() + TEAM_VICTORY_PAUSE_MS;
+    this.broadcast('team-victory', {
+      team: winner,
+      name: TEAMS[winner].name,
+      blueScore: next.blue,
+      redScore: next.red,
+      target: TEAM_KILLS_TO_WIN,
+      restartIn: TEAM_VICTORY_PAUSE_MS / 1000,
+    });
+
+    console.log(
+      `[GameRoom] ${TEAMS[winner].name} gewinnt ${next.blue}:${next.red} - neue Runde in ${TEAM_VICTORY_PAUSE_MS / 1000} s`
+    );
+  }
 
   /**
    * Baut Karte, Physik und NavGrid fuer einen Seed neu auf.
@@ -441,6 +553,16 @@ export class GameRoom extends Room<GameState> {
       );
     });
 
+    if (resetScores) {
+      // Neuer Vergleich: Team-Punkte, Siegespause und Einzelpunkte zurueck
+      this.state.blueScore = 0;
+      this.state.redScore = 0;
+      this.teamVictoryAt = 0;
+    }
+
+    // Teams nach dem Umbau neu ausgleichen (Bot-Zahl kann sich geaendert haben)
+    this.bots.applyTeams(this.state, this.gameMode);
+
     this.state.round += 1;
     this.state.endless = this.endless;
     this.state.roundEndsAt = this.endless ? 0 : now + ROUND.lengthMs;
@@ -488,6 +610,8 @@ export class GameRoom extends Room<GameState> {
     player.respawnAt = 0;
     player.shield = 0;
     player.maxShield = 100;
+    // Team-Wahl aus dem Startmenue (im FFA bleibt es bei "kein Team")
+    player.team = this.chooseTeam(normalizeTeamChoice(options.team));
     // Nur Pistole und Schrotflinte - der Rest kommt aus Truhen
     player.weaponMask = this.unlockAll ? ALL_WEAPON_MASK : STARTER_WEAPON_MASK;
 
@@ -507,7 +631,14 @@ export class GameRoom extends Room<GameState> {
     this.inventories.set(client.sessionId, inventory);
     this.syncWeaponState(player, inventory);
 
-    console.log(`[GameRoom] ${player.name} betritt die Arena (${this.state.players.size}/${ROOM.maxClients})`);
+    // Neuer Mensch im Team: Bots der Gegenseite nachziehen, damit es fair bleibt
+    this.bots.applyTeams(this.state, this.gameMode);
+
+    const teamNote =
+      this.gameMode === 'team' ? ` · ${teamName(normalizeTeamId(player.team))}` : '';
+    console.log(
+      `[GameRoom] ${player.name} betritt die Arena (${this.state.players.size}/${ROOM.maxClients})${teamNote}`
+    );
   }
 
   public override onLeave(client: Client): void {
@@ -525,6 +656,9 @@ export class GameRoom extends Room<GameState> {
       if (projectile.ownerId === client.sessionId) orphaned.push(key);
     });
     for (const key of orphaned) this.state.projectiles.delete(key);
+
+    // Ohne den Menschen verschiebt sich das Gleichgewicht - Bots nachziehen
+    this.bots.applyTeams(this.state, this.gameMode);
 
     if (player) console.log(`[GameRoom] ${player.name} verlaesst die Arena`);
   }
@@ -670,6 +804,8 @@ export class GameRoom extends Room<GameState> {
     if (actual === this.state.bots) return;
 
     this.state.bots = actual;
+    // Neue Bots muessen noch ins Team - sonst stehen sie im Teammodus ohne Farbe da
+    this.bots.applyTeams(this.state, this.gameMode);
     this.broadcast('bots-changed', { count: actual, byId: client.sessionId });
     console.log(`[GameRoom] Bot-Zahl auf ${actual} gesetzt (${client.sessionId})`);
   }
@@ -839,6 +975,12 @@ export class GameRoom extends Room<GameState> {
       return;
     }
 
+    // Team-Sieg: Endstand kurz stehen lassen, dann neuer Vergleich
+    if (this.teamVictoryAt > 0 && now >= this.teamVictoryAt) {
+      this.beginRound(randomMapSeed(), true);
+      return;
+    }
+
     const physics = this.physics;
     const finished: string[] = [];
 
@@ -981,6 +1123,12 @@ export class GameRoom extends Room<GameState> {
         physics,
         nav: this.nav,
         ownedPieces: (botId) => this.pieceCountByOwner.get(botId) ?? 0,
+        // Teamkameraden: Bots greifen sie nicht an und ballern nicht auf ihre
+        // Deckung. Die ID kann ein Spieler **oder** ein Bauteil sein.
+        teamOf: (id) => {
+          const ownerId = this.state.buildings.get(id)?.ownerId ?? id;
+          return normalizeTeamId(this.state.players.get(ownerId)?.team);
+        },
         spawnProjectile: (ownerId, owner, shot) => this.spawnProjectile(ownerId, owner, shot),
         requestBuild: (botId, type, gridX, gridY, gridZ, rotationY) =>
           this.placePiece(botId, { type, gridX, gridY, gridZ, rotationY }) === null,
@@ -1256,6 +1404,12 @@ export class GameRoom extends Room<GameState> {
 
   private applyDamage(victim: Player, shooterId: string, damage: number): void {
     if (!victim.alive) return;
+    if (damage <= 0) return;
+
+    // Freundschutz: im Teammodus kein Schaden unter Teamkameraden.
+    // Hier laufen Kugeln, Explosionen und Explosiv-Faesser zusammen - ein
+    // eigener Schuss auf sich selbst (Rocket-Jump) bleibt erlaubt.
+    if (this.isFriendlyFire(shooterId, victim)) return;
 
     // Schild zuerst: erst was uebrig bleibt, geht an die Lebenspunkte
     const absorbed = Math.min(victim.shield, damage);
@@ -1282,7 +1436,10 @@ export class GameRoom extends Room<GameState> {
     victim.weaponMask = this.unlockAll ? ALL_WEAPON_MASK : STARTER_WEAPON_MASK;
 
     // Genau ein Punkt pro Elimination, nie fuer Eigenbeschuss
-    if (shooter && shooter.id !== victim.id) shooter.score += 1;
+    if (shooter && shooter.id !== victim.id) {
+      shooter.score += 1;
+      this.scoreTeamKill(shooter);
+    }
 
     this.broadcast('player-eliminated', {
       id: victim.id,

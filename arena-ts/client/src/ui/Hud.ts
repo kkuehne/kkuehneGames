@@ -1,5 +1,11 @@
 import { PLAYER } from '@arena/shared/config/GameConfig';
 import type { Player } from '@arena/shared/schema/GameState';
+import {
+  TEAM_KILLS_TO_WIN,
+  normalizeTeamId,
+  teamCss,
+  type GameModeId,
+} from '@arena/shared/teams/TeamConfig';
 
 import { HealthBar3D } from '../entities/HealthBar3D.ts';
 
@@ -51,6 +57,12 @@ export class Hud {
   private readonly interactHint: HTMLElement;
   private readonly pickupToast: HTMLElement;
   private readonly fpsElement: HTMLElement;
+  private readonly teamScore: HTMLElement;
+  private readonly teamScoreBlue: HTMLElement;
+  private readonly teamScoreValue: HTMLElement;
+  private readonly teamScoreRed: HTMLElement;
+  private readonly teamScoreGoal: HTMLElement;
+  private lastTeamScore = '';
   private lastFpsText = '';
   private pickupTimer = 0;
   private lastShield = -1;
@@ -101,6 +113,36 @@ export class Hud {
     this.pickupToast = Hud.require('pickupToast');
     this.fpsElement = Hud.require('fps');
     this.hitmarker = Hud.require('hitmarker');
+    this.teamScore = Hud.require('teamScore');
+    this.teamScoreBlue = Hud.require('teamScoreBlue');
+    this.teamScoreValue = Hud.require('teamScoreValue');
+    this.teamScoreRed = Hud.require('teamScoreRed');
+    this.teamScoreGoal = Hud.require('teamScoreGoal');
+  }
+
+  /**
+   * Teammodus-Punktestand oben in der Mitte: "BLAU 12 : 9 ROT".
+   *
+   * Im Modus "Jeder gegen jeden" ist die Leiste ausgeblendet - dort zaehlen
+   * nur die Einzelpunkte in der Rangliste.
+   */
+  public setTeamScore(mode: GameModeId, blue: number, red: number): void {
+    const visible = mode === 'team';
+    this.teamScore.classList.toggle('hidden', !visible);
+    if (!visible) return;
+
+    const signature = `${blue}:${red}`;
+    if (signature === this.lastTeamScore) return;
+    this.lastTeamScore = signature;
+
+    const blueValue = Math.max(0, Math.round(blue));
+    const redValue = Math.max(0, Math.round(red));
+    this.teamScoreValue.textContent = `${blueValue} : ${redValue}`;
+    this.teamScoreGoal.textContent = `bis ${TEAM_KILLS_TO_WIN}`;
+
+    // Fuehrendes Team hervorheben, Gleichstand bleibt neutral
+    this.teamScoreBlue.classList.toggle('leading', blueValue > redValue);
+    this.teamScoreRed.classList.toggle('leading', redValue > blueValue);
   }
 
   /** Eintrag im Abschuss-Feed (neueste oben, maximal fuenf). */
@@ -337,7 +379,10 @@ export class Hud {
 
   public setScoreboard(players: Player[], ownId: string): void {
     const rows = players
-      .map((player) => `${player.id}:${player.name}:${player.score}:${player.alive}`)
+      .map(
+        (player) =>
+          `${player.id}:${player.name}:${player.score}:${player.alive}:${normalizeTeamId(player.team)}`
+      )
       .join('|') + `#${ownId}`;
 
     if (rows === this.lastScoreSignature) return;
@@ -349,9 +394,14 @@ export class Hud {
         const item = document.createElement('li');
         if (player.id === ownId) item.classList.add('me');
 
+        const team = normalizeTeamId(player.team);
+        if (team !== 'none') item.classList.add('team-tag', `team-${team}`);
+
         const swatch = document.createElement('span');
         swatch.className = 'swatch';
-        swatch.style.background = `#${player.color.toString(16).padStart(6, '0')}`;
+        // Im Teammodus zeigt der Punkt die Teamfarbe, sonst die Spielerfarbe
+        swatch.style.background =
+          team === 'none' ? `#${player.color.toString(16).padStart(6, '0')}` : teamCss(team);
 
         const name = document.createElement('span');
         name.className = 'name';

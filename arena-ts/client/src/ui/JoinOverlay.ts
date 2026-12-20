@@ -12,6 +12,16 @@ import {
   type SkinConfig,
   type SkinId,
 } from '@arena/shared/customization/SkinConfig';
+import {
+  GAME_MODES,
+  GAME_MODE_IDS,
+  TEAMS,
+  TEAM_IDS,
+  normalizeGameMode,
+  normalizeTeamChoice,
+  type GameModeId,
+  type TeamChoice,
+} from '@arena/shared/teams/TeamConfig';
 
 export interface JoinOverlayOptions {
   /** Vorbelegung (z. B. aus localStorage) */
@@ -19,15 +29,23 @@ export interface JoinOverlayOptions {
   maxLength?: number;
   /** Vorbelegung fuer Skin, Akzent und Rucksack */
   initialLook?: Partial<SkinConfig>;
+  /** Vorbelegung fuer Spielmodus und Team (z. B. aus der URL) */
+  initialGameMode?: GameModeId;
+  initialTeam?: TeamChoice;
 }
 
 /** Name plus gewaehlter Look - das schickt der Client beim Join mit. */
 export interface JoinSelection extends SkinConfig {
   name: string;
+  /** 'ffa' (jeder gegen jeden) oder 'team' (Blau gegen Rot) */
+  gameMode: GameModeId;
+  /** Team-Wahl im Teammodus: automatisch, fest blau oder fest rot */
+  team: TeamChoice;
 }
 
 const NAME_KEY = 'arena-ts.player-name';
 const LOOK_KEY = 'arena-ts.player-look';
+const MODE_KEY = 'arena-ts.player-mode';
 
 /** Gemerkter Name aus localStorage (oder leer). */
 export function loadSavedName(): string {
@@ -65,6 +83,30 @@ function saveLook(look: SkinConfig): void {
   }
 }
 
+/** Gemerkter Spielmodus samt Team-Wahl (localStorage, sonst FFA/auto). */
+export function loadSavedMode(): { gameMode: GameModeId; team: TeamChoice } {
+  try {
+    const raw = localStorage.getItem(MODE_KEY);
+    if (!raw) return { gameMode: 'ffa', team: 'auto' };
+
+    const parsed = JSON.parse(raw) as { gameMode?: unknown; team?: unknown };
+    return {
+      gameMode: normalizeGameMode(parsed.gameMode),
+      team: normalizeTeamChoice(parsed.team),
+    };
+  } catch {
+    return { gameMode: 'ffa', team: 'auto' };
+  }
+}
+
+function saveMode(gameMode: GameModeId, team: TeamChoice): void {
+  try {
+    localStorage.setItem(MODE_KEY, JSON.stringify({ gameMode, team }));
+  } catch {
+    /* Speichern ist optional */
+  }
+}
+
 /**
  * JoinOverlay - Startbildschirm mit Name und Charakter-Auswahl.
  *
@@ -83,13 +125,20 @@ export class JoinOverlay {
   private readonly skinRow: HTMLElement;
   private readonly accentRow: HTMLElement;
   private readonly backpackRow: HTMLElement;
+  private readonly modeRow: HTMLElement;
+  private readonly teamRow: HTMLElement;
+  private readonly teamLine: HTMLElement;
   private readonly skinButtons = new Map<SkinId, HTMLButtonElement>();
   private readonly accentButtons = new Map<AccentColorId, HTMLButtonElement>();
   private readonly backpackButtons = new Map<BackpackId, HTMLButtonElement>();
+  private readonly modeButtons = new Map<GameModeId, HTMLButtonElement>();
+  private readonly teamButtons = new Map<TeamChoice, HTMLButtonElement>();
 
   private skinId: SkinId;
   private accentColor: AccentColorId;
   private backpackId: BackpackId;
+  private gameMode: GameModeId;
+  private team: TeamChoice;
 
   private resolveSelection: ((selection: JoinSelection) => void) | null = null;
 
@@ -112,10 +161,19 @@ export class JoinOverlay {
     this.skinRow = JoinOverlay.require('skinChoices');
     this.accentRow = JoinOverlay.require('accentChoices');
     this.backpackRow = JoinOverlay.require('backpackChoices');
+    this.modeRow = JoinOverlay.require('modeChoices');
+    this.teamRow = JoinOverlay.require('teamChoices');
+    this.teamLine = JoinOverlay.require('teamChoiceLine');
+
+    const savedMode = loadSavedMode();
+    this.gameMode = normalizeGameMode(options.initialGameMode ?? savedMode.gameMode);
+    this.team = normalizeTeamChoice(options.initialTeam ?? savedMode.team);
 
     this.buildSkinButtons();
     this.buildAccentButtons();
     this.buildBackpackButtons();
+    this.buildModeButtons();
+    this.buildTeamButtons();
     this.refresh();
 
     this.button.addEventListener('click', () => this.submit());
@@ -161,10 +219,13 @@ export class JoinOverlay {
       skinId: this.skinId,
       accentColor: this.accentColor,
       backpackId: this.backpackId,
+      gameMode: this.gameMode,
+      team: this.team,
     };
 
     saveName(name);
     saveLook(selection);
+    saveMode(this.gameMode, this.team);
     this.resolveSelection?.(selection);
     this.resolveSelection = null;
     this.hide();
@@ -247,7 +308,85 @@ export class JoinOverlay {
     }
   }
 
+  /**
+   * Spielmodus: "Jeder gegen jeden" oder "Team Blau / Team Rot".
+   *
+   * Die Wahl entscheidet, ob der Server Teams verteilt. Die Team-Reihe
+   * darunter ist nur im Teammodus aktiv.
+   */
+  private buildModeButtons(): void {
+    this.modeRow.replaceChildren();
+
+    for (const id of GAME_MODE_IDS) {
+      const mode = GAME_MODES[id];
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'look-chip';
+      button.title = mode.hint;
+      button.dataset.mode = id;
+
+      const name = document.createElement('strong');
+      name.textContent = mode.name;
+      const detail = document.createElement('span');
+      detail.textContent = id === 'team' ? 'Blau gegen Rot' : 'Ohne Teams';
+
+      button.append(name, detail);
+      button.addEventListener('click', () => {
+        this.gameMode = id;
+        this.refresh();
+      });
+
+      this.modeButtons.set(id, button);
+      this.modeRow.append(button);
+    }
+  }
+
+  /** Team-Wahl im Teammodus: automatisch (Ausgleich), fest Blau oder fest Rot. */
+  private buildTeamButtons(): void {
+    this.teamRow.replaceChildren();
+
+    const choices: Array<{ id: TeamChoice; label: string; accent: string }> = [
+      { id: 'auto', label: 'Auto', accent: '#94a3b8' },
+      { id: 'blue', label: TEAMS.blue.name, accent: TEAMS.blue.css },
+      { id: 'red', label: TEAMS.red.name, accent: TEAMS.red.css },
+    ];
+
+    for (const choice of choices) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'look-chip compact';
+      button.title =
+        choice.id === 'auto'
+          ? 'Der Server verteilt dich auf das kleinere Team'
+          : `Fest in ${choice.label} spielen`;
+      button.dataset.team = choice.id;
+      button.style.setProperty('--accent', choice.accent);
+
+      const name = document.createElement('strong');
+      name.textContent = choice.label;
+      button.append(name);
+
+      button.addEventListener('click', () => {
+        this.team = choice.id;
+        this.refresh();
+      });
+
+      this.teamButtons.set(choice.id, button);
+      this.teamRow.append(button);
+    }
+  }
+
   private refresh(): void {
+    for (const [id, button] of this.modeButtons) {
+      JoinOverlay.setActive(button, id === this.gameMode);
+    }
+    for (const [id, button] of this.teamButtons) {
+      JoinOverlay.setActive(button, id === this.team);
+      button.disabled = this.gameMode !== 'team';
+    }
+    // Ohne Teammodus ist die Team-Reihe sichtbar, aber ausgegraut
+    this.teamLine.classList.toggle('inactive', this.gameMode !== 'team');
+
     for (const [id, button] of this.skinButtons) {
       JoinOverlay.setActive(button, id === this.skinId);
     }
@@ -262,6 +401,7 @@ export class JoinOverlay {
     const accent = ACCENT_COLORS[this.accentColor];
     this.skinRow.style.setProperty('--accent', accent.css);
     this.backpackRow.style.setProperty('--accent', accent.css);
+    this.modeRow.style.setProperty('--accent', accent.css);
   }
 
   private static setActive(button: HTMLButtonElement, active: boolean): void {

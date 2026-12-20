@@ -24,6 +24,14 @@
       <!-- Kleine, dezente FPS-Anzeige (Bilder pro Sekunde und Draw-Calls) -->
       <div id="fps" aria-live="off">60 FPS · 0 DC</div>
 
+      <!-- Teammodus: Punktestand oben in der Mitte (BLAU 12 : 9 ROT) -->
+      <section id="teamScore" class="hidden" aria-live="polite">
+        <span id="teamScoreBlue" class="team-name">BLAU</span>
+        <strong id="teamScoreValue">0 : 0</strong>
+        <span id="teamScoreRed" class="team-name">ROT</span>
+        <span id="teamScoreGoal">bis 25</span>
+      </section>
+
       <section id="scoreboard" class="panel">
         <h2>Punkte</h2>
         <p id="difficultyLine" class="difficulty">KI: Normal</p>
@@ -79,6 +87,16 @@
         <h1>🎯 Arena TS</h1>
         <p class="join-label">Wie heißt du?</p>
         <input id="joinName" type="text" maxlength="16" autocomplete="off" placeholder="Spielername" />
+
+        <!-- Spielmodus: jeder gegen jeden oder Team Blau gegen Team Rot -->
+        <div class="join-look">
+          <p class="join-label small">Spielmodus</p>
+          <div id="modeChoices" class="choice-row" role="group" aria-label="Spielmodus"></div>
+          <div class="choice-line" id="teamChoiceLine">
+            <span class="choice-caption">Team</span>
+            <div id="teamChoices" class="choice-row tight" role="group" aria-label="Team"></div>
+          </div>
+        </div>
 
         <!-- Charakter-Auswahl: Skin, Akzentfarbe, Rucksack -->
         <div class="join-look">

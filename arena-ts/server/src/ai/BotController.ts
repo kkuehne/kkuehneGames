@@ -11,12 +11,13 @@ import { explosionImpulseAt } from '@arena/shared/physics/ExplosionImpulse';
 import { WEAPONS, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
 import type { SkinConfig } from '@arena/shared/customization/SkinConfig';
 import { ALL_WEAPON_MASK } from '@arena/shared/loot/LootTypes';
+import type { TeamId } from '@arena/shared/teams/TeamConfig';
 
 import { Player } from '../schema/GameState.ts';
 import type { ShotSpec } from '../weapons/BaseWeapon.ts';
 import { WeaponInventory } from '../weapons/WeaponInventory.ts';
 import { BotBrain, type BotIntent } from './BotBrain.ts';
-import { BotPerception } from './BotPerception.ts';
+import { BotPerception, isHostileTarget } from './BotPerception.ts';
 import type { NavGrid } from './NavGrid.ts';
 
 /** Was ein Bot von der Welt wissen muss. */
@@ -27,6 +28,8 @@ export interface BotWorld {
   nav?: NavGrid | null;
   /** Wie viele Bauteile dieser Bot gerade in der Welt hat (Bau-Deckel) */
   ownedPieces?: (botId: string) => number;
+  /** Team eines Spielers (fuer Deckung von Teamkameraden) */
+  teamOf?: (playerId: string) => TeamId;
   spawnProjectile: (ownerId: string, owner: Player, shot: ShotSpec) => void;
   requestBuild: (
     botId: string,
@@ -47,6 +50,8 @@ export interface BotOptions {
   difficulty?: BotDifficultyId;
   /** Aussehen des Bots (Skin, Akzent, Rucksack) */
   look?: Partial<SkinConfig>;
+  /** Team im Teammodus ('blue' | 'red'), sonst 'none' */
+  team?: TeamId;
 }
 
 const TELEPORT_THRESHOLD = 3;
@@ -104,6 +109,7 @@ export class BotController {
     this.player.name = options.name;
     this.player.color = 0xef4444; // rote Figuren
     this.player.isBot = true;
+    if (options.team) this.player.team = options.team;
     // Skin unterscheidet die Bots zusaetzlich zur roten Teamfarbe
     const look = options.look ?? {};
     if (look.skinId) this.player.skinId = look.skinId;
@@ -298,6 +304,7 @@ export class BotController {
       eye,
       nav: world.nav ?? null,
       ownedPieces: world.ownedPieces?.(this.player.id) ?? 0,
+      teamOf: world.teamOf,
       requestBuild: (type, gridX, gridY, gridZ, rotationY) =>
         world.requestBuild(this.player.id, type, gridX, gridY, gridZ, rotationY),
     });
@@ -537,7 +544,9 @@ export class BotController {
     let nearestOtherDistance = Infinity;
 
     for (const player of world.players()) {
-      if (player.id === this.player.id || !player.alive) continue;
+      // Nur Gegner: Teamkameraden sind keine Ziele (Teamkiller-Filter sitzt in
+      // der Sensorik, damit dieselbe Regel auch fuer Deckung gilt)
+      if (!isHostileTarget(this.player, player)) continue;
 
       const distance = Math.hypot(player.x - this.player.x, player.z - this.player.z);
       if (distance > this.difficulty.sightRange) continue;

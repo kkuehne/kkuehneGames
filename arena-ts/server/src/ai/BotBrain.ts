@@ -1,6 +1,7 @@
 import type { BuildPieceType } from '@arena/shared/building/BuildingConfig';
 import { PLAYER, WORLD, type Vec3Like } from '@arena/shared/config/GameConfig';
 import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
+import { isFriendly, type TeamId } from '@arena/shared/teams/TeamConfig';
 
 import type { Player } from '../schema/GameState.ts';
 import {
@@ -41,6 +42,8 @@ export interface BrainContext {
   nav?: NavGrid | null;
   /** Wie viele Bauteile dieser Bot gerade in der Welt hat. */
   ownedPieces?: number;
+  /** Team eines Spielers (fuer Deckung von Teamkameraden) */
+  teamOf?: (playerId: string) => TeamId;
   /** Baut ein Bauteil im Rasterfeld; true wenn platziert */
   requestBuild: (
     type: BuildPieceType,
@@ -302,13 +305,28 @@ export class BotBrain {
 
     if (!target) return 'PATROL';
 
+    const friendlyCover = report !== null && this.isFriendlyCover(context, report);
+
     if (this.state === 'BREACH' && now - this.stateSince < BREACH_TIMEOUT_MS) {
-      if (report && !report.visible && report.block === 'build') return 'BREACH';
+      if (report && !report.visible && report.block === 'build' && !friendlyCover) return 'BREACH';
     }
 
     if (!report || report.visible) return 'ENGAGE';
-    if (report.block === 'build') return 'BREACH';
+    // Deckung von Teamkameraden wird nicht zerschossen - dann umlaufen.
+    if (report.block === 'build') return friendlyCover ? 'FLANK' : 'BREACH';
     return 'FLANK';
+  }
+
+  /**
+   * Gehoert das Bauteil im Weg einem Teamkameraden?
+   *
+   * Im FFA gibt es keine Teamkameraden, dann ist die Antwort immer `false`.
+   * `report.pieceId` ist die ID des getroffenen Bauteils; der Raum liefert
+   * ueber `teamOf` das Team seines Besitzers.
+   */
+  private isFriendlyCover(context: BrainContext, report: SightReport): boolean {
+    if (!report.pieceId || !context.teamOf) return false;
+    return isFriendly(context.bot.team, context.teamOf(report.pieceId));
   }
 
   private isArchitect(context: BrainContext): boolean {
@@ -397,6 +415,9 @@ export class BotBrain {
     if (report.block !== 'build' || !piecePoint) {
       return this.thinkFlank(context, report);
     }
+
+    // Freundliche Deckung: nicht draufschiessen, sondern umlaufen
+    if (this.isFriendlyCover(context, report)) return this.thinkFlank(context, report);
 
     // naeher heran, damit die Schuesse sicher treffen, aber gezielt auf das Bauteil
     const toPoint = normalize2(piecePoint.x - bot.x, piecePoint.z - bot.z);

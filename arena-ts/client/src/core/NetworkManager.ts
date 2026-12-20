@@ -6,6 +6,7 @@ import type { BuildPieceType } from '@arena/shared/building/BuildingConfig';
 import type { BuildAim } from '@arena/shared/building/BuildSnapping';
 import type { GameState } from '@arena/shared/schema/GameState';
 import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
+import type { GameModeId, TeamChoice } from '@arena/shared/teams/TeamConfig';
 
 export interface HitMessage {
   id: string;
@@ -92,7 +93,9 @@ export class NetworkManager {
     /** Ohne Zeitlimit spielen (kein Rundentimer) */
     endless?: boolean,
     /** Aussehen der Figur (Skin, Akzentfarbe, Rucksack) */
-    look?: { skinId: string; accentColor: string; backpackId: string }
+    look?: { skinId: string; accentColor: string; backpackId: string },
+    /** Spielmodus und Team-Wahl ('ffa' | 'team', 'auto' | 'blue' | 'red') */
+    mode?: { gameMode: GameModeId; team: TeamChoice }
   ): Promise<Room<GameState>> {
     const room = await this.client.joinOrCreate<GameState>(NETWORK.roomName, {
       name: playerName,
@@ -104,6 +107,8 @@ export class NetworkManager {
       skinId: look?.skinId,
       accentColor: look?.accentColor,
       backpackId: look?.backpackId,
+      gameMode: mode?.gameMode,
+      team: mode?.team,
     });
     this.room = room;
     return room;
@@ -281,6 +286,20 @@ export class NetworkManager {
 
   public onEliminated(callback: (message: EliminatedMessage) => void): void {
     this.room?.onMessage<EliminatedMessage>('player-eliminated', callback);
+  }
+
+  /** Ein Team hat das Ziel erreicht (Endstand, danach neue Runde). */
+  public onTeamVictory(
+    callback: (message: {
+      team: string;
+      name: string;
+      blueScore: number;
+      redScore: number;
+      target: number;
+      restartIn: number;
+    }) => void
+  ): void {
+    this.room?.onMessage('team-victory', callback);
   }
 
   public onRespawned(callback: (message: RespawnedMessage) => void): void {

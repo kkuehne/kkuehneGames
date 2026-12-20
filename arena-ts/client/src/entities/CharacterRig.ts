@@ -8,6 +8,7 @@ import {
   type SkinConfig,
   type SkinDefinition,
 } from '@arena/shared/customization/SkinConfig';
+import { teamColor, type TeamId } from '@arena/shared/teams/TeamConfig';
 
 /**
  * CharacterRig - die Spielfigur aus Einzelteilen.
@@ -133,6 +134,12 @@ export class CharacterRig {
   private readonly accent: THREE.MeshStandardMaterial;
   private readonly teamRing: THREE.MeshStandardMaterial;
 
+  /** Grundfarbe der Bodenmarkierung (Spielerfarbe) - Teamfarbe geht vor. */
+  private baseColor = 0xffffff;
+  private team: TeamId = 'none';
+  /** Urspruengliche Ruestungsfarbe, damit "kein Team" sauber zurueckfaerbt. */
+  private readonly trimHex: number;
+
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
 
@@ -144,6 +151,7 @@ export class CharacterRig {
     this.primary = this.material(this.skin.palette.primary, 0.55, 0.45);
     this.secondary = this.material(this.skin.palette.secondary, 0.78, 0.2);
     this.trim = this.material(this.skin.palette.trim, 0.42, 0.7);
+    this.trimHex = this.skin.palette.trim;
     this.boots = this.material(this.skin.palette.boots, 0.7, 0.35);
     this.metal = this.material(this.skin.palette.metal, 0.32, 0.9);
     this.visor = this.material(0x0a1220, 0.22, 0.55, accentHex, 2.1);
@@ -204,8 +212,34 @@ export class CharacterRig {
 
   /** Teamfarbe (Spielerfarbe aus dem Schema) auf die Bodenmarkierung. */
   public setColor(color: number): void {
-    this.teamRing.color.setHex(color);
-    this.teamRing.emissive.setHex(color);
+    this.baseColor = color;
+    this.applyRingColor();
+  }
+
+  /**
+   * Teamfarbe auf Ruestung und Bodenmarkierung.
+   *
+   * Im Teammodus leuchten Helmrand, Guertel und Schulterleisten in Blau oder
+   * Rot - zusammen mit dem Namensschild ist damit sofort klar, wer Freund und
+   * wer Gegner ist. `none` stellt die Skin-Farben wieder her.
+   */
+  public setTeam(team: TeamId): void {
+    if (team === this.team) return;
+    this.team = team;
+
+    const active = team !== 'none';
+    const hex = active ? teamColor(team) : this.trimHex;
+    this.trim.color.setHex(hex);
+    this.trim.emissive.setHex(active ? hex : 0x000000);
+    this.trim.emissiveIntensity = active ? 0.3 : 0;
+
+    this.applyRingColor();
+  }
+
+  private applyRingColor(): void {
+    const hex = this.team !== 'none' ? teamColor(this.team) : this.baseColor;
+    this.teamRing.color.setHex(hex);
+    this.teamRing.emissive.setHex(hex);
   }
 
   /** Treffer-Zucken: Visier und Akzentleisten gluehen kurz auf. */

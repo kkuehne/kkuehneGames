@@ -1,5 +1,6 @@
 import { PLAYER, type Vec3Like } from '@arena/shared/config/GameConfig';
 import type { PhysicsWorld } from '@arena/shared/physics/PhysicsWorld';
+import { isFriendly } from '@arena/shared/teams/TeamConfig';
 
 import type { Player } from '../schema/GameState.ts';
 
@@ -27,6 +28,16 @@ export interface SightReport {
  */
 export class BotPerception {
   constructor(private readonly physics: PhysicsWorld) {}
+
+  /**
+   * Ist dieser Spieler ein Ziel fuer den Bot?
+   *
+   * Im Teammodus sind Teamkameraden keine Ziele - auch nicht "aus Versehen"
+   * ueber die naechste Distanz. Im FFA (`none`) bleibt jeder andere ein Ziel.
+   */
+  public isTarget(bot: Player, other: Player): boolean {
+    return isHostileTarget(bot, other);
+  }
 
   /** Sichtlinie vom Bot (Augenhoehe) zum Zielspieler. */
   public scan(eye: Vec3Like, target: Player, botId: string): SightReport {
@@ -87,4 +98,15 @@ function normalize3(vector: Vec3Like): Vec3Like {
   const length = Math.hypot(vector.x, vector.y, vector.z);
   if (length < 1e-6) return { x: 0, y: 0, z: 0 };
   return { x: vector.x / length, y: vector.y / length, z: vector.z / length };
+}
+
+/**
+ * Zielregel der KI: kein Selbstbeschuss, keine Toten, keine Teamkameraden.
+ *
+ * Als freie Funktion, damit auch der Controller sie ohne Sensorik pruefen
+ * kann (die Sensorik braucht dafuer eine Physikwelt).
+ */
+export function isHostileTarget(bot: Player, other: Player): boolean {
+  if (other.id === bot.id || !other.alive) return false;
+  return !isFriendly(bot.team, other.team);
 }

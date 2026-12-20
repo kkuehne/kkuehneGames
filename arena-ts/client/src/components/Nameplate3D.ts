@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { normalizeTeamId, teamCss, type TeamId } from '@arena/shared/teams/TeamConfig';
 
 export interface NameplateOptions {
   width?: number;
@@ -22,6 +23,7 @@ export class Nameplate3D {
 
   private playerName = '';
   private isBot = false;
+  private team: TeamId = 'none';
   private visible = true;
 
   private static readonly BOT_COLOR = '#fb923c';
@@ -53,6 +55,19 @@ export class Nameplate3D {
     if (this.playerName === name && this.isBot === isBot) return;
     this.playerName = name;
     this.isBot = isBot;
+    this.paint();
+  }
+
+  /**
+   * Teamfarbe des Namensschilds.
+   *
+   * Im Teammodus steht der Name in Blau oder Rot, damit man auf einen Blick
+   * sieht, wer Freund und wer Gegner ist. `none` bleibt neutral.
+   */
+  public setTeam(team: TeamId): void {
+    const next = normalizeTeamId(team);
+    if (next === this.team) return;
+    this.team = next;
     this.paint();
   }
 
@@ -96,8 +111,9 @@ export class Nameplate3D {
     const startX = (width - totalWidth) / 2;
     const centerY = height / 2;
 
-    // dunkler Hintergrund fuer Lesbarkeit
-    context.fillStyle = 'rgba(6, 12, 22, 0.55)';
+    // dunkler Hintergrund fuer Lesbarkeit - im Teammodus leicht eingefaerbt
+    context.fillStyle =
+      this.team === 'none' ? 'rgba(6, 12, 22, 0.55)' : withAlpha(teamCss(this.team), 0.32);
     const padding = 16;
     context.beginPath();
     context.roundRect(startX - padding, centerY - size * 0.75, totalWidth + padding * 2, size * 1.5, 12);
@@ -116,9 +132,21 @@ export class Nameplate3D {
       context.stroke();
     }
 
-    context.fillStyle = Nameplate3D.HUMAN_COLOR;
+    context.fillStyle = this.team === 'none' ? Nameplate3D.HUMAN_COLOR : teamCss(this.team);
     context.fillText(rest, startX + tagWidth, centerY);
 
     this.texture.needsUpdate = true;
   }
+}
+
+/** '#3b82f6' + Alpha als rgba()-String (fuer den Schild-Hintergrund). */
+function withAlpha(css: string, alpha: number): string {
+  const match = /^#([0-9a-f]{6})$/i.exec(css.trim());
+  if (!match) return `rgba(6, 12, 22, ${alpha})`;
+
+  const value = Number.parseInt(match[1]!, 16);
+  const r = (value >> 16) & 0xff;
+  const g = (value >> 8) & 0xff;
+  const b = value & 0xff;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }

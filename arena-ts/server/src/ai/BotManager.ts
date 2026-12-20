@@ -13,6 +13,7 @@ import {
   skinForBotName,
   type SkinConfig,
 } from '@arena/shared/customization/SkinConfig';
+import { planBotTeams, type GameModeId, type TeamId } from '@arena/shared/teams/TeamConfig';
 
 import type { GameState, Player } from '../schema/GameState.ts';
 import type { ShotSpec } from '../weapons/BaseWeapon.ts';
@@ -44,6 +45,8 @@ export interface BotWorldUpdate {
   nav?: NavGrid | null;
   /** Wie viele Bauteile ein Bot gerade in der Welt hat (Bau-Deckel) */
   ownedPieces?: (botId: string) => number;
+  /** Team eines Spielers (fuer Freundschutz und Deckung von Teamkameraden) */
+  teamOf?: (playerId: string) => TeamId;
   spawnProjectile: (ownerId: string, owner: Player, shot: ShotSpec) => void;
   /** Bot baut ein Bauteil (ueber das BuildingSystem des Raums) */
   requestBuild: (
@@ -188,10 +191,45 @@ export class BotManager {
         physics: world.physics,
         nav: world.nav ?? null,
         ownedPieces: world.ownedPieces ?? (() => 0),
+        teamOf: world.teamOf,
         spawnProjectile: world.spawnProjectile,
         requestBuild: world.requestBuild,
       });
     }
+  }
+
+  /**
+   * Teams der Bots fair verteilen.
+   *
+   * Menschen zaehlen vor: bot-1 bekommt das kleinere Team, bot-2 das andere
+   * und so weiter. Im Modus "Jeder gegen jeden" traegt kein Bot ein Team.
+   * Der Raum ruft das nach jedem Beitritt, jedem Verlassen und jeder
+   * Aenderung der Bot-Zahl auf - so bleibt es auch dann fair, wenn jemand
+   * mitten in der Runde dazukommt.
+   */
+  public applyTeams(state: GameState, mode: GameModeId): void {
+    if (mode !== 'team') {
+      for (const bot of this.bots.values()) bot.player.team = 'none';
+      return;
+    }
+
+    let blue = 0;
+    let red = 0;
+    state.players.forEach((player) => {
+      if (player.isBot) return;
+      if (player.team === 'blue') blue += 1;
+      else if (player.team === 'red') red += 1;
+    });
+
+    // Feste Reihenfolge (bot-1, bot-2, ...), damit die Verteilung reproduzierbar ist
+    const ids = [...this.bots.keys()].sort((a, b) => numberSuffix(a) - numberSuffix(b));
+    const plan = planBotTeams(ids.length, blue, red);
+
+    ids.forEach((id, index) => {
+      const bot = this.bots.get(id);
+      if (!bot) return;
+      bot.player.team = plan[index] ?? 'blue';
+    });
   }
 
   /** Ein Bot wurde getroffen - das kann TURTLE ausloesen. */

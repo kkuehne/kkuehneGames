@@ -1,4 +1,5 @@
 import { boxFootprint, type ArenaMap } from '@arena/shared/map/MapTemplates';
+import { normalizeTeamId, teamCss, type TeamId } from '@arena/shared/teams/TeamConfig';
 
 /** Ein Blip auf der Minimap (Spieler, Bot, eigene Position). */
 export interface MinimapPlayer {
@@ -8,6 +9,8 @@ export interface MinimapPlayer {
   isBot: boolean;
   alive: boolean;
   isSelf: boolean;
+  /** Team im Teammodus ('none' = FFA) */
+  team?: TeamId;
 }
 
 /** Ein Schuss-Ping: kurzer Ring dort, wo geschossen wurde. */
@@ -177,7 +180,15 @@ export class Minimap {
       if (distance > BLIP_RANGE) continue;
 
       const [px, py] = toScreen(player.x, player.z);
-      const color = player.isBot ? '#ef4444' : `#${player.color.toString(16).padStart(6, '0')}`;
+      const team = normalizeTeamId(player.team);
+      // Im Teammodus zaehlt die Teamfarbe - sonst haetten Blau und Rot auf der
+      // Karte keine Bedeutung. Bots bleiben zusaetzlich am Dreieck erkennbar.
+      const color =
+        team !== 'none'
+          ? teamCss(team)
+          : player.isBot
+            ? '#ef4444'
+            : `#${player.color.toString(16).padStart(6, '0')}`;
 
       // Bots als Dreieck, Menschen als Punkt - auf einen Blick unterscheidbar
       ctx.beginPath();

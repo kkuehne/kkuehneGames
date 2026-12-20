@@ -67,6 +67,7 @@ arena-ts/
 │   ├── building/BuildSnapping.ts   3D-Blickpunkt: welches Feld wird gebaut
 │   ├── ai/BotDifficulty.ts     Schwierigkeitsstufen der KI
 │   ├── customization/SkinConfig.ts  vier Skins, sechs Akzentfarben, drei Rucksaecke
+│   ├── teams/TeamConfig.ts    Spielmodi, Teamfarben, Freundschutz, faire Verteilung
 │   ├── physics/PhysicsWorld.ts Rapier-Kapsel: Collider, Charakter, Raycasts
 │   ├── physics/ExplosionImpulse.ts  Druckwelle: Wegstoss, Rocket-Jump, Falloff
 │   ├── world/WorldGenerator.ts 480-m-Welt: Landschaft, Festungen, Pads
@@ -124,7 +125,9 @@ arena-ts/
 ├── scripts/smoke-test.mjs      automatischer Test mit zwei echten Clients
 ├── scripts/world.test.ts       Generator, Spawns, Truhen, Laufwege, Collider
 ├── scripts/skin.test.ts        Skins, Akzentfarben, Rucksaecke, Bot-Zuordnung, Schema
-└── scripts/map-round.smoke.mjs Rundenwechsel am echten Server
+├── scripts/team.test.ts        Teammodus: Zuweisung, Freundschutz, Punkte, KI-Regeln
+├── scripts/map-round.smoke.mjs Rundenwechsel am echten Server
+└── scripts/team-smoke.mjs      Teammodus am echten Server (startet eigenen Server)
 ```
 
 ## Klassen und ihre Aufgaben
@@ -735,6 +738,75 @@ eingestellt ist. Für Prüfungen lässt sich der Look auch per URL setzen:
 `pnpm test:skin` prüft die Tabelle, die Normalisierung, die Bot-Zuordnung und
 die Schema-Vorgaben ohne Server.
 
+## Teammodus: Blau gegen Rot
+
+Neben "Jeder gegen jeden" gibt es den Modus **Team Blau / Team Rot**. Die Wahl
+steht im Startmenü unter dem Namen; im Teammodus kommt darunter die Team-Wahl
+**Auto** (der Server gleicht aus), **Blau** oder **Rot**. Beides landet in
+`localStorage` (`arena-ts.player-mode`), für Prüfungen geht es auch per URL:
+`?mode=team&team=blue`.
+
+| Modus | Schema | Punkte |
+| --- | --- | --- |
+| Jeder gegen jeden | `gameMode = 'ffa'`, alle `team = 'none'` | Einzelpunkte in der Rangliste |
+| Blau gegen Rot | `gameMode = 'team'`, jeder `team = 'blue' \| 'red'` | `blueScore` / `redScore`, Sieg bei 25 |
+
+### Schema und Zuweisung
+
+`GameState` trägt `gameMode`, `blueScore` und `redScore`, `Player` zusätzlich
+`team`. Die Regeln selbst stehen in `shared/teams/TeamConfig.ts` - Farben,
+Namen, Ziel (25 Kills), `isFriendly()`, `planBotTeams()` und `winningTeam()`
+sind damit auch ohne Server testbar.
+
+`GameRoom.chooseTeam()` entscheidet beim Beitritt: eine feste Team-Wahl gewinnt,
+"Auto" nimmt das kleinere Team (bei Gleichstand Blau). Im FFA bekommt niemand
+ein Team.
+
+Die Bots verteilt `BotManager.applyTeams()`: Menschen zählen vor, `bot-1` bekommt
+das kleinere Team, `bot-2` das andere und so weiter. Der Raum ruft das nach jedem
+Beitritt, jedem Verlassen und jeder Änderung der Bot-Zahl auf - so bleibt es
+auch fair, wenn jemand mitten in der Runde dazukommt.
+
+### Kein Freundschaden
+
+Die Regel sitzt an **einer** Stelle: `GameRoom.applyDamage()` fragt
+`isFriendlyFire()` und steigt vorher aus. Weil Kugeln, Explosionen und
+Explosiv-Fässer alle dort landen, kann kein Pfad den Schutz umgehen. Ein Schuss
+auf sich selbst (Rocket-Jump) bleibt erlaubt.
+
+Jede Eliminierung zählt einen Punkt für den Schützen **und** einen Team-Kill für
+dessen Team. Bei 25 steht der Sieger fest: der Endstand bleibt 3 Sekunden stehen
+(`team-victory`), danach startet der nächste Vergleich mit neuer Karte und
+0:0. Der normale Rundenwechsel setzt die Team-Punkte ebenfalls zurück.
+
+### Team-KI
+
+- `BotPerception.isTarget()` filtert Teamkameraden aus der Zielwahl - im FFA
+  (`none`) bleibt jeder andere ein Ziel.
+- Deckung von Teamkameraden wird **nicht** zerschossen: `BotBrain` erkennt über
+  `teamOf()` den Besitzer des getroffenen Bauteils und geht auf `FLANK` statt
+  `BREACH`.
+- `teamOf()` im Raum versteht Spieler- **und** Bauteil-IDs, weil Raycasts für
+  Bauteile die Bauteil-ID als Besitzer melden.
+
+### Client
+
+- **Namensschild:** Name in Teamfarbe, Schild leicht eingefärbt (`Nameplate3D`).
+- **Rüstung:** Helmrand, Gürtel und Schulterleisten (`trim`) plus Bodenring in
+  Blau oder Rot; ohne Team kommen die Skin-Farben zurück (`CharacterRig.setTeam`).
+- **Minimap:** Punkte und Bot-Dreiecke in Teamfarbe - Bots bleiben am Dreieck
+  erkennbar.
+- **HUD:** oben in der Mitte `BLAU 12 : 9 ROT` (`#teamScore`), führendes Team
+  hervorgehoben; die Rangliste färbt Namen und Punkt in der Teamfarbe.
+
+### Tests
+
+```bash
+pnpm test:team        # Zuweisung, Freundschutz, faire Bot-Verteilung, KI-Regeln (ohne Server)
+pnpm test:team-live   # startet eigenen Server auf 2599: Schema, Team-Wahl,
+                      # Freundschutz am echten Schuss, Gegenprobe auf den Gegner
+```
+
 ## Waffen-System
 
 Drei Waffen, definiert in `shared/weapons/WeaponTypes.ts` (`WeaponStats`):
@@ -1326,6 +1398,10 @@ und Scoreboard funktionieren unverändert.
 - Über jedem Mitspieler schwebt ein Lebensbalken (grün → gelb → rot)
 - Eigene HP groß oben links, mit Blitz und Wackeln beim Treffer
 - Ein Abschuss = ein Punkt für den Schützen (Eigenbeschuss zählt nicht)
+- Im Teammodus: kein Schaden und keine Explosionstreffer unter Teamkameraden,
+  jeder Kill zählt für das eigene Team, Sieg bei 25 Team-Kills
+- Bots greifen im Teammodus nur Gegner an und schießen keine Deckung von
+  Teamkameraden kaputt
 
 ## Wer rechnet was
 
@@ -1422,6 +1498,7 @@ pnpm test:follower  # 6 Pruefungen: Follower laeuft in echter Physik um die Kist
 pnpm test:arena-nav # 26 Pruefungen: Tunnel, Rampe aufs Deck, Bruecke, Ebenen
 pnpm test:ballistics # 81 Pruefungen: Abfall, Schwerkraft, Zuendung, DPS, Scope, Anlauf, Hitze
 pnpm test:skin      # 41 Pruefungen: Skins, Akzentfarben, Rucksaecke, Bot-Looks, Schema
+pnpm test:team      # Teammodus: Team-Wahl, Freundschutz, faire Bots, Deckung, Punkte
 ```
 
 Navigation im echten Server (Server muss laufen):
@@ -1430,6 +1507,7 @@ Navigation im echten Server (Server muss laufen):
 pnpm test:nav       # drei Bots, 20 s: Strecke, Stillstand, Arena-Grenze
 pnpm test:round     # Karten-Seed, Truhen, Rundenwechsel (neuer Seed, neue Spawns)
 pnpm test:weapons   # Sniper-Tracer, Minigun-Anlauf, Rakete zerstoert Bauteile im Radius
+pnpm test:team-live # Teammodus am echten Server (startet eigenen Server auf 2599)
 ```
 
 ## Hinweise

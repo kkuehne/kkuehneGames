@@ -7,6 +7,8 @@
 
 import { Schema, MapSchema, type } from '@colyseus/schema';
 
+import type { GameModeId, TeamId } from '../teams/TeamConfig';
+
 /**
  * Ein fliegendes Projektil mit eigener Ballistik.
  *
@@ -91,6 +93,8 @@ export class Player extends Schema {
   @type('string') accentColor: string = 'cyan';
   /** Rucksack: 'jetpack' | 'ammo_pack' | 'none' */
   @type('string') backpackId: string = 'ammo_pack';
+  /** Team im Teammodus: 'blue' | 'red' | 'none' (FFA) */
+  @type('string') team: TeamId = 'none';
 
   // --- Waffen -----------------------------------------------------------
   /** Aktive Waffe ('pistol' | 'shotgun' | 'blaster') */
@@ -188,4 +192,10 @@ export class GameState extends Schema {
   @type('number') roundEndsAt: number = 0;
   /** true = Endlosmodus: kein Rundentimer, die Karte bleibt stehen */
   @type('boolean') endless: boolean = false;
+  /** Spielmodus: 'ffa' (jeder gegen jeden) oder 'team' (Blau gegen Rot) */
+  @type('string') gameMode: GameModeId = 'ffa';
+  /** Eliminierungen von Team Blau im Teammodus */
+  @type('number') blueScore: number = 0;
+  /** Eliminierungen von Team Rot im Teammodus */
+  @type('number') redScore: number = 0;
 }
