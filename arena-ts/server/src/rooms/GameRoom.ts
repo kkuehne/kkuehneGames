@@ -21,6 +21,15 @@ import {
   randomMapSeed,
 } from '@arena/shared/map/MapGenerator';
 import type { ArenaMap } from '@arena/shared/map/MapTemplates';
+import {
+  TerrainGenerator,
+  groundHeightAt,
+} from '@arena/shared/terrain/TerrainGenerator';
+import {
+  addFoliageColliders,
+  generateFoliage,
+  type FoliageInstance,
+} from '@arena/shared/terrain/FoliageGenerator';
 import { pieceBounds } from '@arena/shared/building/BuildingMath';
 import {
   alignBuildAim,
@@ -127,6 +136,10 @@ export class GameRoom extends Room<GameState> {
   private readonly bots = new BotManager();
   /** Aktuelle Karte (Seed-generiert) - Server und Client bauen identisch daraus */
   private map: ArenaMap = generateArenaMap(1);
+  /** Landschaft der aktuellen Karte (Heightfield, Hoehen, Plateaus) */
+  private terrain: TerrainGenerator = TerrainGenerator.fromMap(this.map);
+  /** Baeume, Felsen und Gras derselben Karte */
+  private foliage: readonly FoliageInstance[] = generateFoliage(this.map, this.terrain);
   private physics: PhysicsWorld | null = null;
   private loot!: LootManager;
   private readonly characterHandles = new Map<string, CharacterHandle>();
@@ -230,6 +243,12 @@ export class GameRoom extends Room<GameState> {
     this.map = generateArenaMap(seed);
     this.state.mapSeed = this.map.seed;
 
+    // Landschaft und Vegetation gehoeren zur Karte. Beide entstehen aus dem
+    // Seed, damit der Client exakt dieselben Hoehen und Baeume baut.
+    this.terrain = TerrainGenerator.fromMap(this.map);
+    this.foliage = generateFoliage(this.map, this.terrain);
+    this.building.setTerrain(this.terrain);
+
     // Sensoren der Bots zeigen auf die alte Welt
     this.bots.resetWorld();
 
@@ -238,14 +257,19 @@ export class GameRoom extends Room<GameState> {
     this.physics?.dispose();
 
     const physics = new PhysicsWorld();
-    buildMapPhysics(physics, this.map);
+    buildMapPhysics(physics, this.map, this.terrain);
     buildMapChests(physics, this.map);
+    addFoliageColliders(physics, this.foliage);
     this.physics = physics;
 
-    // Navigationsraster: 2-m-Zellen, Boden + alle Decks, Rampen als Kanten
+    // Navigationsraster: 2-m-Zellen, Boden + alle Decks, Rampen als Kanten,
+    // steile Gelaendekanten und Baumsstaemme als Sperren
     this.nav.rebuild(this.map.crates, this.map.blockers, {
       decks: this.map.decks,
       ramps: this.map.ramps,
+      terrain: this.terrain,
+      foliage: this.foliage,
+      lanes: this.map.lanes,
     });
   }
 
@@ -272,9 +296,12 @@ export class GameRoom extends Room<GameState> {
       if (resetScores) player.score = 0;
 
       const spawn = randomSpawnFrom(player.isBot ? this.map.botSpawns : this.map.spawnPoints);
+      // Startpunkte liegen auf eingeebneten Plateaus; die Hoehe kommt trotzdem
+      // aus dem Gelaende, damit sie nicht von Hand gepflegt werden muss.
+      const spawnY = groundHeightAt(this.terrain, spawn.x, spawn.z);
 
       player.x = spawn.x;
-      player.y = 0;
+      player.y = spawnY;
       player.z = spawn.z;
       player.ry = Math.atan2(spawn.x, spawn.z);
       player.hp = PLAYER.maxHp;
@@ -284,7 +311,7 @@ export class GameRoom extends Room<GameState> {
       player.weaponMask = this.unlockAll ? ALL_WEAPON_MASK : STARTER_WEAPON_MASK;
 
       if (player.isBot) {
-        this.bots.relocate(player.id, spawn.x, spawn.z);
+        this.bots.relocate(player.id, spawn.x, spawn.z, spawnY);
         this.bots.onRespawn(player.id);
         return;
       }
@@ -297,7 +324,12 @@ export class GameRoom extends Room<GameState> {
 
       this.characterHandles.set(
         player.id,
-        this.physics!.createCharacter({ x: spawn.x, z: spawn.z, feetY: 0, ownerId: player.id })
+        this.physics!.createCharacter({
+          x: spawn.x,
+          z: spawn.z,
+          feetY: spawnY + 0.05,
+          ownerId: player.id,
+        })
       );
     });
 
@@ -334,8 +366,9 @@ export class GameRoom extends Room<GameState> {
     player.skinId = look.skinId;
     player.accentColor = look.accentColor;
     player.backpackId = look.backpackId;
+    const spawnY = groundHeightAt(this.terrain, spawn.x, spawn.z);
     player.x = spawn.x;
-    player.y = 0;
+    player.y = spawnY;
     player.z = spawn.z;
     // Blick zur Arenamitte - niemand startet mit dem Gesicht zur Wand
     player.ry = Math.atan2(spawn.x, spawn.z);
@@ -355,7 +388,7 @@ export class GameRoom extends Room<GameState> {
       this.physics!.createCharacter({
         x: player.x,
         z: player.z,
-        feetY: 0,
+        feetY: spawnY + 0.05,
         ownerId: client.sessionId,
       })
     );
@@ -406,7 +439,8 @@ export class GameRoom extends Room<GameState> {
     if (!message) return;
 
     if (isFiniteNumber(message.x)) player.x = clamp(message.x, -WORLD.halfSize, WORLD.halfSize);
-    if (isFiniteNumber(message.y)) player.y = clamp(message.y, 0, 24);
+    // Untergrenze: die Landschaft hat Senken bis etwa -1,4 m
+    if (isFiniteNumber(message.y)) player.y = clamp(message.y, -4, 24);
     if (isFiniteNumber(message.z)) player.z = clamp(message.z, -WORLD.halfSize, WORLD.halfSize);
     if (isFiniteNumber(message.ry)) player.ry = message.ry;
 
@@ -561,6 +595,7 @@ export class GameRoom extends Room<GameState> {
     schema.gridY = data.gridY;
     schema.gridZ = data.gridZ;
     schema.rotationY = data.rotationY;
+    schema.baseY = data.baseY;
     schema.hp = data.hp;
     schema.maxHp = data.maxHp;
     schema.ownerId = data.ownerId;
@@ -571,7 +606,7 @@ export class GameRoom extends Room<GameState> {
     this.pieceCountByOwner.set(data.ownerId, (this.pieceCountByOwner.get(data.ownerId) ?? 0) + 1);
 
     // Bauteil als echte 3D-Box in die Physik (Rampen korrekt gedreht)
-    const collider = this.physics?.addBuildingPiece(data.id, result.piece);
+    const collider = this.physics?.addBuildingPiece(data.id, result.piece, data.baseY);
     if (collider) this.pieceColliders.set(data.id, collider);
 
     this.broadcast('build-placed', data);
@@ -938,9 +973,10 @@ export class GameRoom extends Room<GameState> {
 
   private respawn(player: Player): void {
     const spawn = randomSpawnFrom(player.isBot ? this.map.botSpawns : this.map.spawnPoints);
+    const spawnY = groundHeightAt(this.terrain, spawn.x, spawn.z);
 
     player.x = spawn.x;
-    player.y = 0;
+    player.y = spawnY;
     player.z = spawn.z;
     player.ry = Math.atan2(spawn.x, spawn.z);
     player.hp = PLAYER.maxHp;
@@ -951,7 +987,7 @@ export class GameRoom extends Room<GameState> {
 
     const handle = this.characterHandles.get(player.id);
     if (handle && this.physics) {
-      this.physics.setCharacterPosition(handle, spawn.x, 0, spawn.z);
+      this.physics.setCharacterPosition(handle, spawn.x, spawnY + 0.05, spawn.z);
     }
 
     // Bots: Kapsel ebenfalls zuruecksetzen, damit sie nicht am Sterbeort bleibt

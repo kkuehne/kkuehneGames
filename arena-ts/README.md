@@ -39,6 +39,8 @@ arena-ts/
 │   ├── map/MapGenerator.ts     seed-basierte 120-m-Karte: Bauwerke, Deckung, Spawns
 │   ├── map/MapTemplates.ts     Bausteine, Props, Laufwege, MapDraft
 │   ├── map/ArenaLayout.ts      Alt-Arena (Werkzeugkarte) fuer Tests
+│   ├── terrain/TerrainGenerator.ts  65 x 65-Hoehenkarte: Huegel, Senken, Plateaus
+│   ├── terrain/FoliageGenerator.ts  Baeume, Felsen und Gras aus dem Seed
 │   ├── schema/GameState.ts     Colyseus-Schema: GameState, Player, Projectile
 │   ├── weapons/WeaponTypes.ts  WeaponStats + WEAPONS (pistol, shotgun, blaster)
 │   ├── building/BuildingConfig.ts  Raster, Bauteil-Typen, Einrasten
@@ -70,6 +72,8 @@ arena-ts/
 │       ├── graphics/RenderPipeline.ts   Renderer + EffectComposer (Bloom, ACES)
 │       ├── graphics/TextureFactory.ts   prozedurale PBR-Texturen (Canvas)
 │       ├── graphics/EnvironmentBuilder.ts  Sky, PMREM-Environment, Nebel
+│       ├── graphics/TerrainRenderer.ts  Gelaende-Mesh mit Vertex-Farben und Schatten
+│       ├── graphics/FoliageBuilder.ts   InstancedMesh fuer Baeume, Felsen, Gras
 │       ├── map/WorldRenderer.ts   Meshes der Karte, InstancedMesh fuer Deckung
 │       ├── map/Minimap.ts         runde Minimap: Umrisse, Blips, Schuss-Pings
 │       ├── world/ArenaBuilder.ts   Alt-Name, reicht an WorldRenderer weiter
@@ -106,7 +110,11 @@ arena-ts/
 | `InputController` | Tastatur, Maus, Pointer Lock, Waffenwechsel-Tasten | Spielregeln |
 | `ArenaLayout` | Alt-Arena: Turm, Brücken, Tunnel, Kisten, Truhen (Werkzeugkarte) | Three.js, Rapier |
 | `generateArenaMap` | würfelt aus einem Seed Bauwerke, Deckung, Spawns und Truhen der 120-m-Karte | Three.js, Rapier |
+| `TerrainGenerator` | Höhenkarte, Einebnung der Plateaus, Felsrücken, `getHeightAt` | Three.js, Rapier |
+| `FoliageGenerator` | Vegetation aus dem Seed (Bäume, Felsen, Gras) samt Blockadepunkten | Three.js, Rapier |
 | `WorldRenderer` | Meshes der Karte, bündelt Deckung und Deko in `InstancedMesh` | Netzwerk |
+| `TerrainRenderer` | Gelände-Mesh: Vertex-Höhen, Normalen, Farben nach Höhe/Neigung | Netzwerk |
+| `FoliageBuilder` | Bäume, Felsen und Gras als `InstancedMesh`, Stamm-/Fels-Collider | Netzwerk |
 | `Minimap` | runde Karte im HUD: Umrisse, Blickkegel, Blips, Schuss-Pings | Spielregeln |
 | `ArenaBuilder` | Alt-Name für `WorldRenderer` (bleibt für bestehende Importe) | Netzwerk |
 | `TextureFactory` | prozedurale PBR-Texturen (Beton, Metall, Holz, Gold) als Canvas | Spielregeln |
@@ -218,6 +226,57 @@ Sektor-Brücken.
 
 Alle Rampen liegen zwischen 25° und 38° und sind damit unter dem
 `maxSlopeClimbAngle` von 50° begehbar.
+
+### Landschaft: Hügel, Senken und Felsrücken
+
+Der flache Boden ist ersetzt. `shared/terrain/TerrainGenerator.ts` baut aus dem
+`mapSeed` eine **Höhenkarte mit 65 × 65 Stützpunkten** (Zellweite 1,875 m) über
+die ganze Karte:
+
+```
+TerrainGenerator(seed)                 shared/terrain/TerrainGenerator.ts
+├── Value-Noise, 4 Oktaven, smoothstep  sanfte Hügel (bis +2,3 m) und Senken (bis −1,4 m)
+├── tanh-Gain                           volle Amplitude ohne harte Plateaus
+├── Randfade (6–11 m zur Kante)         Startring und Kartenkante bleiben flach
+└── addRockRidges()                     kurze Felsrücken mit Kanten über 45°
+
+TerrainGenerator.fromMap(map)
+├── flattenMap(map)                     Plateaus unter Bauwerken, Truhen, Spawns
+│                                       und Laufwegen (flattenArea / flattenRect)
+└── addRockRidges()                     erst danach - so bleibt die Kante stehen
+```
+
+`getHeightAt(x, z)` interpoliert **bilinear** zwischen den Stützpunkten und ist
+die eine Wahrheit für Client-Mesh, Rapier-Heightfield, Bau-System und
+Bot-Navigation. `flattenArea(x, z, radius, falloff)` zieht einen Bereich auf 0
+(die Standhöhe, mit der der Kartengenerator rechnet) und blendet über `falloff`
+Meter weich in die Landschaft zurück.
+
+| Bereich | Warum eingeebnet |
+| --- | --- |
+| Bauwerk-Boxen (Turm, Brücken, Bunker, Rampen) | kein Fundament im Hang, Rampenfüße auf 0 |
+| Laufwege | sandige Pfade, garantiert begehbar |
+| Startpunkte und Bot-Spawns | niemand startet im Gefälle |
+| Truhen und Waffen-Spawns | stehen exakt auf ihrer Höhe |
+
+Deckung und Deko (Felsen, Kisten, Container) werden dagegen **auf die
+Geländehöhe gesetzt** (`prop.y + getHeightAt`), damit nichts schwebt oder
+versinkt.
+
+### Vegetation
+
+`shared/terrain/FoliageGenerator.ts` würfelt aus dem Seed **78 Bäume, 58 Felsen
+und rund 320 Grasbüschel**. Geprüft wird gegen Bauwerke, Deckung, Truhen,
+Startpunkte, Decks und die Laufwege (mit Puffer, damit kein Stamm eine Zelle
+sperrt); Bäume meiden zu steile Hänge. Die Liste ist auf Server und Client
+identisch:
+
+- **Client** (`client/src/graphics/FoliageBuilder.ts`): je Art ein
+  `THREE.InstancedMesh` — Stamm plus zwei Kronen, Felsen als Dodekaeder, Gras als
+  kleine Kegel (ohne Schatten, ohne Collider).
+- **Beide Seiten** (`addFoliageColliders`): Bäume bekommen einen
+  **Zylinder-Collider** für den Stamm, große Felsen eine Box. Kleine Steine und
+  Gras bleiben Deko.
 
 ### Alt-Arena als Werkzeugkarte
 
@@ -716,7 +775,9 @@ eine Höhenfunktion. `shared/physics/PhysicsWorld.ts` kapselt die Welt:
 | Methode | Zweck |
 | --- | --- |
 | `PhysicsWorld.initialize()` | lädt das WASM – **vor** Server- und Client-Start |
-| `addArenaFloor()` / `addCrate()` | statische Arena-Hindernisse |
+| `addTerrain(terrain)` | Landschaft als Rapier-**Heightfield** (65 × 65) |
+| `addArenaFloor()` / `addCrate()` | flacher Boden (Werkzeugkarte) und Kisten |
+| `addCylinder()` | Baumstämme der Vegetation |
 | `addBuildingPiece()` | Bauteil als echte 3D-Box, Rampen um 45° gekippt |
 | `removeCollider()` | Bauteil zerstört → Collider weg |
 | `createCharacter()` | kinematische Kapsel + Character-Controller |
@@ -728,6 +789,13 @@ wird nicht erklommen), **minSlopeSlideAngle 55°** (darüber rutscht man ab) und
 **Snap-to-Ground 0,5**. Rampen sind echte gekippte Boxen – deshalb kann man sie
 hochlaufen, an der Oberkante mit Schwung abheben, fallen und **unter** ihnen
 hindurchlaufen (wenn die Deckenhöhe reicht).
+
+Hügel und Senken sind **kein** flacher Boden mit Bemalung: `buildMapPhysics()`
+trägt statt der Bodenplatte `ColliderDesc.heightfield(...)` mit exakt den Daten
+aus dem `TerrainGenerator` ein. Rapier liest die Matrix spaltenweise (entlang Z);
+`getHeightfieldSamples()` sortiert die Höhenkarte entsprechend um, sonst stünde
+die Landschaft in der Physik an der Diagonale gespiegelt. Server und Client
+rufen dieselbe Funktion, deshalb treffen Raycasts auf beiden Seiten identisch.
 
 ### Wer rechnet was
 
@@ -752,6 +820,10 @@ dieser Fehler ist beim Umbau aufgetreten.
 - **Raycasts brauchen einen Simulationsschritt.** `PhysicsWorld` merkt sich
 strukturelle Änderungen und holt den Schritt in `raycast()` nach.
 - **Kollisionsabfragen nur nach `initialize()`** – sonst wirft der Konstruktor.
+- **Bauteile setzen auf der Feldhöhe auf.** `cellGroundHeight()` nimmt den
+  höchsten Punkt des 4 × 4-Feldes; `BuildingPiece.baseY` steht im Schema, damit
+  Vorschau, Client-Modell und Rapier-Collider dieselbe Unterkante benutzen. Eine
+  Wand im Hang schwebt dadurch nicht, sie steckt höchstens ein Stück im Boden.
 
 ### Zustandsautomat und Sensorik
 
@@ -798,6 +870,13 @@ BotIntent     liefert eine Wegpunktliste (path) mit Hoehe statt nur einer Richtu
   ueber ihre Mitte geprueft - eine 2-m-Zelle an einem Pfeiler bleibt begehbar,
   wenn der Bot an ihr vorbeipasst. Dafuer wird um Spielerradius plus 0,15 m
   verdickt.
+- **Gelaende:** Zellen auf Fels- und Gelaendekanten ueber 45 Grad werden
+  gesperrt (`getSlopeAt` misst die steilste Kante der Rasterzelle, nicht einen
+  weichen Mittelwert). Laufwege sind ausgenommen - dort ist der Boden
+  eingeebnet und bleibt frei. Pfadpunkte tragen die echte Hoehe aus
+  `nav.heightAt()`, damit der Bot wirklich ueber den Huegel laeuft.
+- **Vegetation:** Baumstaemme und grosse Felsen sperren ihre Zelle (Radius plus
+  Spielerbreite). Kleine Steine und Gras stehen nur optisch im Weg.
 - Gebaute Waende blockieren **ihre** Ebene (eine Wand auf dem Deck sperrt nicht
   den Boden darunter). Weil 0,3 m duenne Waende sonst zwischen zwei Zellmitten
   fallen, wird die duenne Achse ueberlappend eingetragen. Referenzzaehlung:
@@ -982,6 +1061,9 @@ Deterministische Tests ohne Server und Browser:
 ```bash
 pnpm test:world     # 50 Pruefungen: Determinismus, 120-m-Mass, Bauwerke, Spawns,
                     #                   Truhen, Laufwege, Rampe + A*, Server = Client
+pnpm test:terrain   # 37 Pruefungen: Hoehenkarte, Plateaus, Heightfield = Karte,
+                    #                   Vegetation, Felskanten, Bauen im Hang,
+                    #                   Laufen auf dem Gelaende
 pnpm test:map       # 123 Pruefungen: Symmetrie, Startpunkte, Truhen auf Grund,
                     #                   Rampen/Tunnel/Bruecken begehbar,
                     #                   Server- und Client-Collider identisch

@@ -17,6 +17,10 @@ import {
   generateArenaMap,
 } from '@arena/shared/map/MapGenerator';
 import type { ArenaMap } from '@arena/shared/map/MapTemplates';
+import { TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
+import { generateFoliage } from '@arena/shared/terrain/FoliageGenerator';
+import { TerrainRenderer } from '../graphics/TerrainRenderer.ts';
+import { FoliageBuilder } from '../graphics/FoliageBuilder.ts';
 import {
   DEFAULT_WEAPON_ID,
   getWeaponStats,
@@ -79,6 +83,10 @@ export class GameApp {
   private readonly sunDirection: THREE.Vector3;
   /** Welt-Renderer der aktuellen Karte (wird pro Runde neu gebaut) */
   private world: WorldRenderer | null = null;
+  /** Landschaft der aktuellen Karte (Hoehenkarte fuer Mesh, Physik und Bauen) */
+  private terrain: TerrainGenerator | null = null;
+  private terrainRenderer: TerrainRenderer | null = null;
+  private foliageBuilder: FoliageBuilder | null = null;
   /** Karte, aus der Welt, Physik, Minimap und Loot-Positionen kommen */
   private map: ArenaMap | null = null;
   private worldSeed = -1;
@@ -621,18 +629,34 @@ export class GameApp {
    */
   private applyWorld(map: ArenaMap): void {
     this.world?.dispose();
+    this.terrainRenderer?.dispose();
+    this.foliageBuilder?.dispose();
 
     this.map = map;
-    this.world = new WorldRenderer(this.scene, this.sunDirection);
+    // Landschaft zuerst: Welt, Physik, Pflanzen und Bau-Vorschau brauchen
+    // dieselben Hoehen (identisch zum Server, gleicher Seed).
+    this.terrain = TerrainGenerator.fromMap(map);
+
+    this.world = new WorldRenderer(this.scene, this.sunDirection, this.terrain);
     this.world.build(map);
     this.minimap.setMap(map);
+
+    this.terrainRenderer = new TerrainRenderer(this.scene, map, this.terrain);
+    this.terrainRenderer.build();
 
     // Alte Collider haengen an der alten Welt - Liste leeren, nicht einzeln loeschen
     this.pieceBodies.clear();
     this.physics?.dispose();
     this.physics = new PhysicsWorld();
-    buildMapPhysics(this.physics, map);
+    buildMapPhysics(this.physics, map, this.terrain);
     buildMapChests(this.physics, map);
+
+    // Vegetation: dieselbe Liste wie der Server, inklusive Stamm-/Fels-Collidern
+    this.foliageBuilder = new FoliageBuilder(this.scene);
+    this.foliageBuilder.build(map, this.terrain, generateFoliage(map, this.terrain), this.physics);
+
+    // Bauteile setzen auf der Landschaft auf - Vorschau und echtes Teil gleich
+    this.buildController.terrain = this.terrain;
 
     // Alles, was zur alten Karte gehoerte, verschwindet
     for (const entity of this.lootEntities.values()) entity.dispose();
@@ -646,15 +670,16 @@ export class GameApp {
 
     const me = this.network?.state?.players.get(this.network.sessionId);
     const start = me ?? map.spawnPoints[0] ?? { x: 0, z: 0 };
+    const groundY = this.terrain.getHeightAt(start.x, start.z);
 
     this.character = this.physics.createCharacter({
       x: start.x,
       z: start.z,
-      feetY: 0.05,
+      feetY: groundY + 0.05,
       ownerId: this.network?.sessionId ?? 'local',
     });
 
-    this.position.set(start.x, 0, start.z);
+    this.position.set(start.x, groundY, start.z);
     this.velocityY = 0;
     this.grounded = true;
 
@@ -1090,13 +1115,17 @@ export class GameApp {
 
       this.pieceBodies.set(
         id,
-        physics.addBuildingPiece(id, {
-          type: piece.type,
-          gridX: piece.gridX,
-          gridY: piece.gridY,
-          gridZ: piece.gridZ,
-          rotationY: piece.rotationY,
-        })
+        physics.addBuildingPiece(
+          id,
+          {
+            type: piece.type,
+            gridX: piece.gridX,
+            gridY: piece.gridY,
+            gridZ: piece.gridZ,
+            rotationY: piece.rotationY,
+          },
+          piece.baseY
+        )
       );
     });
 
@@ -1482,15 +1511,16 @@ export class GameApp {
   };
 
   private applyRespawn(x: number, z: number): void {
-    this.position.set(x, 0, z);
+    const groundY = this.terrain ? this.terrain.getHeightAt(x, z) : 0;
+    this.position.set(x, groundY, z);
     this.velocityY = 0;
     this.grounded = true;
 
     if (this.physics && this.character) {
-      this.physics.setCharacterPosition(this.character, x, 0, z);
+      this.physics.setCharacterPosition(this.character, x, groundY + 0.05, z);
     }
 
-    this.localEntity?.setLocalTransform(x, 0, z, this.input?.yaw ?? 0);
+    this.localEntity?.setLocalTransform(x, groundY, z, this.input?.yaw ?? 0);
     this.hud.hideDeath();
     this.hud.setHealth(PLAYER.maxHp);
   }

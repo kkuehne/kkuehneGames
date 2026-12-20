@@ -18,12 +18,14 @@ export function createPieceGroup(
   gridX: number,
   gridY: number,
   gridZ: number,
-  rotationY: number
+  rotationY: number,
+  /** Gelaendehoehe unter dem Feld (0 auf flachem Grund) */
+  baseY = 0
 ): THREE.Group {
   const config = getPieceConfig(type);
   const group = new THREE.Group();
 
-  group.position.set(gridCenter(gridX), gridBase(gridY), gridCenter(gridZ));
+  group.position.set(gridCenter(gridX), gridBase(gridY) + baseY, gridCenter(gridZ));
   group.rotation.y = (normalizeRotation(rotationY) * Math.PI) / 180;
 
   let geometry: THREE.BufferGeometry;

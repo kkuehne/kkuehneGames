@@ -1,0 +1,11 @@
+﻿import { Client } from "colyseus.js";
+const c = new Client("ws://127.0.0.1:2567");
+const room = await c.joinOrCreate("arena", { name: "Precision2", bots: 0 });
+await new Promise((r) => setTimeout(r, 400));
+room.send("state", { x: -54.7, y: 0, z: 10.53, ry: 0 });
+await new Promise((r) => setTimeout(r, 400));
+const me = room.state.players.get(room.sessionId);
+console.log("x", me.x, "| fround", Math.fround(-54.7), "| gleich", me.x === -54.7);
+console.log("z", me.z, "| gleich", me.z === 10.53);
+await room.leave(true);
+process.exit(0);

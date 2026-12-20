@@ -166,8 +166,8 @@ export class BotManager {
   }
 
   /** Bot an eine neue Stelle setzen (Rundenstart). */
-  public relocate(botId: string, x: number, z: number): void {
-    this.bots.get(botId)?.relocate(x, z);
+  public relocate(botId: string, x: number, z: number, y = 0): void {
+    this.bots.get(botId)?.relocate(x, z, y);
   }
 
   /** Startpunkt aus der Karte; ohne Liste in der Mitte. */

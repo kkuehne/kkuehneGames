@@ -21,6 +21,11 @@ export class BuildingPiece implements PlacedPiece {
   public readonly gridZ: number;
   public readonly rotationY: number;
   public readonly ownerId: string;
+  /**
+   * Standhoehe des Gelaendes unter dem Feld. Das Bauteil steht auf
+   * `baseY + gridBase(gridY)` - auf flachem Grund ist `baseY` 0.
+   */
+  public readonly baseY: number;
 
   public readonly config: BuildPieceConfig;
   public readonly maxHp: number;
@@ -35,6 +40,7 @@ export class BuildingPiece implements PlacedPiece {
     gridZ: number;
     rotationY: number;
     ownerId: string;
+    baseY?: number;
   }) {
     this.id = params.id;
     this.type = params.type;
@@ -43,6 +49,7 @@ export class BuildingPiece implements PlacedPiece {
     this.gridZ = params.gridZ;
     this.rotationY = normalizeRotation(params.rotationY);
     this.ownerId = params.ownerId;
+    this.baseY = params.baseY ?? 0;
 
     this.config = getPieceConfig(params.type);
     this.maxHp = this.config.maxHp;
@@ -75,6 +82,7 @@ export class BuildingPiece implements PlacedPiece {
       hp: this.currentHp,
       maxHp: this.maxHp,
       ownerId: this.ownerId,
+      baseY: this.baseY,
     };
   }
 }

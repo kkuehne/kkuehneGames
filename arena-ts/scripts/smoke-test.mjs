@@ -29,8 +29,11 @@ const failures = [];
  * Augenhoehe abfangen. Die Schusslinie liegt deshalb im freien Nordfeld -
  * getestet wird unveraendert dasselbe (13 Schaden, acht Treffer, Respawn).
  */
+// Beide stehen auf dem eingeebneten Laufweg z = 24 (sandiger Pfad, kein Huegel
+// und keine Baeume) und schiessen entlang des Weges aufeinander.
 const SHOT_A = { x: 0, z: 24 };
-const SHOT_B = { x: 0, z: 18 };
+const SHOT_B = { x: -6, z: 24 };
+const SHOT_DIRECTION = { dx: -1, dy: 0, dz: 0 };
 
 // Notbremse: offene Socket-Verbindungen halten Node sonst am Leben,
 // wenn ein Fehler mitten im Test auftritt.
@@ -311,7 +314,7 @@ async function main() {
   roomB.send('state', { x: SHOT_B.x, y: 0, z: SHOT_B.z, ry: 0 });
   await sleep(250);
 
-  roomA.send('shoot', { x: SHOT_A.x, y: 1.15, z: SHOT_A.z, dx: 0, dy: 0, dz: -1 });
+  roomA.send('shoot', { x: SHOT_A.x, y: 1.15, z: SHOT_A.z, ...SHOT_DIRECTION });
 
   const hit = await hitPromise.catch((error) => ({ error: error.message }));
   check('Treffer wird gemeldet', !hit.error && hit.id === roomB.sessionId, JSON.stringify(hit));
@@ -332,7 +335,7 @@ async function main() {
   for (let shot = 0; shot < 7; shot += 1) {
     await sleep(260);
     if (shot < 2) roomB.send('state', { x: SHOT_B.x, y: 0, z: SHOT_B.z, ry: 0 });
-    roomA.send('shoot', { x: SHOT_A.x, y: 1.15, z: SHOT_A.z, dx: 0, dy: 0, dz: -1 });
+    roomA.send('shoot', { x: SHOT_A.x, y: 1.15, z: SHOT_A.z, ...SHOT_DIRECTION });
   }
 
   const eliminated = await eliminatedPromise.catch((error) => ({ error: error.message }));
@@ -353,7 +356,11 @@ async function main() {
   await sleep(350);
 
   const stillDead = roomA.state.players.get(roomB.sessionId);
-  check('toter Spieler bewegt sich nicht', Math.abs(stillDead.x) < 0.01, `${stillDead.x} / ${stillDead.z}`);
+  check(
+    'toter Spieler bewegt sich nicht',
+    Math.abs(stillDead.x - SHOT_B.x) < 0.01 && Math.abs(stillDead.z - SHOT_B.z) < 0.01,
+    `${stillDead.x} / ${stillDead.z}`
+  );
   check('toter Spieler schiesst nicht', roomA.state.projectiles.size === 0, String(roomA.state.projectiles.size));
 
   // --- Respawn ---
@@ -483,15 +490,17 @@ async function main() {
       continue;
     }
 
-    // 18 m vor dem Bot aufstellen und mit Scope schiessen
-    botRoom.send('state', { x: target.x, y: 0, z: target.z + 18, ry: 0 });
+    // Nah vor dem Bot aufstellen und mit Scope auf die Brust schiessen.
+    // Aus der Naehe kann kein Huegel und kein Baum dazwischen liegen - die
+    // Landschaft ist seit dem Terrain-Umbau nicht mehr ueberall flach.
+    botRoom.send('state', { x: target.x, y: 2.2, z: target.z + 4.5, ry: 0 });
     await sleep(90);
     botRoom.send('shoot', {
       x: target.x,
-      y: 1.15,
-      z: target.z + 18,
+      y: 2.2,
+      z: target.z + 4.5,
       dx: 0,
-      dy: 0,
+      dy: -0.4,
       dz: -1,
       zoom: true,
     });

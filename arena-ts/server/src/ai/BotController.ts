@@ -74,6 +74,10 @@ export class BotController {
   private character: CharacterHandle | null = null;
   private velocityY = 0;
   private grounded = false;
+  private debugX = 0;
+  private debugZ = 0;
+  private debugMoveAt = 0;
+  private debugLogAt = 0;
 
   /** Geglaettete Zielrichtung - wird pro Tick nachgezogen, nicht gesetzt */
   private aim: Vec3Like = { x: 0, y: 0, z: -1 };
@@ -179,9 +183,9 @@ export class BotController {
   }
 
   /** Bot an eine neue Stelle setzen (Rundenstart). */
-  public relocate(x: number, z: number): void {
+  public relocate(x: number, z: number, y = 0): void {
     this.player.x = x;
-    this.player.y = 0;
+    this.player.y = y;
     this.player.z = z;
     this.player.ry = Math.atan2(x, z);
     this.resetWorld();
@@ -241,6 +245,35 @@ export class BotController {
     });
 
     this.applyMovement(physics, intent, this.resolveMove(intent), deltaSeconds);
+
+    if (process.env.BOT_DEBUG === '1') {
+      if (this.debugMoveAt === 0) this.debugMoveAt = now;
+      const moved = Math.hypot(this.player.x - this.debugX, this.player.z - this.debugZ);
+      if (moved < 0.05) {
+        if (now - this.debugMoveAt > 2500 && now - this.debugLogAt > 2000) {
+          this.debugLogAt = now;
+          const probe = physics.raycast(
+            { x: this.player.x, y: this.player.y + 0.9, z: this.player.z },
+            { x: Math.sin(this.player.ry), y: 0, z: Math.cos(this.player.ry) },
+            3,
+            this.player.id
+          );
+          console.warn(
+            `[BotDebug] ${this.player.name} state=${this.brain.state} ` +
+              `pos=${this.player.x.toFixed(1)}/${this.player.y.toFixed(2)}/${this.player.z.toFixed(1)} ` +
+              `grounded=${this.grounded} path=${intent.path?.length ?? 0} ` +
+              `stall=${((now - this.debugMoveAt) / 1000).toFixed(1)}s ` +
+              `move=${intent.moveX.toFixed(2)}/${intent.moveZ.toFixed(2)} ` +
+              `probe=${probe ? `${probe.kind}@${probe.distance.toFixed(2)}m` : 'frei'}`
+          );
+        }
+      } else {
+        this.debugMoveAt = now;
+        this.debugX = this.player.x;
+        this.debugZ = this.player.z;
+      }
+    }
+
     this.applyAim(intent, deltaSeconds);
     this.applyWeapon(intent, now);
     this.tryShoot(now, intent, target, world);
@@ -335,7 +368,9 @@ export class BotController {
 
     // Arena-Grenze: nicht hinauslaufen, sonst faellt der Bot ins Leere.
     // Die gespielte Welt ist 120 m breit - nicht die 56 m der Alt-Arena.
-    const limit = WORLD.halfSize - PLAYER.radius;
+    // Der kleine Zusatzabstand haelt die Figur sicher innerhalb der Kante,
+    // auch wenn ein Huftritt auf einer Kante sie kurz nach draussen schiebt.
+    const limit = WORLD.halfSize - PLAYER.radius - 0.1;
     const clampedX = Math.max(-limit, Math.min(limit, result.x));
     const clampedZ = Math.max(-limit, Math.min(limit, result.z));
 

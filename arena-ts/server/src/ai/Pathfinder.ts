@@ -183,16 +183,15 @@ export function findPath(nav: NavGrid, from: Vec3Like, to: Vec3Like): Vec3Like[]
   }
   nodes.reverse();
 
-  const points = nodes.map((node) => {
-    const cell = nav.cellOfNode(node);
-    return {
-      x: nav.cellCenter(cell.cx),
-      y: nav.layerHeight(cell.layer),
-      z: nav.cellCenter(cell.cz),
-    };
-  });
+  const kept = simplifyCells(nodes.map((node) => nav.cellOfNode(node)));
 
-  return simplify(points);
+  // Die Hoehe kommt aus dem NavGrid: auf dem Boden ist das die Landschaft,
+  // auf Decks die Deckhoehe. So laeuft der Bot wirklich auf dem Huegel.
+  return kept.map((cell) => ({
+    x: nav.cellCenter(cell.cx),
+    y: nav.heightAt(cell.cx, cell.cz, cell.layer),
+    z: nav.cellCenter(cell.cz),
+  }));
 }
 
 /**
@@ -265,6 +264,40 @@ export function simplify(points: Vec3Like[]): Vec3Like[] {
   }
 
   result.push(points[points.length - 1]!);
+  return result;
+}
+
+/**
+ * Dasselbe fuer Zellpositionen: kollineare Zwischenpunkte fallen weg, ein
+ * Ebenenwechsel bleibt immer erhalten. Die Hoehe wird erst danach eingesetzt -
+ * eine Huegelkante ist kein Ebenenwechsel und soll den Pfad nicht aufblaehen.
+ */
+function simplifyCells(
+  cells: readonly { cx: number; cz: number; layer: number }[]
+): { cx: number; cz: number; layer: number }[] {
+  if (cells.length <= 2) return [...cells];
+
+  const result = [cells[0]!];
+
+  for (let index = 1; index < cells.length - 1; index += 1) {
+    const previous = result[result.length - 1]!;
+    const current = cells[index]!;
+    const next = cells[index + 1]!;
+
+    if (previous.layer !== current.layer || current.layer !== next.layer) {
+      result.push(current);
+      continue;
+    }
+
+    const inX = Math.sign(current.cx - previous.cx);
+    const inZ = Math.sign(current.cz - previous.cz);
+    const outX = Math.sign(next.cx - current.cx);
+    const outZ = Math.sign(next.cz - current.cz);
+
+    if (inX !== outX || inZ !== outZ) result.push(current);
+  }
+
+  result.push(cells[cells.length - 1]!);
   return result;
 }
 

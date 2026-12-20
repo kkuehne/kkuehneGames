@@ -36,7 +36,14 @@ export class BuildingView {
       let entry = this.groups.get(id);
 
       if (!entry) {
-        const group = createPieceGroup(piece.type, piece.gridX, piece.gridY, piece.gridZ, piece.rotationY);
+        const group = createPieceGroup(
+          piece.type,
+          piece.gridX,
+          piece.gridY,
+          piece.gridZ,
+          piece.rotationY,
+          piece.baseY
+        );
         const material = new THREE.MeshStandardMaterial({
           color: getPieceConfig(piece.type).color,
           roughness: 0.6,

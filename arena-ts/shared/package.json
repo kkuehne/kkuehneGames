@@ -18,6 +18,8 @@
     "./map/ArenaLayout": "./map/ArenaLayout.ts",
     "./map/MapTemplates": "./map/MapTemplates.ts",
     "./map/MapGenerator": "./map/MapGenerator.ts",
+    "./terrain/TerrainGenerator": "./terrain/TerrainGenerator.ts",
+    "./terrain/FoliageGenerator": "./terrain/FoliageGenerator.ts",
     "./physics/PhysicsWorld": "./physics/PhysicsWorld.ts"
   },
   "scripts": {

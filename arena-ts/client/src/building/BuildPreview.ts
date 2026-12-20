@@ -34,7 +34,7 @@ export class BuildPreview {
 
   /** Vorschau an das Zielfeld setzen. */
   public update(type: BuildPieceType, target: BuildTarget, valid: boolean): void {
-    const signature = `${type}|${target.gridX}|${target.gridY}|${target.gridZ}|${target.rotationY}`;
+    const signature = `${type}|${target.gridX}|${target.gridY}|${target.gridZ}|${target.rotationY}|${target.baseY}`;
 
     if (signature !== this.signature) {
       this.signature = signature;
@@ -63,7 +63,14 @@ export class BuildPreview {
       this.disposeGroup(this.mesh);
     }
 
-    const group = createPieceGroup(type, target.gridX, target.gridY, target.gridZ, target.rotationY);
+    const group = createPieceGroup(
+      type,
+      target.gridX,
+      target.gridY,
+      target.gridZ,
+      target.rotationY,
+      target.baseY
+    );
     group.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
       child.material = this.ghostMaterial;

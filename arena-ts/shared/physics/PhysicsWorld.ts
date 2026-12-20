@@ -14,6 +14,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 
 import { ARENA, PLAYER, type CrateDefinition } from '../config/GameConfig';
 import { FLOOR_THICKNESS, GRID_SIZE, getPieceConfig, gridBase, gridCenter, normalizeRotation, type BuildPieceType } from '../building/BuildingConfig';
+import type { TerrainGenerator } from '../terrain/TerrainGenerator';
 
 export type PhysicsBodyKind = 'arena' | 'crate' | 'piece' | 'player';
 
@@ -29,6 +30,18 @@ export interface BoxOptions {
   rotationYDeg?: number;
   /** Drehung um X in Grad (fuer Rampen) */
   rotationXDeg?: number;
+  kind: PhysicsBodyKind;
+  ownerId?: string;
+}
+
+export interface CylinderOptions {
+  /** Mittelpunkt des Zylinders */
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  /** halbe Hoehe */
+  halfHeight: number;
   kind: PhysicsBodyKind;
   ownerId?: string;
 }
@@ -135,6 +148,33 @@ export class PhysicsWorld {
     });
   }
 
+  /**
+   * Landschaft als Rapier-Heightfield.
+   *
+   * Die Stuetzdaten kommen unveraendert aus `TerrainGenerator` (65 x 65), die
+   * Kantenlaenge ist die volle Kartenbreite. Rapier legt den Index als
+   * `i + j * samples` ab (i entlang X, j entlang Z) - genau die Reihenfolge der
+   * Hoehenkarte, deshalb steht das Gelaende auf Server und Client gleich.
+   */
+  public addTerrain(terrain: TerrainGenerator): RAPIER.Collider {
+    const divisions = terrain.samples - 1;
+    const size = terrain.halfSize * 2;
+
+    const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    const collider = this.world.createCollider(
+      RAPIER.ColliderDesc.heightfield(divisions, divisions, terrain.getHeightfieldSamples(), {
+        x: size,
+        y: 1,
+        z: size,
+      }),
+      body
+    );
+
+    this.meta.set(collider.handle, { kind: 'arena', ownerId: null });
+    this.queriesDirty = true;
+    return collider;
+  }
+
   /** Kisten aus der Arena-Konfiguration. */
   public addCrate(crate: CrateDefinition): RAPIER.Collider {
     return this.addBox({
@@ -154,12 +194,14 @@ export class PhysicsWorld {
    */
   public addBuildingPiece(
     pieceId: string,
-    piece: { type: BuildPieceType; gridX: number; gridY: number; gridZ: number; rotationY: number }
+    piece: { type: BuildPieceType; gridX: number; gridY: number; gridZ: number; rotationY: number },
+    /** Standhoehe des Gelaendes unter dem Feld (0 auf flachem Grund) */
+    groundY = 0
   ): RAPIER.Collider {
     const config = getPieceConfig(piece.type);
     const cx = gridCenter(piece.gridX);
     const cz = gridCenter(piece.gridZ);
-    const base = gridBase(piece.gridY);
+    const base = gridBase(piece.gridY) + groundY;
     const rotationY = normalizeRotation(piece.rotationY);
 
     if (piece.type === 'ramp') {
@@ -213,6 +255,25 @@ export class PhysicsWorld {
     // Neue Collider sind fuer Raycasts erst nach einem Schritt sichtbar
     this.queriesDirty = true;
 
+    return collider;
+  }
+
+  /** Zylinder-Collider (Baumstaemme). */
+  public addCylinder(options: CylinderOptions): RAPIER.Collider {
+    const body = this.world.createRigidBody(
+      RAPIER.RigidBodyDesc.fixed().setTranslation(options.x, options.y, options.z)
+    );
+    const collider = this.world.createCollider(
+      RAPIER.ColliderDesc.cylinder(options.halfHeight, options.radius),
+      body
+    );
+
+    this.meta.set(collider.handle, {
+      kind: options.kind,
+      ownerId: options.ownerId ?? null,
+    });
+
+    this.queriesDirty = true;
     return collider;
   }
 

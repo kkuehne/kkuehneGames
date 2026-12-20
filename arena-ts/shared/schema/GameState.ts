@@ -140,6 +140,8 @@ export class BuildingPieceSchema extends Schema {
   @type('number') gridZ: number = 0;
   /** 0, 90, 180 oder 270 */
   @type('number') rotationY: number = 0;
+  /** Gelaendehoehe unter dem Feld (0 auf flachem Grund) */
+  @type('number') baseY: number = 0;
   @type('number') hp: number = 100;
   @type('number') maxHp: number = 100;
   @type('string') ownerId: string = '';

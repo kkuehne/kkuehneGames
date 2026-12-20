@@ -8,12 +8,15 @@ import {
   type BuildPieceType,
 } from '@arena/shared/building/BuildingConfig';
 import { snapBuildTarget, type BuildAim } from '@arena/shared/building/BuildSnapping';
+import { pieceGroundHeight, type TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
 
 export interface BuildTarget {
   gridX: number;
   gridY: number;
   gridZ: number;
   rotationY: number;
+  /** Gelaendehoehe unter dem Feld (0 auf flachem Grund) */
+  baseY: number;
   insideArena: boolean;
 }
 
@@ -31,6 +34,8 @@ export class BuildController {
   public active = false;
   public pieceType: BuildPieceType = 'wall';
   public rotationY = 0;
+  /** Landschaft der aktuellen Karte - fuer die Standhoehe der Vorschau */
+  public terrain: TerrainGenerator | null = null;
 
   public toggle(): boolean {
     this.active = !this.active;
@@ -78,18 +83,22 @@ export class BuildController {
   /** Rasterfeld, in das gebaut werden wuerde (Vorschau und Bauteil). */
   public computeTarget(position: THREE.Vector3, yaw: number, pitch = 0): BuildTarget {
     const snapped = snapBuildTarget(this.pieceType, this.computeAim(position, yaw, pitch));
+    const baseY = this.terrain
+      ? pieceGroundHeight(this.terrain, this.pieceType, snapped.gridX, snapped.gridZ, this.rotationY)
+      : 0;
 
     return {
       gridX: snapped.gridX,
       gridY: snapped.gridY,
       gridZ: snapped.gridZ,
       rotationY: this.rotationY,
+      baseY,
       insideArena: snapped.insideArena,
     };
   }
 
   /** Weltkoordinate des Feldmittelpunkts (fuer Anzeige/Debug). */
-  public static centerOf(gridX: number, gridY: number, gridZ: number): THREE.Vector3 {
-    return new THREE.Vector3(gridCenter(gridX), gridBase(gridY), gridCenter(gridZ));
+  public static centerOf(gridX: number, gridY: number, gridZ: number, baseY = 0): THREE.Vector3 {
+    return new THREE.Vector3(gridCenter(gridX), gridBase(gridY) + baseY, gridCenter(gridZ));
   }
 }

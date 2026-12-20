@@ -24,6 +24,7 @@ import type { SpawnPoint } from '../config/GameConfig';
 import type { ArenaBox } from './ArenaLayout';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { WeaponId } from '../weapons/WeaponTypes';
+import { TerrainGenerator } from '../terrain/TerrainGenerator';
 
 import {
   MAP_HEIGHTS,
@@ -683,18 +684,27 @@ export function describeMap(map: ArenaMap): string {
 // --- Physik ---------------------------------------------------------------
 
 /**
- * Baut Boden, Kisten, Bauwerke und Deckungs-Props in eine Physikwelt.
+ * Baut Landschaft, Kisten, Bauwerke und Deckungs-Props in eine Physikwelt.
  *
  * Server und Client rufen dieselbe Funktion auf - die statischen Collider
  * koennen dadurch nicht auseinander laufen. Props mit `kind: 'crate'` liegen
  * schon in `map.crates` und werden nur einmal eingetragen.
+ *
+ * Statt des flachen Arena-Bodens kommt das **Heightfield** aus dem
+ * `TerrainGenerator`. Ohne eigenen Parameter baut die Funktion es aus der
+ * Karte selbst - dieselben Hoehen, die auch der Client zeichnet.
+ * Kisten und Props setzen auf der Gelaendehoehe ihres Standorts auf.
  */
-export function buildMapPhysics(physics: PhysicsWorld, map: ArenaMap): number {
-  physics.addArenaFloor(map.halfSize);
+export function buildMapPhysics(
+  physics: PhysicsWorld,
+  map: ArenaMap,
+  terrain: TerrainGenerator = TerrainGenerator.fromMap(map)
+): number {
+  physics.addTerrain(terrain);
   let count = 1;
 
   for (const crate of map.crates) {
-    physics.addCrate(crate);
+    physics.addCrate({ ...crate, y: crate.y + terrain.getHeightAt(crate.x, crate.z) });
     count += 1;
   }
 
@@ -717,7 +727,7 @@ export function buildMapPhysics(physics: PhysicsWorld, map: ArenaMap): number {
     if (!prop.solid || prop.kind === 'crate') continue;
     physics.addBox({
       x: prop.x,
-      y: prop.y,
+      y: prop.y + terrain.getHeightAt(prop.x, prop.z),
       z: prop.z,
       halfX: prop.sx / 2,
       halfY: prop.sy / 2,

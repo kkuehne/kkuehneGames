@@ -9,6 +9,7 @@ import {
 } from '@arena/shared/building/BuildingConfig';
 import { snapBuildTarget, normalizeBuildAim, type BuildAim } from '@arena/shared/building/BuildSnapping';
 import { pointInsidePiece } from '@arena/shared/building/BuildingMath';
+import { pieceGroundHeight, type TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
 
 import { BuildingPiece } from './BuildingPiece.ts';
 
@@ -55,6 +56,21 @@ export class BuildingSystem {
   private readonly pieces = new Map<string, BuildingPiece>();
   private readonly occupancy = new Map<string, string>();
   private nextId = 1;
+  /**
+   * Gelaende der aktuellen Runde. Ist es gesetzt, setzt jedes neue Bauteil auf
+   * der Hoehe seines Rasterfeldes auf (`getHeightAt`) statt auf y = 0.
+   */
+  private terrain: TerrainGenerator | null = null;
+
+  /** Neue Landschaft (Rundenwechsel) bekannt machen. */
+  public setTerrain(terrain: TerrainGenerator | null): void {
+    this.terrain = terrain;
+  }
+
+  /** Standhoehe des Gelaendes unter einem Rasterfeld (Rampen an der Fusskante). */
+  public groundYAt(gridX: number, gridZ: number, type: BuildPieceType = 'wall', rotationY = 0): number {
+    return this.terrain ? pieceGroundHeight(this.terrain, type, gridX, gridZ, rotationY) : 0;
+  }
 
   public get count(): number {
     return this.pieces.size;
@@ -99,14 +115,21 @@ export class BuildingSystem {
     if (!isGridInsideArena(gridX, gridY, gridZ)) return { ok: false, reason: 'ausserhalb' };
     if (!this.isFree(gridX, gridY, gridZ)) return { ok: false, reason: 'belegt' };
 
+    const rotationY = normalizeRotation(Number(request.rotationY ?? 0));
+
+    // Auf Huegeln und in Senken steht das Bauteil auf dem Boden des Feldes,
+    // nicht auf dem Nullniveau - sonst schwebt eine Wand ueber dem Hang.
+    const baseY = this.groundYAt(gridX, gridZ, request.type, rotationY);
+
     const piece = new BuildingPiece({
       id: `p${this.nextId++}`,
       type: request.type,
       gridX,
       gridY,
       gridZ,
-      rotationY: normalizeRotation(Number(request.rotationY ?? 0)),
+      rotationY,
       ownerId,
+      baseY,
     });
 
     this.pieces.set(piece.id, piece);
@@ -152,7 +175,9 @@ export class BuildingSystem {
   public clear(): void {
     this.pieces.clear();
     this.occupancy.clear();
-    this.nextId = 1;
+    // `nextId` bleibt stehen: Bauteil-IDs bleiben ueber Runden hinweg eindeutig.
+    // Sonst koennte ein neues Teil eine ID erben, die ein Client noch als altes
+    // Modell im Cache hat - es stuende dann an der falschen Stelle.
   }
 
   /** Alle Bauteile als schlanke Objekte (fuer die Kollision im Raum). */

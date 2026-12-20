@@ -2,6 +2,7 @@ import * as THREE from 'three';
 
 import { MAP_HEIGHTS, type ArenaMap, type MapProp } from '@arena/shared/map/MapTemplates';
 import type { ArenaBox, ArenaSurface } from '@arena/shared/map/ArenaLayout';
+import type { TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
 
 import { TextureFactory } from '../graphics/TextureFactory.ts';
 
@@ -44,7 +45,9 @@ export class WorldRenderer {
   constructor(
     private readonly scene: THREE.Scene,
     /** Richtung zur Sonne (kommt aus dem EnvironmentBuilder) */
-    private readonly sunDirection: THREE.Vector3 = new THREE.Vector3(0.5, 0.8, 0.3).normalize()
+    private readonly sunDirection: THREE.Vector3 = new THREE.Vector3(0.5, 0.8, 0.3).normalize(),
+    /** Landschaft der Karte - Props setzen auf ihrer Hoehe auf */
+    private readonly terrain: TerrainGenerator | null = null
   ) {
     this.root.add(this.structureGroup, this.propGroup, this.lightGroup);
   }
@@ -57,7 +60,6 @@ export class WorldRenderer {
     this.map = map;
 
     this.buildLights(map);
-    this.buildFloor(map);
     this.buildBorder(map);
     this.buildStructures(map);
     this.buildProps(map);
@@ -139,40 +141,12 @@ export class WorldRenderer {
     this.lights.push(light);
   }
 
-  // --- Boden --------------------------------------------------------------
-
-  private buildFloor(map: ArenaMap): void {
-    const size = map.halfSize * 2;
-    const tile = TextureFactory.tile('concrete');
-    const floorMaterial = TextureFactory.material('concrete');
-
-    const floorGeometry = new THREE.PlaneGeometry(size, size);
-    this.geometries.push(floorGeometry);
-
-    // Ebene UVs auf Weltmass bringen: 1 Kachel = 4 m
-    const uv = floorGeometry.getAttribute('uv') as THREE.BufferAttribute;
-    const repeat = size / tile;
-    for (let index = 0; index < uv.count; index += 1) {
-      uv.setXY(index, uv.getX(index) * repeat, uv.getY(index) * repeat);
-    }
-    uv.needsUpdate = true;
-
-    const floor = new THREE.Mesh(floorGeometry, floorMaterial);
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
-    floor.matrixAutoUpdate = false;
-    floor.updateMatrix();
-    this.structureGroup.add(floor);
-
-    // Dunkle Fuge unter der Arena: der Boden endet nicht im Nichts
-    const plinthGeometry = new THREE.BoxGeometry(size + 8, 3, size + 8);
-    this.geometries.push(plinthGeometry);
-    const plinth = new THREE.Mesh(plinthGeometry, TextureFactory.material('metal'));
-    plinth.position.y = -1.52;
-    plinth.matrixAutoUpdate = false;
-    plinth.updateMatrix();
-    this.structureGroup.add(plinth);
+  /** Grundhoehe unter einem Prop (0 ohne Landschaft). */
+  private groundAt(x: number, z: number): number {
+    return this.terrain ? this.terrain.getHeightAt(x, z) : 0;
   }
+
+  // --- Rand ---------------------------------------------------------------
 
   private buildBorder(map: ArenaMap): void {
     const half = map.halfSize;
@@ -322,30 +296,33 @@ export class WorldRenderer {
     };
 
     for (const prop of map.props) {
+      // Deckung und Deko stehen auf der Landschaft, nicht auf dem Nullniveau.
+      const ground = this.groundAt(prop.x, prop.z);
+
       switch (prop.kind) {
         case 'rock': {
-          place(rockMesh, counts.rock, prop, prop.sx, prop.sy, prop.sz, prop.y);
+          place(rockMesh, counts.rock, prop, prop.sx, prop.sy, prop.sz, ground + prop.y);
           counts.rock += 1;
           break;
         }
         case 'tree': {
-          place(trunkMesh, counts.tree, prop, prop.sx, prop.sy, prop.sz, prop.sy / 2);
+          place(trunkMesh, counts.tree, prop, prop.sx, prop.sy, prop.sz, ground + prop.sy / 2);
           counts.tree += 1;
 
           // Zwei Kronen: unten breit, oben schmaler - billiger als ein Modell
-          place(leafMesh, counts.leaf, prop, prop.sx * 4.2, prop.sy * 0.34, prop.sz * 4.2, prop.sy * 0.66);
+          place(leafMesh, counts.leaf, prop, prop.sx * 4.2, prop.sy * 0.34, prop.sz * 4.2, ground + prop.sy * 0.66);
           counts.leaf += 1;
-          place(leafMesh, counts.leaf, prop, prop.sx * 3.0, prop.sy * 0.26, prop.sz * 3.0, prop.sy * 0.92);
+          place(leafMesh, counts.leaf, prop, prop.sx * 3.0, prop.sy * 0.26, prop.sz * 3.0, ground + prop.sy * 0.92);
           counts.leaf += 1;
           break;
         }
         case 'bush': {
-          place(bushMesh, counts.bush, prop, prop.sx, prop.sy, prop.sz, prop.y);
+          place(bushMesh, counts.bush, prop, prop.sx, prop.sy, prop.sz, ground + prop.y);
           counts.bush += 1;
           break;
         }
         case 'barrel': {
-          place(barrelMesh, counts.barrel, prop, prop.sx, prop.sy, prop.sz, prop.y);
+          place(barrelMesh, counts.barrel, prop, prop.sx, prop.sy, prop.sz, ground + prop.y);
           counts.barrel += 1;
           break;
         }
@@ -354,7 +331,7 @@ export class WorldRenderer {
           const mesh = prop.kind === 'crate' ? crateMesh : containerMesh;
           if (!mesh) break;
           const index = prop.kind === 'crate' ? counts.crate : counts.container;
-          position.set(prop.x, prop.y, prop.z);
+          position.set(prop.x, ground + prop.y, prop.z);
           quaternion.setFromAxisAngle(UP, THREE.MathUtils.degToRad(prop.rotY));
           scale.set(1, 1, 1);
           matrix.compose(position, quaternion, scale);

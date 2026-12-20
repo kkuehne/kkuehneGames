@@ -7,6 +7,8 @@ import {
 } from '@arena/shared/building/BuildingConfig';
 import { ARENA, PLAYER, type CrateDefinition } from '@arena/shared/config/GameConfig';
 import type { ArenaNavDeck, ArenaNavRamp, ArenaRect } from '@arena/shared/map/ArenaLayout';
+import { TERRAIN, type TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
+import { foliageBlockRadius, type FoliageInstance } from '@arena/shared/terrain/FoliageGenerator';
 
 /**
  * Kantenlaenge einer Navigationszelle in Weltenheiten.
@@ -34,6 +36,20 @@ export interface NavBuildOptions {
   decks?: readonly ArenaNavDeck[];
   /** Rampen als Verbindung zwischen zwei Ebenen */
   ramps?: readonly ArenaNavRamp[];
+  /**
+   * Landschaft der Runde. Ist sie gesetzt, gelten Zellen auf Fels- und
+   * Gelaendekanten ueber 45 Grad als blockiert und die Pfadhoehen folgen dem
+   * Boden statt der Null-Ebene.
+   */
+  terrain?: TerrainGenerator | null;
+  /** Baeume und grosse Felsen - sperren ihre Zellen wie Pfeiler. */
+  foliage?: readonly FoliageInstance[];
+  /**
+   * Garantierte Laufwege. Dort sperrt das Gelaende nie: die Pfade sind
+   * eingeebnet und bleiben auch dann begehbar, wenn direkt daneben eine
+   * Felskante liegt.
+   */
+  lanes?: readonly ArenaRect[];
 }
 
 /** Kante zu einer anderen Zelle (Rampe zwischen zwei Ebenen). */
@@ -73,6 +89,11 @@ export class NavGrid {
   private walkRefs!: Uint16Array;
   private staticBlocked!: Uint8Array;
   private blockRefs!: Uint16Array;
+
+  /** Gelaende der aktuellen Karte (null = flache Werkzeugkarte) */
+  private terrain: TerrainGenerator | null = null;
+  /** Garantierte Laufwege (dort blockiert das Gelaende nicht) */
+  private lanes: readonly ArenaRect[] = [];
 
   private readonly pieceCells = new Map<string, number[]>();
   private readonly pieceWalk = new Map<string, number[]>();
@@ -115,6 +136,18 @@ export class NavGrid {
 
   public layerHeight(layer: number): number {
     return this.layerHeights[layer] ?? 0;
+  }
+
+  /**
+   * Standhoehe einer Zelle. Auf der Bodenebene folgt sie der Landschaft,
+   * auf Decks bleibt es die Deckhoehe - der Pfad traegt damit die echte
+   * Hoehe, an der ein Bot laeuft.
+   */
+  public heightAt(cx: number, cz: number, layer = 0): number {
+    if (layer === 0 && this.terrain) {
+      return this.terrain.getHeightAt(this.cellCenter(cx), this.cellCenter(cz));
+    }
+    return this.layerHeight(layer);
   }
 
   public get layers(): readonly number[] {
@@ -218,6 +251,8 @@ export class NavGrid {
     this.pieceWalk.clear();
     this.pieceEdges.clear();
     this.edges.clear();
+    this.terrain = null;
+    this.lanes = [];
   }
 
   // --- Aufbau ------------------------------------------------------------
@@ -238,6 +273,8 @@ export class NavGrid {
     for (const deck of options.decks ?? []) heights.add(deck.height);
 
     this.allocate([...heights].sort((a, b) => a - b));
+    this.terrain = options.terrain ?? null;
+    this.lanes = options.lanes ?? [];
 
     // Boden: ueberall begehbar, wo ihn kein Hindernis versperrt
     for (let cz = 0; cz < this.rows; cz += 1) {
@@ -276,6 +313,9 @@ export class NavGrid {
     for (const ramp of options.ramps ?? []) {
       this.applyRamp(ramp);
     }
+
+    this.applyTerrain();
+    this.applyFoliage(options.foliage ?? []);
   }
 
   /**
@@ -428,6 +468,54 @@ export class NavGrid {
   private addEdge(a: number, b: number, cost: number): void {
     pushEdge(this.edges, a, { node: b, cost });
     pushEdge(this.edges, b, { node: a, cost });
+  }
+
+  /**
+   * Steile Gelaendekanten sperren.
+   *
+   * Alles ueber 45 Grad ist fuer Bots eine Wand - sie laufen aussen herum,
+   * statt am Hang zu kleben. Der Spieler kommt mit 50 Grad Kletterwinkel
+   * weiterhin hoch; das Raster ist bewusst etwas vorsichtiger.
+   */
+  private applyTerrain(): void {
+    const terrain = this.terrain;
+    if (!terrain) return;
+
+    for (let cz = 0; cz < this.rows; cz += 1) {
+      for (let cx = 0; cx < this.cols; cx += 1) {
+        const node = this.node(cx, cz, 0);
+        if (this.staticBlocked[node] === 1) continue;
+        if (this.staticWalk[node] !== 1 && this.walkRefs[node] === 0) continue;
+        if (this.isOnLane(this.cellCenter(cx), this.cellCenter(cz))) continue;
+
+        const slope = terrain.getSlopeAt(this.cellCenter(cx), this.cellCenter(cz));
+        if (slope > TERRAIN.cliffSlope) this.staticBlocked[node] = 1;
+      }
+    }
+  }
+
+  /** Liegt die Zelle in einem garantierten Laufweg? */
+  private isOnLane(x: number, z: number): boolean {
+    for (const lane of this.lanes) {
+      if (x >= lane.minX && x <= lane.maxX && z >= lane.minZ && z <= lane.maxZ) return true;
+    }
+    return false;
+  }
+
+  /** Baumstaemme und grosse Felsen blockieren ihre Zellen am Boden. */
+  private applyFoliage(foliage: readonly FoliageInstance[]): void {
+    for (const item of foliage) {
+      const radius = foliageBlockRadius(item);
+      if (radius <= 0) continue;
+
+      this.markBlockedCenters(
+        item.x - radius,
+        item.x + radius,
+        item.z - radius,
+        item.z + radius,
+        0
+      );
+    }
   }
 
   private removeEdge(a: number, b: number): void {
