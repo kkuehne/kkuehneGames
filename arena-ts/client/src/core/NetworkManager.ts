@@ -30,6 +30,8 @@ export interface RespawnedMessage {
   name: string;
   x: number;
   z: number;
+  /** Standhoehe des Spawnpunkts (Plateau-Deck, sonst Gelaende) */
+  y?: number;
   hp: number;
 }
 

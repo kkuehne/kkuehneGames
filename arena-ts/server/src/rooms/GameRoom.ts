@@ -1998,6 +1998,7 @@ export class GameRoom extends Room<GameState> {
       name: player.name,
       x: spawn.x,
       z: spawn.z,
+      y: spawnY,
       hp: player.hp,
     });
   }

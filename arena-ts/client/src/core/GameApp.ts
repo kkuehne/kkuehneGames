@@ -516,7 +516,7 @@ export class GameApp {
 
     this.network.onRespawned((message) => {
       if (message.id !== this.network?.sessionId) return;
-      this.applyRespawn(message.x, message.z);
+      this.applyRespawn(message.x, message.z, message.y);
       this.hud.setStatus('wieder im Spiel');
     });
 
@@ -1123,7 +1123,7 @@ export class GameApp {
     entity.group.visible = player.alive && !this.firstPerson;
 
     if (!wasAlive && player.alive) {
-      this.applyRespawn(player.x, player.z);
+      this.applyRespawn(player.x, player.z, player.y);
     }
 
     if (player.alive) {
@@ -2192,8 +2192,16 @@ export class GameApp {
     this.camera.updateProjectionMatrix();
   };
 
-  private applyRespawn(x: number, z: number): void {
-    const groundY = this.terrain ? this.terrain.getHeightAt(x, z) : 0;
+  private applyRespawn(x: number, z: number, y?: number): void {
+    // Plateau-Spawns tragen ihre Deckhoehe im Punkt. Ohne diesen Wert wuerde
+    // die Kapsel auf der Gelaendehoehe unter dem Deck stehen und im Solid
+    // feststecken - genau der "nach Respawn bewegt sich nichts"-Fehler.
+    const groundY =
+      typeof y === 'number' && Number.isFinite(y)
+        ? y
+        : this.terrain
+          ? this.terrain.getHeightAt(x, z)
+          : 0;
     this.position.set(x, groundY, z);
     this.velocityY = 0;
     this.grounded = true;
