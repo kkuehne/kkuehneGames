@@ -187,7 +187,8 @@ export class VfxManager {
     this.muzzleFlash(point, 0xffffff, 18, 0.4);
 
     const fireballMaterial = new THREE.MeshBasicMaterial({
-      color: 0xff6a00,
+      // HDR: die Feuerkugel soll im Bloom ausbrennen
+      color: new THREE.Color(0xff6a00).multiplyScalar(2.4),
       transparent: true,
       opacity: 0.95,
       blending: THREE.AdditiveBlending,
@@ -199,7 +200,7 @@ export class VfxManager {
     this.scene.add(fireball);
 
     const ringMaterial = new THREE.MeshBasicMaterial({
-      color: 0xffcc88,
+      color: new THREE.Color(0xffcc88).multiplyScalar(2.0),
       transparent: true,
       opacity: 0.8,
       blending: THREE.AdditiveBlending,
@@ -256,7 +257,7 @@ export class VfxManager {
     // Helle Druckwolke direkt am Zentrum
     for (let index = 0; index < 3; index += 1) {
       const material = new THREE.MeshBasicMaterial({
-        color: 0xffd9a0,
+        color: new THREE.Color(0xffd9a0).multiplyScalar(2.2),
         transparent: true,
         opacity: 0.7,
         blending: THREE.AdditiveBlending,

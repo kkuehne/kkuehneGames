@@ -26,11 +26,18 @@ export class ChestEntity {
   private lidAngle = 0;
   private targetAngle = 0;
   private opened = false;
+  /** Goldene Truhe (Turmspitze): groesser, goldene Baender, staerkerer Schein */
+  private readonly golden: boolean;
+  /** Schwebender Leuchtring ueber der goldenen Truhe */
+  private beacon: THREE.Mesh | null = null;
 
   constructor(schema: LootChestSchema) {
+    this.golden = schema.tier === 'golden';
+
     this.group = new THREE.Group();
     this.group.position.set(schema.x, schema.y, schema.z);
     this.group.rotation.y = schema.ry;
+    if (this.golden) this.group.scale.setScalar(1.2);
 
     const wood = this.material({
       color: 0x8a5a33,
@@ -38,7 +45,11 @@ export class ChestEntity {
       roughness: 0.75,
     });
     const darkWood = this.material({ color: 0x6b4225, metalness: 0.05, roughness: 0.8 });
-    const metal = this.material({ color: 0x3f444e, metalness: 0.85, roughness: 0.32 });
+    const metal = this.material(
+      this.golden
+        ? { color: 0xd9a441, metalness: 0.95, roughness: 0.22, emissive: 0x6b4a12, emissiveIntensity: 0.3 }
+        : { color: 0x3f444e, metalness: 0.85, roughness: 0.32 }
+    );
 
     // Korpus
     const body = this.box(1.1, 0.6, 0.8, wood);
@@ -105,7 +116,7 @@ export class ChestEntity {
     this.glowMaterial = new THREE.MeshBasicMaterial({
       color: 0xfbbf24,
       transparent: true,
-      opacity: 0.22,
+      opacity: this.golden ? 0.34 : 0.22,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -118,6 +129,28 @@ export class ChestEntity {
     this.glow.rotation.x = -Math.PI / 2;
     this.glow.position.y = 0.02;
     this.group.add(this.glow);
+
+    // Goldene Truhe: schwebender Ring als Leuchtfeuer (im Bloom gut sichtbar)
+    if (this.golden) {
+      const beaconGeometry = new THREE.TorusGeometry(0.42, 0.035, 8, 32);
+      this.geometries.push(beaconGeometry);
+      const beacon = new THREE.Mesh(
+        beaconGeometry,
+        new THREE.MeshBasicMaterial({
+          // Knapp ueber 1.0: bleibt golden und laeuft nicht in Weiss aus
+          color: new THREE.Color(0xfbbf24).multiplyScalar(1.15),
+          transparent: true,
+          opacity: 0.9,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      beacon.rotation.x = Math.PI / 2;
+      beacon.position.y = 1.75;
+      this.materials.push(beacon.material as THREE.Material);
+      this.group.add(beacon);
+      this.beacon = beacon;
+    }
 
     this.setOpened(schema.isOpened, true);
   }
@@ -142,7 +175,14 @@ export class ChestEntity {
     // Schloss glueht nur, solange die Truhe zu ist
     this.lockMaterial.emissiveIntensity = this.opened ? 0.05 : 0.35;
     this.lock.visible = !this.opened;
-    this.glowMaterial.opacity = this.opened ? 0.06 : 0.22;
+    this.glowMaterial.opacity = this.opened ? 0.06 : this.golden ? 0.34 : 0.22;
+
+    if (this.beacon) {
+      // Schweben und leicht pulsieren - ein Leuchtfeuer ueber dem Turm
+      const time = performance.now() / 1000;
+      this.beacon.position.y = 1.75 + Math.sin(time * 1.6) * 0.07;
+      this.beacon.scale.setScalar(1 + Math.sin(time * 2.4) * 0.06);
+    }
   }
 
   public dispose(): void {

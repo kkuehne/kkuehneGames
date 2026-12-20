@@ -1,7 +1,10 @@
 import type { GameState, Player } from '../schema/GameState.ts';
 import { LootChestSchema as LootChestSchemaClass, LootItemSchema as LootItemSchemaClass } from '../schema/GameState.ts';
 import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
-import { CRATES } from '@arena/shared/config/GameConfig';
+import {
+  ARENA_CHESTS,
+  ARENA_LOOT_SPAWNS,
+} from '@arena/shared/map/ArenaLayout';
 import {
   CHEST_WEAPONS,
   LOOT,
@@ -30,28 +33,6 @@ interface FixedSpawn {
   nextAt: number;
 }
 
-/** Platzierung einer Truhe (y = Standflaeche). */
-interface ChestPlacement {
-  x: number;
-  z: number;
-  /** Wenn gesetzt: Truhe steht oben auf dieser Kiste */
-  onCrate?: { x: number; z: number };
-  /** Blickrichtung des Deckels */
-  ry: number;
-}
-
-const CHEST_PLACEMENTS: readonly ChestPlacement[] = [
-  // Hinter Deckungen im offenen Feld. ry zeigt mit der Vorderseite zur
-  // Arenamitte, damit der Loot dort landet, wo Spieler ankommen.
-  { x: 0, z: -18, ry: 0 },
-  { x: 0, z: 18, ry: Math.PI },
-  { x: -16, z: 0, ry: Math.PI / 2 },
-  { x: 16, z: 0, ry: -Math.PI / 2 },
-  // Auf Kisten-Plateaus (springen oder Rampe bauen)
-  { x: -6, z: -6, ry: Math.PI / 4, onCrate: { x: -6, z: -6 } },
-  { x: 18, z: 18, ry: -Math.PI * 0.75, onCrate: { x: 18, z: 18 } },
-];
-
 /**
  * LootManager - alle Items und Truhen der Arena.
  *
@@ -74,16 +55,6 @@ export class LootManager {
 
   public getChest(id: string): LootChest | undefined {
     return this.chests.get(id);
-  }
-
-  /** Alle Truhen fuer die Physik - Schuesse sollen sie treffen koennen. */
-  public chestBodies(): Array<{ id: string; x: number; y: number; z: number }> {
-    return [...this.chests.values()].map((chest) => ({
-      id: chest.id,
-      x: chest.x,
-      y: chest.y + 0.45,
-      z: chest.z,
-    }));
   }
 
   /** Truhe in Reichweite oeffnen (E-Taste). Gibt true, wenn eine aufging. */
@@ -207,16 +178,20 @@ export class LootManager {
   // --- Aufbau -------------------------------------------------------------
 
   private createChests(): void {
-    for (const placement of CHEST_PLACEMENTS) {
-      const y = placement.onCrate ? this.crateTop(placement.onCrate) : 0;
-      const id = this.allocateId('chest');
-
-      const chest = new LootChest(id, placement.x, y, placement.z, placement.ry);
-      this.chests.set(id, chest);
+    for (const placement of ARENA_CHESTS) {
+      const chest = new LootChest(
+        placement.id,
+        placement.x,
+        placement.y,
+        placement.z,
+        placement.rotY,
+        placement.tier
+      );
+      this.chests.set(chest.id, chest);
 
       const schema = new LootChestSchemaClass();
       chest.writeSchema(schema);
-      this.state.chests.set(id, schema);
+      this.state.chests.set(chest.id, schema);
     }
   }
 
@@ -227,26 +202,12 @@ export class LootManager {
     schema.reopensAt = chest.reopensAt;
   }
 
-  private crateTop(at: { x: number; z: number }): number {
-    const crate = CRATES.find((entry) => entry.x === at.x && entry.z === at.z);
-    return crate ? crate.h : 0;
-  }
-
   private createFixedSpawns(): void {
-    // Hochgelegene Plaetze: nur mit Rampe oder Sprung erreichbar
-    const spots: Array<{ x: number; z: number; weaponId: WeaponId }> = [
-      { x: -18, z: -18, weaponId: 'sniper' },
-      { x: 2, z: -12, weaponId: 'minigun' },
-      { x: -6, z: 6, weaponId: 'rocket' },
-    ];
-
-    for (const spot of spots) {
-      const crate = CRATES.find((entry) => entry.x === spot.x && entry.z === spot.z);
-      if (!crate) continue;
-
+    // Hochgelegene Plaetze: nur ueber Rampen oder Bruecken erreichbar
+    for (const spot of ARENA_LOOT_SPAWNS) {
       this.fixedSpawns.push({
         x: spot.x,
-        y: crate.h,
+        y: spot.y,
         z: spot.z,
         weaponId: spot.weaponId,
         rarity: WEAPON_RARITY[spot.weaponId],
@@ -255,10 +216,15 @@ export class LootManager {
     }
   }
 
-  /** Zwei bis drei Drops vor der Truhe. */
+  /**
+   * Zwei bis drei Drops vor der Truhe - die goldene Truhe auf dem Turm spuckt
+   * immer drei aus und enthaelt garantiert eine Waffe der oberen Klasse.
+   */
   private dropChestLoot(chest: LootChest, now: number): void {
-    const dropCount =
-      LOOT.chestDropsMin + Math.floor(Math.random() * (LOOT.chestDropsMax - LOOT.chestDropsMin + 1));
+    const golden = chest.tier === 'golden';
+    const dropCount = golden
+      ? LOOT.chestDropsMax
+      : LOOT.chestDropsMin + Math.floor(Math.random() * (LOOT.chestDropsMax - LOOT.chestDropsMin + 1));
     const base = chest.dropPoint();
     const expiresAt = now + LOOT.itemLifetimeMs;
     // Kurze Sperre: der Spieler soll sehen, was aus der Truhe faellt
@@ -276,18 +242,22 @@ export class LootManager {
       const x = base.x + Math.sin(angle) * 0.7;
       const z = base.z + Math.cos(angle) * 0.7;
 
-      if (Math.random() < 0.25) {
+      // Der erste Beutel ist immer eine Waffe - eine Truhe ohne Waffe waere
+      // eine Enttaeuschung. Erst danach darf es Gesundheit sein.
+      if (!golden && index > 1 && Math.random() < 0.25) {
         this.spawn(
           new HealthLoot(this.allocateId('health'), x, base.y, z, 'common', expiresAt, armedAt)
         );
       } else {
+        // Goldene Truhe: garantiert eine Waffe, nie Gesundheit
+        const rarity: LootRarity = golden ? 'legendary' : WEAPON_RARITY[weaponId];
         this.spawn(
           new WeaponLoot(
             this.allocateId('weapon'),
             x,
             base.y,
             z,
-            WEAPON_RARITY[weaponId],
+            rarity,
             expiresAt,
             weaponId,
             armedAt

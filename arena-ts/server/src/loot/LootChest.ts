@@ -1,5 +1,6 @@
 import type { LootChestSchema } from '../schema/GameState.ts';
 import { LOOT } from '@arena/shared/loot/LootTypes';
+import type { ChestTier } from '@arena/shared/map/ArenaLayout';
 
 /**
  * LootChest - eine interaktive Truhe.
@@ -21,7 +22,9 @@ export class LootChest {
     public readonly y: number,
     public readonly z: number,
     /** Blickrichtung (Radiant) - bestimmt, wo der Loot landet */
-    public readonly ry: number
+    public readonly ry: number,
+    /** 'normal' | 'golden' - die goldene Truhe steht auf dem Turm */
+    public readonly tier: ChestTier = 'normal'
   ) {}
 
   public writeSchema(schema: LootChestSchema): void {
@@ -30,6 +33,7 @@ export class LootChest {
     schema.y = this.y;
     schema.z = this.z;
     schema.ry = this.ry;
+    schema.tier = this.tier;
     schema.isOpened = this.isOpened;
     schema.reopensAt = this.reopensAt;
   }
@@ -67,12 +71,16 @@ export class LootChest {
     return this.open(now);
   }
 
-  /** Punkt 0,9 m vor der Truhe in Blickrichtung - dort landen die Drops. */
+  /**
+   * Punkt 0,95 m vor der Truhe in Blickrichtung, auf Standflaeche - dort
+   * landen die Drops. `y` kommt von der Truhe, damit Loot aus der Turmtruhe
+   * oben bleibt und nicht sieben Meter tiefer auf dem Boden auftaucht.
+   */
   public dropPoint(): { x: number; y: number; z: number } {
     const distance = 0.95;
     return {
       x: this.x + Math.sin(this.ry) * distance,
-      y: 0,
+      y: this.y,
       z: this.z + Math.cos(this.ry) * distance,
     };
   }

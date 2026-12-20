@@ -35,7 +35,8 @@ Rechner, auf dem die Seite geladen wurde. Abweichender Server:
 ```
 arena-ts/
 ├── shared/                     von Server UND Client benutzt
-│   ├── config/GameConfig.ts    alle Zahlen: Speed, Schaden, Respawn, Kisten
+│   ├── config/GameConfig.ts    alle Zahlen: Speed, Schaden, Respawn
+│   ├── map/ArenaLayout.ts      die Arena: Turm, Bruecken, Tunnel, Kisten, Truhen
 │   ├── schema/GameState.ts     Colyseus-Schema: GameState, Player, Projectile
 │   ├── weapons/WeaponTypes.ts  WeaponStats + WEAPONS (pistol, shotgun, blaster)
 │   ├── building/BuildingConfig.ts  Raster, Bauteil-Typen, Einrasten
@@ -63,7 +64,10 @@ arena-ts/
 │       ├── core/CameraController.ts  Kamera, Trauma-Shake, FOV-Punch
 │       ├── core/NetworkManager.ts  die einzige Stelle mit Colyseus-Kontakt
 │       ├── core/InputController.ts Tastatur, Maus, Pointer Lock
-│       ├── world/ArenaBuilder.ts   Boden, Licht, Kisten
+│       ├── graphics/RenderPipeline.ts   Renderer + EffectComposer (Bloom, ACES)
+│       ├── graphics/TextureFactory.ts   prozedurale PBR-Texturen (Canvas)
+│       ├── graphics/EnvironmentBuilder.ts  Sky, PMREM-Environment, Nebel
+│       ├── world/ArenaBuilder.ts   Meshes der Arena aus dem Layout
 │       ├── entities/PlayerEntity.ts  Figur + Namensschild + Lebensbalken
 │       ├── entities/HealthBar3D.ts   wiederverwendbarer 3D-Lebensbalken
 │       ├── weapons/WeaponAttachment.ts Waffe am Traeger: Mechanik und Animation
@@ -90,7 +94,11 @@ arena-ts/
 | --- | --- | --- |
 | `GameApp` | Schleife, Kamera, eigene Bewegung, Entities zusammenhalten | Colyseus-Details || `NetworkManager` | Verbindung, `state`/`shoot`/`switch-weapon`/`reload` senden, Ereignisse | Three.js |
 | `InputController` | Tastatur, Maus, Pointer Lock, Waffenwechsel-Tasten | Spielregeln |
-| `ArenaBuilder` | Boden, Gitter, Rand, Licht, Kisten | Netzwerk |
+| `ArenaLayout` | Turm, Brücken, Tunnel, Kisten, Truhen – eine Liste, aus der **beide** Seiten bauen | Three.js, Rapier |
+| `ArenaBuilder` | Meshes der Arena aus dem Layout, Welt-UVs, Sonnenlicht, Tunnellampen | Netzwerk |
+| `TextureFactory` | prozedurale PBR-Texturen (Beton, Metall, Holz, Gold) als Canvas | Spielregeln |
+| `EnvironmentBuilder` | Sky → PMREM-Environment, Himmelsverlauf, Distanznebel | Netzwerk |
+| `RenderPipeline` | Renderer, `EffectComposer` mit Bloom und ACES-Ausgabe | Spielregeln |
 | `PlayerEntity` | Figur, Farbe, Name, Lebensbalken, Waffe, Interpolation | Netzwerk |
 | `HealthBar3D` | Sprite mit Canvas-Textur, Farbe nach HP-Anteil | alles andere |
 | `WeaponAttachment` | 3D-Waffenmodell, tauscht sich beim Waffenwechsel (Körper **und** View-Modell) | Netzwerk, Munition |
@@ -98,6 +106,76 @@ arena-ts/
 | `GameRoom` | Treffer, Schaden, Tod, Respawn, Projektile, Waffenanbindung | Darstellung |
 | `BaseWeapon` | Feuerrate, Munition, Nachladen; `spawnProjectiles()` ist abstrakt | Colyseus |
 | `WeaponInventory` | alle Waffen eines Spielers + aktive Auswahl | Netzwerk |
+
+## Grafik-Pipeline
+
+Gerendert wird nicht mehr direkt, sondern durch einen `EffectComposer`:
+
+```
+Szene ──RenderPass──► HDR-Ziel (HalfFloat, 4× MSAA) ──UnrealBloom──► OutputPass ──► Bildschirm
+```
+
+- **Bloom** (`UnrealBloomPass`, Stärke 0,55 · Radius 0,62 · Schwelle 0,85) ist
+  bewusst dezent: Es glühen Tracer, Mündungsfeuer, Explosionen, Loot-Ringe,
+  die goldene Truhe und die Goldkanten des Turms – nicht die ganze Arena.
+  Dafür bekommen diese Materialien HDR-Farben (Wert > 1), alles andere bleibt
+  darunter.
+- **Tonemapping**: `ACESFilmicToneMapping` mit Belichtung 1,0, angewendet im
+  `OutputPass`. Die Zwischenziele bleiben linear, deshalb brennen Lichter weich
+  aus, statt hart zu klippen.
+- **Schatten**: `PCFSoftShadowMap`, eine Sonne mit 2048er-Karte über die ganze
+  Arena, `normalBias` gegen Akne auf den großen Decks.
+
+### Texturen ohne Bilddateien
+
+`TextureFactory` zeichnet vier Oberflächen auf ein Canvas (512 px) und leitet
+aus einer Höhenkarte per Sobel eine Normalenkarte ab; dazu kommt eine
+Rauheitskarte:
+
+| Fläche | Muster | Material |
+| --- | --- | --- |
+| **Beton** | 4×4 Platten, Fugen, Ölflecken, feines Korn | metalness 0,04 · roughness 0,95 |
+| **Metall** | gewellte Containerwand, Rahmen, Nieten, Kratzer, Rost | metalness 0,82 · roughness 0,42 |
+| **Holz** | Planken mit Maserung und Ästen, Taktik-Schablone „ARENA" | metalness 0,06 · roughness 0,82 |
+| **Gold** | gebürstetes Gold, klare Reflexe | metalness 1,0 · roughness 0,26 |
+
+Die UVs der Boxen werden in `ArenaBuilder` auf Weltmaß skaliert (eine Kachel =
+2–4 m). Deshalb sitzt die Textur auf einem 14-m-Deck genauso dicht wie auf
+einem 0,6-m-Pfeiler.
+
+### Himmel und Umgebung
+
+`EnvironmentBuilder` baut `THREE.Sky` in einer eigenen Szene auf, backt sie mit
+dem `PMREMGenerator` zu einer Environment-Map und setzt sie als
+`scene.environment` (Intensität 0,5). Metall, Gold und die Waffen spiegeln
+damit den echten Himmel. Der sichtbare Hintergrund ist ein prozeduraler
+Himmelsverlauf mit Sonnenschein – er bleibt unter der Bloom-Schwelle, damit
+nicht der ganze Himmel milchig aufleuchtet. Ein linearer Nebel (68 → 205 m)
+gibt der Arena Tiefe. Die Sonnenrichtung aus dem Himmel steuert auch das
+Richtungslicht, Schatten und Glanz liegen also auf derselben Seite.
+
+## Arena-Map
+
+`shared/map/ArenaLayout.ts` ist die eine Wahrheit über die Karte: 80 Boxen
+(Position, halbe Kanten, Neigung, Drehung, Material, Rolle) plus acht Kisten,
+sechs Truhen, zehn Startpunkte und drei feste Waffen-Spawns. Server und Client
+bauen ihre Rapier-Welt mit derselben Funktion (`buildArenaPhysics` +
+`buildChestPhysics`), damit die statischen Collider nicht auseinanderlaufen
+können – der Test `pnpm test:map` vergleicht beide Welten über 169 Raycasts.
+
+Die Karte ist punktsymmetrisch (180°) und in X und Z gespiegelt:
+
+| Bauwerk | Aufbau |
+| --- | --- |
+| **Wachturm** (Mitte) | Deck auf 4,4 m (14 × 14), Spitze auf 7,4 m (6 × 6). Zwei Rampen von Nord und Süd führen hinauf, zwei weitere vom Deck zur Spitze. Oben steht die **goldene Truhe** mit Leuchtfeuer. |
+| **Zwei Brücken** (4,4 m) | Je zwei Segmente von der Turmkante (x = ±7) bis an die Seitenplattformen (x = ±15), mit Geländer und Stützen. Sie verbinden Ost- und Westplattform über den Turm hinweg. |
+| **Tunnel** (unter dem Turm) | Durchgang in X-Richtung unter dem Deck: zwei niedrige Wände (1,3 m), sechs Pfeiler, warme Lampen und die **versteckte Truhe** im Zentrum. |
+| **Seitenplattformen** | 12 × 14 m auf 4,4 m, je vier Stützen, Geländer mit Lücke, zwei Rampen vom Boden. |
+| **Container & Kisten** | Vier Metallcontainer (5 × 2,6 × 2,5 m) und acht Holzkisten als Deckung im offenen Feld. |
+
+Alle Rampen liegen zwischen 26° und 38° und sind damit unter dem
+`maxSlopeClimbAngle` von 50° begehbar. Die Startpunkte liegen im äußeren Ring
+(der Turm steht in der Mitte) und blicken zur Arenamitte.
 
 ## Steuerung
 
@@ -274,7 +352,15 @@ alle Reichweiten/Timer und die Waffen-Freischaltung als Bitfeld.
   schließt nach 35 s und ist dann wieder befüllbar.
 - `LootManager` hält Items und Truhen, schreibt `loot`/`chests` ins Schema,
   prüft jeden Tick die Aufhebe-Reichweite (1,3 m) und füllt drei feste
-  High-Ground-Spawns (Sniper, Minigun, Rakete) alle 22 s nach.
+  High-Ground-Spawns (Sniper auf der Ostplattform, Minigun auf der
+  Westplattform, Rakete auf der Nordbrücke) alle 22 s nach.
+
+Die sechs Truhen stehen an festen Plätzen aus `ArenaLayout`: zwei im offenen
+Feld (Nord und Süd), je eine auf den Seitenplattformen, eine **versteckt im
+Tunnel** und die **goldene Truhe ganz oben auf dem Wachturm**. Goldene Truhen
+spucken immer drei Drops aus, darunter garantiert zwei Waffen in Legendär.
+Der erste Drop einer normalen Truhe ist ebenfalls immer eine Waffe – eine
+Truhe ohne Waffe wäre eine Enttäuschung.
 
 Gefallener Loot ist 0,7 s gesperrt (`armedAt`), damit man ihn sieht statt ihn
 im selben Tick einzusammeln.
@@ -538,7 +624,8 @@ BotController   führt aus: Rapier-Bewegung, Zielen mit Trägheit, Schießen
 ### Wegfindung: NavGrid und A*
 
 ```
-NavGrid       begehbares Raster: Kisten und Wände blockieren, Böden und Rampen nicht
+NavGrid       begehbares Raster: Kisten, Wände und Arena-Hindernisse blockieren,
+              gebaute Böden und Rampen nicht
 Pathfinder    A* mit 4 Nachbarn, Manhattan-Heuristik, binärer Heap
 BotIntent     liefert eine Wegpunktliste (path) statt nur einer Richtung
 ```
@@ -546,6 +633,11 @@ BotIntent     liefert eine Wegpunktliste (path) statt nur einer Richtung
 - Raster: 56 × 56 Zellen je 1 m (Arena 56 m). Der Plan nannte 2 m – bei 0,3 m
 dicken Wänden würde daraus eine 4 m breite Sperre, deshalb 1 m. Mit 3136 Zellen
 ist A* weiterhin im Mikrosekundenbereich.
+- Die festen Bauwerke kommen aus `ArenaLayout`: `ARENA_NAV_BLOCKERS` enthält
+  Pfeiler, Tunnelwände, Container und Stützen – aber keine Decken, denn unter
+  Brücken und Turmdeck ist der Boden frei. Die Rampenflächen der Arena meidet
+  das Raster ebenfalls: Das Gitter kennt keine Höhen, ein Bot würde oben am
+  Rand stehen und weiter einem Bodenpfad folgen.
 - Hindernisse werden um den Spielerradius (0,55 m) verdickt, damit Wegpunkte nicht
 an Kanten kleben und der Bot nicht mit der Kapsel schleift.
 - Start- und Zielzelle werden auf die nächste freie Zelle gezogen. Ein Ziel knapp
@@ -674,7 +766,7 @@ Alles Zentrale steht in `shared/config/GameConfig.ts`:
 | `PROJECTILE` | Tempo, **25 Schaden**, Lebensdauer, 190 ms Feuerrate |
 | `RESPAWN` | **3000 ms** |
 | `CAMERA` | First Person (Auge 1,6 · FOV 80 · Blick ±1,25) und Third Person (Abstand 6,2 · FOV 72) |
-| `CRATES` | Kistenlayout, deterministisch erzeugt |
+| `ARENA_CRATES` / `ARENA_STRUCTURES` | Kisten und Bauwerke (`shared/map/ArenaLayout.ts`) |
 
 Server und Client importieren dieselbe Datei – eine Änderung wirkt überall.
 
@@ -714,6 +806,9 @@ pnpm build         # Client bauen
 Rampen-Mathematik ohne Server und Browser:
 
 ```bash
+pnpm test:map       # 123 Pruefungen: Symmetrie, Startpunkte, Truhen auf Grund,
+                    #                   Rampen/Tunnel/Bruecken begehbar,
+                    #                   Server- und Client-Collider identisch
 pnpm test:ramp      # 20 Pruefungen: Steigung, Drehung, Stufen, Kleben
 pnpm test:building  # 49 Pruefungen: 3D-Blickpunkt, Etagenrundung, Blick hoch/runter,
                     #                   Client = Server, Naht Rampe/obere Platte
@@ -751,4 +846,4 @@ pnpm test:weapons   # Sniper-Tracer, Minigun-Anlauf, Rakete zerstoert Bauteile i
 - Teams, Punkte pro Runde, Rundentimer
 - Waffen mit unterschiedlichem Schaden (Werte in `GameConfig`)
 - Server-seitige Bewegung statt Client-Vorhersage mit Rollback
-- Level-Dateien statt einer festen Arena in `GameConfig`
+- Level-Dateien statt einer festen Arena in `ArenaLayout`

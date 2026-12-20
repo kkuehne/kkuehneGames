@@ -6,6 +6,7 @@ import {
   type BuildPieceType,
 } from '@arena/shared/building/BuildingConfig';
 import { ARENA, PLAYER, type CrateDefinition } from '@arena/shared/config/GameConfig';
+import type { ArenaRect } from '@arena/shared/map/ArenaLayout';
 
 /**
  * Kantenlaenge einer Navigationszelle in Weltenheiten.
@@ -99,14 +100,34 @@ export class NavGrid {
   }
 
   // --- Aufbau ------------------------------------------------------------
-  /** Raster aus den Arena-Kisten neu aufbauen. Bauteile werden mit geloescht. */
-  public rebuild(crates: readonly CrateDefinition[]): void {
+  /**
+   * Raster aus Kisten und den festen Bauwerken neu aufbauen.
+   *
+   * `blockers` sind die Grundflaechen der Bauwerke, die eine laufende Figur
+   * aufhalten (Pfeiler, Tunnelwaende, Container). Decken und Bruecken liegen
+   * ueber Kopfhoehe und stehen deshalb nicht in der Liste - unter ihnen kann
+   * ein Bot weiterlaufen.
+   */
+  public rebuild(
+    crates: readonly CrateDefinition[],
+    blockers: readonly ArenaRect[] = []
+  ): void {
     this.clear();
 
     for (const crate of crates) {
       const halfW = crate.w / 2 + PLAYER.radius;
       const halfD = crate.d / 2 + PLAYER.radius;
       this.markBox(crate.x - halfW, crate.x + halfW, crate.z - halfD, crate.z + halfD, null);
+    }
+
+    for (const rect of blockers) {
+      this.markBox(
+        rect.minX - PLAYER.radius,
+        rect.maxX + PLAYER.radius,
+        rect.minZ - PLAYER.radius,
+        rect.maxZ + PLAYER.radius,
+        null
+      );
     }
   }
 

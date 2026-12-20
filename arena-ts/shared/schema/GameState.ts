@@ -114,6 +114,8 @@ export class LootChestSchema extends Schema {
   @type('number') z: number = 0;
   /** Blickrichtung des Deckels (Radiant) */
   @type('number') ry: number = 0;
+  /** 'normal' | 'golden' - goldene Truhen sind groesser und spendabler */
+  @type('string') tier: string = 'normal';
   /** true = offen (Loot liegt davor), false = geschlossen */
   @type('boolean') isOpened: boolean = false;
   /** Zeitpunkt (ms), zu dem die Truhe wieder schliesst */

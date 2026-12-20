@@ -21,6 +21,16 @@ import { fileURLToPath } from 'node:url';
 const ENDPOINT = process.env.ENDPOINT ?? 'ws://127.0.0.1:2567';
 const ROOM = process.env.ROOM ?? 'arena';
 
+/**
+ * Schusslinie im freien Nordfeld.
+ *
+ * Im Arenazentrum steht seit der neuen Map der Wachturm; seine Tunnelwaende
+ * fangen eine Kugel auf Augenhoehe ab. Getestet wird unveraendert dasselbe:
+ * Schild schluckt Schaden, Tod setzt Freischaltungen zurueck.
+ */
+const LANE_A = { x: 0, z: 24 };
+const LANE_B = { x: 0, z: 18 };
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Startet bei Bedarf einen eigenen Server (wie die Browser-Tests). */
@@ -122,6 +132,15 @@ const opened = chests().find((entry) => entry.id === chest.id);
 check('interact oeffnet die Truhe', opened?.isOpened === true, `isOpened=${opened?.isOpened}`);
 check('Truhe spawnt 2 bis 3 Drops', loot().length - lootBefore >= 2, `${loot().length - lootBefore} neue Items`);
 
+// Waffen-Drop der Truhe sofort merken: der Spieler steht davor und hebt ihn
+// sonst schon ein, bevor der Test ihn spaeter aus dem Zustand fischen will.
+const chestWeaponDrop = loot().find(
+  (item) =>
+    item.kind === 'weapon' &&
+    Math.hypot(item.x - chest.x, item.z - chest.z) < 4 &&
+    Math.abs(item.y - chest.y) < 3
+);
+
 // --- Schild aufheben: Item direkt unter den Spieler legen ist nicht moeglich,
 //     also zum Schild-Drop hinlaufen (Server prueft die Distanz jeden Tick).
 const shieldDrop = loot()
@@ -137,12 +156,14 @@ if (shieldDrop) {
 }
 
 // --- Schild faengt Schaden ab: B schiesst auf A
-roomA.send('state', { x: 0, y: 0, z: 0, ry: 0 });
-roomB.send('state', { x: 0, y: 0, z: -6, ry: 0 });
+// Schusslinie im freien Nordfeld: im Zentrum steht jetzt der Wachturm, dessen
+// Tunnelwaende eine Kugel auf Augenhoehe abfangen.
+roomA.send('state', { x: LANE_A.x, y: 0, z: LANE_A.z, ry: 0 });
+roomB.send('state', { x: LANE_B.x, y: 0, z: LANE_B.z, ry: 0 });
 await sleep(250);
 
 const hpBefore = playerA().hp;
-roomB.send('shoot', { x: 0, y: 1.15, z: -6, dx: 0, dy: 0, dz: 1, zoom: false });
+roomB.send('shoot', { x: LANE_B.x, y: 1.15, z: LANE_B.z, dx: 0, dy: 0, dz: 1, zoom: false });
 await waitFor('Treffer auf A', () => playerA().shield < 50 || playerA().hp < hpBefore, 3000).catch(() => null);
 
 check(
@@ -152,7 +173,9 @@ check(
 );
 
 // --- Waffe freischalten (Weapon-Drop)
-const weaponDrop = loot().find((item) => item.kind === 'weapon');
+// Nur der Drop der eben geoeffneten Truhe: die festen High-Ground-Spawns liegen
+// hoch oben und sind zu Fuss nicht erreichbar.
+const weaponDrop = chestWeaponDrop;
 if (weaponDrop) {
   roomA.send('state', { x: weaponDrop.x, y: 0, z: weaponDrop.z, ry: 0 });
   await waitFor('Waffe freigeschaltet', () => (playerA().weaponMask & 63) !== 3, 3000).catch(() => null);
@@ -174,13 +197,13 @@ if (weaponDrop) {
 }
 
 // --- Tod setzt Freischaltung zurueck
-roomA.send('state', { x: 0, y: 0, z: 0, ry: 0 });
-roomB.send('state', { x: 0, y: 0, z: -6, ry: 0 });
+roomA.send('state', { x: LANE_A.x, y: 0, z: LANE_A.z, ry: 0 });
+roomB.send('state', { x: LANE_B.x, y: 0, z: LANE_B.z, ry: 0 });
 await sleep(250);
 
 // So lange schiessen, bis A wirklich umfaellt (Schild muss mit runter)
 for (let shot = 0; shot < 14 && playerA().alive; shot += 1) {
-  roomB.send('shoot', { x: 0, y: 1.15, z: -6, dx: 0, dy: 0, dz: 1, zoom: false });
+  roomB.send('shoot', { x: LANE_B.x, y: 1.15, z: LANE_B.z, dx: 0, dy: 0, dz: 1, zoom: false });
   await sleep(240);
 }
 
@@ -195,6 +218,11 @@ check(
 );
 
 // --- Truhe zerschiessen
+// B aus der Schusslinie: B steht sonst genau vor der Truhe im Nordfeld und
+// faengt die Kugeln mit der Kapsel ab.
+roomB.send('state', { x: -24, y: 0, z: -24, ry: 0 });
+await sleep(250);
+
 const target = chests().find((entry) => !entry.isOpened) ?? chests()[0];
 if (!target.isOpened) {
   roomA.send('state', { x: target.x, y: 0, z: target.z + 3, ry: 0 });

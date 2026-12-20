@@ -68,8 +68,9 @@ export class RibbonTrail {
     this.geometry.setIndex(indexAttribute);
     this.geometry.setDrawRange(0, 0);
 
+    // HDR-Farbe: additive Baender sollen den Bloom sicher ausloesen
     this.material = new THREE.MeshBasicMaterial({
-      color: options.color,
+      color: new THREE.Color(options.color).multiplyScalar(1.8),
       transparent: true,
       opacity: this.baseOpacity,
       blending: THREE.AdditiveBlending,

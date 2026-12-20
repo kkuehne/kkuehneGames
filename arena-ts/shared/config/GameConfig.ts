@@ -99,70 +99,8 @@ export const ROOM = {
   patchRateHz: 30,
 } as const;
 
-/** Startpunkte in der Arena */
-export const SPAWN_POINTS: readonly SpawnPoint[] = [
-  { x: 0, z: 0 },
-  { x: 22, z: 22 },
-  { x: -22, z: 22 },
-  { x: 22, z: -22 },
-  { x: -22, z: -22 },
-  { x: 26, z: 0 },
-  { x: -26, z: 0 },
-  { x: 0, z: 26 },
-  { x: 0, z: -26 },
-];
-
 /** Spielerfarben, der Reihe nach vergeben */
 export const PLAYER_COLORS: readonly number[] = [
   0x38bdf8, 0xf97316, 0x4ade80, 0xf472b6, 0xfacc15, 0xa78bfa,
   0x2dd4bf, 0xfb7185, 0x60a5fa, 0xe879f9, 0x34d399, 0xfbbf24,
 ];
-
-const CRATE_COLORS: readonly number[] = [
-  0xef4444, 0x22d3ee, 0xa3e635, 0xf59e0b, 0xd946ef, 0x60a5fa, 0xfb7185, 0x14b8a6,
-];
-
-/** Positionen der Kisten (Mittelpunkt in X/Z) */
-const CRATE_LAYOUT: readonly [number, number][] = [
-  [-18, -18], [18, -18], [-18, 18], [18, 18],
-  [-9, -15], [9, -15], [-9, 15], [9, 15],
-  [-21, -6], [-21, 6], [21, -6], [21, 6],
-  [-6, -6], [6, -6], [-6, 6], [6, 6],
-  [-13, 2], [13, -2], [2, -12], [-2, 12],
-  [-24, -14], [24, 14], [-15, 10], [15, -10],
-];
-
-/** Deterministischer Zufall, damit Server und Client identische Kisten bauen */
-function mulberry32(seed: number): () => number {
-  let state = seed;
-  return () => {
-    state |= 0;
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-export function createCrates(seed = 20260819): CrateDefinition[] {
-  const random = mulberry32(seed);
-
-  return CRATE_LAYOUT.map(([x, z]) => {
-    const w = 2 + Math.round(random() * 2.5);
-    const d = 2 + Math.round(random() * 2.5);
-    const h = 1.4 + random() * 2.6;
-
-    return {
-      x,
-      z,
-      w,
-      d,
-      h,
-      y: h / 2,
-      color: CRATE_COLORS[Math.floor(random() * CRATE_COLORS.length)] ?? CRATE_COLORS[0]!,
-    };
-  });
-}
-
-/** Die eine Wahrheit ueber die Kisten dieser Arena */
-export const CRATES: readonly CrateDefinition[] = createCrates();

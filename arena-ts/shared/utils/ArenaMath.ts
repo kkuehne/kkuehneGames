@@ -8,11 +8,11 @@
 import {
   ARENA,
   PLAYER,
-  SPAWN_POINTS,
   type CrateDefinition,
   type SpawnPoint,
   type Vec3Like,
 } from '../config/GameConfig.ts';
+import { ARENA_SPAWN_POINTS } from '../map/ArenaLayout.ts';
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -103,8 +103,8 @@ export function clampToArena(position: Vec3Like, radius = PLAYER.radius): Vec3Li
 
 /** Zufaelliger Startpunkt. */
 export function randomSpawn(): SpawnPoint {
-  const index = Math.floor(Math.random() * SPAWN_POINTS.length);
-  return SPAWN_POINTS[index] ?? SPAWN_POINTS[0]!;
+  const index = Math.floor(Math.random() * ARENA_SPAWN_POINTS.length);
+  return ARENA_SPAWN_POINTS[index] ?? ARENA_SPAWN_POINTS[0]!;
 }
 
 /** Abstand zweier Punkte in der XZ-Ebene. */

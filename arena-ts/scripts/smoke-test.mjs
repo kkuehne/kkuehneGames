@@ -16,6 +16,17 @@ const ROOM = 'arena';
 
 const failures = [];
 
+/**
+ * Schusslinie fuer die Treffer-Pruefungen.
+ *
+ * Frueher standen beide Spieler im Arenazentrum. Dort steht jetzt der
+ * Wachturm: der Tunnel im Erdgeschoss hat niedrige Waende, die eine Kugel auf
+ * Augenhoehe abfangen. Die Schusslinie liegt deshalb im freien Nordfeld -
+ * getestet wird unveraendert dasselbe (18 Schaden, sechs Treffer, Respawn).
+ */
+const SHOT_A = { x: 0, z: 24 };
+const SHOT_B = { x: 0, z: 18 };
+
 // Notbremse: offene Socket-Verbindungen halten Node sonst am Leben,
 // wenn ein Fehler mitten im Test auftritt.
 const watchdog = setTimeout(() => {
@@ -259,12 +270,12 @@ async function main() {
 
   const hitPromise = once(roomA, 'player-hit');
 
-  // A steht im Zentrum, B sechs Einheiten davor - der Test hatte B vorher zur Seite geschoben
-  roomA.send('state', { x: 0, y: 0, z: 0, ry: 0 });
-  roomB.send('state', { x: 0, y: 0, z: -6, ry: 0 });
+  // A steht im Nordfeld, B sechs Einheiten davor - freie Sicht
+  roomA.send('state', { x: SHOT_A.x, y: 0, z: SHOT_A.z, ry: 0 });
+  roomB.send('state', { x: SHOT_B.x, y: 0, z: SHOT_B.z, ry: 0 });
   await sleep(250);
 
-  roomA.send('shoot', { x: 0, y: 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
+  roomA.send('shoot', { x: SHOT_A.x, y: 1.15, z: SHOT_A.z, dx: 0, dy: 0, dz: -1 });
 
   const hit = await hitPromise.catch((error) => ({ error: error.message }));
   check('Treffer wird gemeldet', !hit.error && hit.id === roomB.sessionId, JSON.stringify(hit));
@@ -284,8 +295,8 @@ async function main() {
 
   for (let shot = 0; shot < 5; shot += 1) {
     await sleep(240);
-    if (shot < 2) roomB.send('state', { x: 0, y: 0, z: -6, ry: 0 });
-    roomA.send('shoot', { x: 0, y: 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
+    if (shot < 2) roomB.send('state', { x: SHOT_B.x, y: 0, z: SHOT_B.z, ry: 0 });
+    roomA.send('shoot', { x: SHOT_A.x, y: 1.15, z: SHOT_A.z, dx: 0, dy: 0, dz: -1 });
   }
 
   const eliminated = await eliminatedPromise.catch((error) => ({ error: error.message }));

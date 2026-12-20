@@ -3,16 +3,21 @@ import { Room } from '@colyseus/core';
 
 import {
   ARENA,
-  CRATES,
   NETWORK,
   PLAYER,
   PLAYER_COLORS,
   PROJECTILE,
   RESPAWN,
   ROOM,
-  SPAWN_POINTS,
   type CrateDefinition,
 } from '@arena/shared/config/GameConfig';
+import {
+  ARENA_CRATES,
+  ARENA_NAV_BLOCKERS,
+  ARENA_SPAWN_POINTS,
+  buildChestPhysics,
+  buildArenaPhysics,
+} from '@arena/shared/map/ArenaLayout';
 import { clamp, isInsideCrate, randomSpawn } from '@arena/shared/utils/ArenaMath';
 import { pieceBounds } from '@arena/shared/building/BuildingMath';
 import {
@@ -104,7 +109,7 @@ const isFiniteNumber = (value: unknown): value is number =>
  * Respawn rechnet ausschliesslich diese Klasse.
  */
 export class GameRoom extends Room<GameState> {
-  private readonly crates: readonly CrateDefinition[] = CRATES;
+  private readonly crates: readonly CrateDefinition[] = ARENA_CRATES;
   private readonly inventories = new Map<string, WeaponInventory>();
   private readonly building = new BuildingSystem();
   /** Begehbares Raster fuer die Bot-Navigation (Kisten + Waende) */
@@ -134,11 +139,12 @@ export class GameRoom extends Room<GameState> {
     // Autoritative Physik: statische Hindernisse der Arena
     await PhysicsWorld.initialize();
     this.physics = new PhysicsWorld();
-    this.physics.addArenaFloor();
-    for (const crate of CRATES) this.physics.addCrate(crate);
+    // Dieselbe Funktion wie im Client - Turm, Bruecken, Tunnel und Kisten
+    // sind damit auf beiden Seiten zwangslaeufig identisch.
+    buildArenaPhysics(this.physics);
 
-    // Navigationsraster mit denselben Kisten wie die Physik aufbauen
-    this.nav.rebuild(this.crates);
+    // Navigationsraster mit denselben Kisten und Bauwerken wie die Physik
+    this.nav.rebuild(this.crates, ARENA_NAV_BLOCKERS);
 
     // Truhen und Loot (Schema fuellt sich dabei selbst)
     this.loot = new LootManager(this.state);
@@ -146,18 +152,8 @@ export class GameRoom extends Room<GameState> {
       this.broadcast('chest-opened', chest);
     });
 
-    for (const body of this.loot.chestBodies()) {
-      this.physics.addBox({
-        x: body.x,
-        y: body.y,
-        z: body.z,
-        halfX: 0.62,
-        halfY: 0.45,
-        halfZ: 0.45,
-        kind: 'crate',
-        ownerId: body.id,
-      });
-    }
+    // Truhen sind ebenfalls statisch und in beiden Welten gleich
+    buildChestPhysics(this.physics);
 
     const botCount = typeof options.bots === 'number' ? options.bots : 3;
     const difficulty = isBotDifficultyId(options.difficulty) ? options.difficulty : DEFAULT_DIFFICULTY;
@@ -206,7 +202,8 @@ export class GameRoom extends Room<GameState> {
   public override onJoin(client: Client, options: JoinOptions = {}): void {
     this.joinedCount += 1;
 
-    const spawn = SPAWN_POINTS[(this.joinedCount - 1) % SPAWN_POINTS.length] ?? SPAWN_POINTS[0]!;
+    const spawn =
+      ARENA_SPAWN_POINTS[(this.joinedCount - 1) % ARENA_SPAWN_POINTS.length] ?? ARENA_SPAWN_POINTS[0]!;
 
     const player = new Player();
     player.id = client.sessionId;
@@ -215,7 +212,8 @@ export class GameRoom extends Room<GameState> {
     player.x = spawn.x;
     player.y = 0;
     player.z = spawn.z;
-    player.ry = 0;
+    // Blick zur Arenamitte - niemand startet mit dem Gesicht zur Wand
+    player.ry = Math.atan2(spawn.x, spawn.z);
     player.hp = PLAYER.maxHp;
     player.score = 0;
     player.alive = true;
@@ -805,6 +803,7 @@ export class GameRoom extends Room<GameState> {
     player.x = spawn.x;
     player.y = 0;
     player.z = spawn.z;
+    player.ry = Math.atan2(spawn.x, spawn.z);
     player.hp = PLAYER.maxHp;
     player.shield = 0;
     player.weaponMask = this.unlockAll ? ALL_WEAPON_MASK : STARTER_WEAPON_MASK;
@@ -842,3 +841,4 @@ export class GameRoom extends Room<GameState> {
     return sanitizePlayerName(name, fallbackNumber);
   }
 }
+

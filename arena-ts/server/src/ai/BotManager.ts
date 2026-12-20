@@ -1,4 +1,4 @@
-import { SPAWN_POINTS } from '@arena/shared/config/GameConfig';
+import { ARENA_SPAWN_POINTS } from '@arena/shared/map/ArenaLayout';
 import type { BuildPieceType } from '@arena/shared/building/BuildingConfig';
 import {
   DEFAULT_DIFFICULTY,
@@ -94,7 +94,8 @@ export class BotManager {
       if (this.bots.has(id)) continue;
 
       const config = this.configs[index % this.configs.length]!;
-      const spawn = SPAWN_POINTS[(index * 3 + 1) % SPAWN_POINTS.length] ?? SPAWN_POINTS[0]!;
+      const spawn =
+        ARENA_SPAWN_POINTS[(index * 3 + 1) % ARENA_SPAWN_POINTS.length] ?? ARENA_SPAWN_POINTS[0]!;
 
       const bot = new BotController({
         id,

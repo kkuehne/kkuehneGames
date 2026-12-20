@@ -1,6 +1,6 @@
 ﻿import * as THREE from 'three';
 
-import { CAMERA, CRATES, NETWORK, PLAYER, PROJECTILE } from '@arena/shared/config/GameConfig';
+import { CAMERA, NETWORK, PLAYER } from '@arena/shared/config/GameConfig';
 import {
   BUILD_ORDER,
   getPieceConfig,
@@ -10,11 +10,8 @@ import {
 import { PhysicsWorld, type CharacterHandle } from '@arena/shared/physics/PhysicsWorld';
 import type { Player } from '@arena/shared/schema/GameState';
 import type { GameState } from '@arena/shared/schema/GameState';
-import {
-  clampToArena,
-  groundHeightAt,
-  resolveCrateCollisions,
-} from '@arena/shared/utils/ArenaMath';
+import { clampToArena } from '@arena/shared/utils/ArenaMath';
+import { buildArenaPhysics, buildChestPhysics } from '@arena/shared/map/ArenaLayout';
 import {
   DEFAULT_WEAPON_ID,
   getWeaponStats,
@@ -43,6 +40,8 @@ import { AudioManager } from '../audio/AudioManager.ts';
 import { Hud, type ActionHint } from '../ui/Hud.ts';
 import { JoinOverlay } from '../ui/JoinOverlay.ts';
 import { ArenaBuilder } from '../world/ArenaBuilder.ts';
+import { EnvironmentBuilder } from '../graphics/EnvironmentBuilder.ts';
+import { RenderPipeline } from '../graphics/RenderPipeline.ts';
 import { BuildController } from '../building/BuildController.ts';
 import { BuildPreview } from '../building/BuildPreview.ts';
 import { BuildingView } from '../building/BuildingView.ts';
@@ -65,7 +64,10 @@ export class GameApp {
   private readonly hud = new Hud();
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
-  private readonly renderer: THREE.WebGLRenderer;
+  /** Renderer, EffectComposer (Bloom) und ACES-Tonemapping */
+  private readonly graphics: RenderPipeline;
+  /** Himmel, gebackene Environment-Map und Distanznebel */
+  private readonly environment: EnvironmentBuilder;
   private readonly arena: ArenaBuilder;
   private readonly clock = new THREE.Clock();
   /** Waffe in der Egoperspektive (haengt an der Kamera) */
@@ -126,9 +128,6 @@ export class GameApp {
   private wasLocked = false;
 
   constructor() {
-    this.scene.background = new THREE.Color(0x070d18);
-    this.scene.fog = new THREE.Fog(0x070d18, 52, 105);
-
     this.camera = new THREE.PerspectiveCamera(
       CAMERA.fov,
       window.innerWidth / window.innerHeight,
@@ -138,16 +137,16 @@ export class GameApp {
     this.camera.position.set(0, 5, 8);
     this.vfx = new VfxManager(this.scene, this.camera);
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    document.body.appendChild(this.renderer.domElement);
+    // Renderer + EffectComposer (RenderPass, Bloom, OutputPass mit ACES)
+    this.graphics = new RenderPipeline(document.body);
+
+    // Himmel und Umgebungslicht backen, Sonnenrichtung fuer den Schattenwurf
+    this.environment = new EnvironmentBuilder(this.graphics.renderer, this.scene);
+    const { sunDirection } = this.environment.build();
 
     window.addEventListener('resize', this.handleResize);
 
-    this.arena = new ArenaBuilder(this.scene);
+    this.arena = new ArenaBuilder(this.scene, sunDirection);
 
     // Kamera in die Szene, damit die View-Waffe als Kind mitgerendert wird
     this.camera.fov = CAMERA.firstPerson.fov;
@@ -171,6 +170,9 @@ export class GameApp {
     (window as unknown as Record<string, unknown>).__arena = {
       /** Das Ego-Waffenmodell - nur fuer optische Pruefungen (Winkel/Framing). */
       viewWeapon: this.viewWeapon.group,
+      /** Szene und Kamera fuer Bildpruefungen (nur lesen). */
+      scene: this.scene,
+      camera: this.camera,
       /** Sehr leichter Zustand fuer hochfrequente Pruefungen (keine Allokationen) */
       metrics: () => ({
         fov: this.camera.fov,
@@ -251,10 +253,13 @@ export class GameApp {
     // Rapier ist WASM - erst laden, dann Welt bauen
     await PhysicsWorld.initialize();
     this.physics = new PhysicsWorld();
-    this.physics.addArenaFloor();
-    for (const crate of CRATES) this.physics.addCrate(crate);
+    // Genau dieselbe Funktion wie im Server: Boden, Kisten, Turm, Bruecken,
+    // Tunnel. Damit stimmen die statischen Collider beider Seiten exakt.
+    buildArenaPhysics(this.physics);
+    // Truhen stehen fest und sind auch hier Koerper (sonst laeuft man durch sie)
+    buildChestPhysics(this.physics);
 
-    this.input = new InputController(this.renderer.domElement, {
+    this.input = new InputController(this.graphics.domElement, {
       onPrimaryAction: this.primaryAction,
       onSecondaryAction: this.secondaryAction,
       onSlot: this.selectSlot,
@@ -441,7 +446,8 @@ export class GameApp {
 
     const delta = Math.min(this.clock.getDelta(), 0.05);
     this.update(delta);
-    this.renderer.render(this.scene, this.camera);
+    // Durch die Nachbearbeitung: RenderPass -> Bloom -> OutputPass (ACES)
+    this.graphics.render(this.scene, this.camera);
   };
 
   private update(delta: number): void {
@@ -467,6 +473,8 @@ export class GameApp {
           this.localEntity = entity;
           this.position.set(player.x, player.y, player.z);
           entity.setLocalTransform(player.x, player.y, player.z, player.ry);
+          // Startblick vom Server uebernehmen (zeigt zur Arenamitte)
+          if (this.input) this.input.yaw = player.ry;
 
           if (!this.character && this.physics) {
             this.character = this.physics.createCharacter({
@@ -1339,7 +1347,7 @@ export class GameApp {
   private handleResize = (): void => {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.graphics.resize(window.innerWidth, window.innerHeight);
   };
 
   private static resolveDifficulty(): BotDifficultyId {

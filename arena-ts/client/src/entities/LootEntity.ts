@@ -48,7 +48,8 @@ export class LootEntity {
 
     // Bodenring in Seltenheitsfarbe
     this.ringMaterial = new THREE.MeshBasicMaterial({
-      color: rarityStyle(this.rarity).color,
+      // HDR-Farbe: der Seltenheits-Ring darf gluehen (Bloom)
+      color: new THREE.Color(rarityStyle(this.rarity).color).multiplyScalar(1.45),
       transparent: true,
       opacity: 0.75,
       blending: THREE.AdditiveBlending,
@@ -57,13 +58,15 @@ export class LootEntity {
     });
     this.ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.52, 28), this.ringMaterial);
     this.ring.rotation.x = -Math.PI / 2;
-    this.ring.position.y = 0.03 - this.baseY;
+    // Lokal zur Gruppe: die Gruppe steht schon auf der Standflaeche
+    // (auch oben auf dem Turm), der Ring liegt 3 cm darueber.
+    this.ring.position.y = 0.03;
     this.materials.push(this.ringMaterial);
     this.group.add(this.ring);
 
     // Weicher Lichtkegel ueber dem Item (billiger als ein echtes Licht)
     this.haloMaterial = new THREE.MeshBasicMaterial({
-      color: rarityStyle(this.rarity).color,
+      color: new THREE.Color(rarityStyle(this.rarity).color).multiplyScalar(1.3),
       transparent: true,
       opacity: 0.07,
       blending: THREE.AdditiveBlending,
