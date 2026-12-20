@@ -17,6 +17,11 @@ import { clamp, isInsideCrate, randomSpawn } from '@arena/shared/utils/ArenaMath
 import { pieceBounds } from '@arena/shared/building/BuildingMath';
 import { isWeaponId, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
 import {
+  ALL_WEAPON_MASK,
+  STARTER_WEAPON_MASK,
+  isWeaponUnlocked,
+} from '@arena/shared/loot/LootTypes';
+import {
   DEFAULT_DIFFICULTY,
   getBotDifficulty,
   isBotDifficultyId,
@@ -38,6 +43,7 @@ import {
 import { sanitizePlayerName } from '../schemas/Player.ts';
 import { PhysicsWorld, type CharacterHandle } from '@arena/shared/physics/PhysicsWorld';
 import { WeaponInventory, type ShotSpec } from '../weapons/WeaponInventory.ts';
+import { LootManager } from '../loot/LootManager.ts';
 
 /** Was der Client an Position und Blickrichtung schickt. */
 export interface PlayerStateMessage {
@@ -70,6 +76,11 @@ export interface JoinOptions {
   bots?: number;
   /** Schwierigkeit der KI: 'easy' | 'normal' | 'hard' */
   difficulty?: string;
+  /**
+   * Nur fuer Tests und Werkzeuge: alle Waffen von Anfang an freischalten.
+   * Im normalen Spiel kommen Sniper, Minigun und Rakete aus Truhen.
+   */
+  unlockAll?: boolean;
 }
 
 /** Nachricht zum Umschalten der Schwierigkeit */
@@ -94,7 +105,9 @@ export class GameRoom extends Room<GameState> {
   /** Begehbares Raster fuer die Bot-Navigation (Kisten + Waende) */
   private readonly nav = new NavGrid();
   private readonly bots = new BotManager();
+  /** Truhen und Loot-Items der Arena */
   private physics: PhysicsWorld | null = null;
+  private loot!: LootManager;
   private readonly characterHandles = new Map<string, CharacterHandle>();
   private readonly pieceColliders = new Map<string, ReturnType<PhysicsWorld['addBuildingPiece']>>();
   /** Wie viele Bauteile jeder Besitzer gerade in der Welt hat (Bot-Bau-Deckel) */
@@ -103,9 +116,12 @@ export class GameRoom extends Room<GameState> {
   private readonly lastImpactAt = new Map<string, number>();
   private nextProjectileId = 1;
   private joinedCount = 0;
+  /** Testmodus: alle Waffen frei (Join-Option `unlockAll`) */
+  private unlockAll = false;
 
   public override async onCreate(options: JoinOptions = {}): Promise<void> {
     this.setState(new GameState());
+    this.unlockAll = options.unlockAll === true;
     this.maxClients = ROOM.maxClients;
     this.setPatchRate(1000 / ROOM.patchRateHz);
     this.setSimulationInterval((deltaMs) => this.simulate(deltaMs / 1000), 1000 / ROOM.simulationHz);
@@ -118,6 +134,25 @@ export class GameRoom extends Room<GameState> {
 
     // Navigationsraster mit denselben Kisten wie die Physik aufbauen
     this.nav.rebuild(this.crates);
+
+    // Truhen und Loot (Schema fuellt sich dabei selbst)
+    this.loot = new LootManager(this.state);
+    this.loot.onChestOpened((chest) => {
+      this.broadcast('chest-opened', chest);
+    });
+
+    for (const body of this.loot.chestBodies()) {
+      this.physics.addBox({
+        x: body.x,
+        y: body.y,
+        z: body.z,
+        halfX: 0.62,
+        halfY: 0.45,
+        halfZ: 0.45,
+        kind: 'crate',
+        ownerId: body.id,
+      });
+    }
 
     const botCount = typeof options.bots === 'number' ? options.bots : 3;
     const difficulty = isBotDifficultyId(options.difficulty) ? options.difficulty : DEFAULT_DIFFICULTY;
@@ -156,6 +191,11 @@ export class GameRoom extends Room<GameState> {
     this.onMessage('set-difficulty', (client: Client, message: SetDifficultyMessage) => {
       this.handleSetDifficulty(client, message);
     });
+
+    // E-Taste: Truhe in Reichweite oeffnen
+    this.onMessage('interact', (client: Client) => {
+      this.handleInteract(client);
+    });
   }
 
   public override onJoin(client: Client, options: JoinOptions = {}): void {
@@ -175,6 +215,10 @@ export class GameRoom extends Room<GameState> {
     player.score = 0;
     player.alive = true;
     player.respawnAt = 0;
+    player.shield = 0;
+    player.maxShield = 100;
+    // Nur Pistole und Schrotflinte - der Rest kommt aus Truhen
+    player.weaponMask = this.unlockAll ? ALL_WEAPON_MASK : STARTER_WEAPON_MASK;
 
     this.state.players.set(client.sessionId, player);
 
@@ -301,10 +345,24 @@ export class GameRoom extends Room<GameState> {
     if (!player || !inventory || !player.alive) return;
     if (!message || !isWeaponId(message.weaponId)) return;
 
+    // Gesperrte Waffen gibt es nur ueber Truhen
+    if (!player.isBot && !isWeaponUnlocked(player.weaponMask, message.weaponId)) {
+      client.send('weapon-locked', { weaponId: message.weaponId });
+      return;
+    }
+
     const changed = inventory.switchTo(message.weaponId, Date.now());
     if (!changed) return;
 
     this.syncWeaponState(player, inventory);
+  }
+
+  /** E-Taste: Truhe in Reichweite oeffnen. */
+  private handleInteract(client: Client): void {
+    const player = this.state.players.get(client.sessionId);
+    if (!player || !player.alive) return;
+
+    this.loot.openNearbyChest({ x: player.x, y: player.y, z: player.z }, Date.now());
   }
 
   /** Schwierigkeit der KI umstellen - gilt sofort fuer alle Bots. */
@@ -494,6 +552,12 @@ export class GameRoom extends Room<GameState> {
 
         if (hit.kind === 'piece' && hit.ownerId) {
           this.damagePieceById(hit.ownerId, hit.damage, projectile.ownerId);
+          continue;
+        }
+
+        // Truhen stehen als Kisten in der Physik - Treffer oeffnen sie
+        if (hit.kind === 'crate' && hit.ownerId) {
+          this.loot.damageChest(hit.ownerId, hit.damage, now);
         }
       }
 
@@ -528,6 +592,11 @@ export class GameRoom extends Room<GameState> {
     });
 
     for (const key of finished) this.state.projectiles.delete(key);
+
+    // Loot: Truhen-Timer, feste Spawns, Aufheben durch Spieler
+    this.loot.update(now, this.state.players.values(), this.inventories, (payload) => {
+      this.broadcast('loot-picked', payload);
+    });
 
     this.state.players.forEach((player) => {
       const inventory = this.inventoryFor(player.id);
@@ -668,7 +737,10 @@ export class GameRoom extends Room<GameState> {
   private applyDamage(victim: Player, shooterId: string, damage: number): void {
     if (!victim.alive) return;
 
-    victim.hp = Math.max(0, victim.hp - damage);
+    // Schild zuerst: erst was uebrig bleibt, geht an die Lebenspunkte
+    const absorbed = Math.min(victim.shield, damage);
+    victim.shield = Math.max(0, victim.shield - absorbed);
+    victim.hp = Math.max(0, victim.hp - (damage - absorbed));
 
     if (victim.isBot) this.bots.notifyDamage(victim.id, Date.now());
 
@@ -677,6 +749,7 @@ export class GameRoom extends Room<GameState> {
     this.broadcast('player-hit', {
       id: victim.id,
       hp: victim.hp,
+      shield: victim.shield,
       byId: shooterId,
       byName: shooter?.name ?? 'Unbekannt',
     });
@@ -685,6 +758,8 @@ export class GameRoom extends Room<GameState> {
 
     victim.alive = false;
     victim.respawnAt = Date.now() + RESPAWN.delayMs;
+    // Waffen-Freischaltungen gehen beim Tod verloren
+    victim.weaponMask = this.unlockAll ? ALL_WEAPON_MASK : STARTER_WEAPON_MASK;
 
     // Genau ein Punkt pro Elimination, nie fuer Eigenbeschuss
     if (shooter && shooter.id !== victim.id) shooter.score += 1;
@@ -705,6 +780,8 @@ export class GameRoom extends Room<GameState> {
     player.y = 0;
     player.z = spawn.z;
     player.hp = PLAYER.maxHp;
+    player.shield = 0;
+    player.weaponMask = this.unlockAll ? ALL_WEAPON_MASK : STARTER_WEAPON_MASK;
     player.alive = true;
     player.respawnAt = 0;
 

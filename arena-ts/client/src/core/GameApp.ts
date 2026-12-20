@@ -35,6 +35,8 @@ import {
 
 import { PlayerEntity } from '../entities/PlayerEntity.ts';
 import { ProjectileEntity } from '../entities/ProjectileEntity.ts';
+import { LootEntity } from '../entities/LootEntity.ts';
+import { ChestEntity } from '../entities/ChestEntity.ts';
 import { RibbonTrail } from '../effects/RibbonTrail.ts';
 import { VfxManager } from '../effects/VfxManager.ts';
 import { AudioManager } from '../audio/AudioManager.ts';
@@ -47,6 +49,7 @@ import { BuildingView } from '../building/BuildingView.ts';
 import { WeaponAttachment } from '../weapons/WeaponAttachment.ts';
 import { muzzleFlashColor, muzzleLightPeak } from '../weapons/WeaponMeshFactory.ts';
 import { WeaponJuice } from '../weapons/WeaponJuice.ts';
+import { LOOT, isWeaponUnlocked, rarityStyle, type LootRarity } from '@arena/shared/loot/LootTypes';
 import { CameraController } from './CameraController.ts';
 import { InputController } from './InputController.ts';
 import { NetworkManager } from './NetworkManager.ts';
@@ -82,6 +85,12 @@ export class GameApp {
 
   private readonly entities = new Map<string, PlayerEntity>();
   private readonly projectiles = new Map<string, ProjectileEntity>();
+  /** Loot-Items und Truhen aus dem Serverzustand */
+  private readonly lootEntities = new Map<string, LootEntity>();
+  private readonly chestEntities = new Map<string, ChestEntity>();
+  private lootTime = 0;
+  /** Naechste geschlossene Truhe in Reichweite (fuer [E]) */
+  private nearestChestId: string | null = null;
   /** 3D-Baender (Tracer, Kondensstreifen) - leben nach dem Projektil weiter */
   private readonly ribbons = new Set<RibbonTrail>();
   private readonly vfx: VfxManager;
@@ -193,6 +202,30 @@ export class GameApp {
           fov: this.camera.fov,
           yaw: this.input?.yaw ?? 0,
           selfId: this.network?.sessionId ?? null,
+          shield: this.network?.state?.players.get(this.network.sessionId ?? '')?.shield ?? 0,
+          weaponMask:
+            this.network?.state?.players.get(this.network.sessionId ?? '')?.weaponMask ?? 0,
+          currentWeapon:
+            this.network?.state?.players.get(this.network.sessionId ?? '')?.currentWeaponId ?? '',
+          chests: this.network?.state?.chests
+            ? [...this.network.state.chests.values()].map((chest) => ({
+                id: chest.id,
+                x: chest.x,
+                y: chest.y,
+                z: chest.z,
+                opened: chest.isOpened,
+              }))
+            : [],
+          loot: this.network?.state?.loot
+            ? [...this.network.state.loot.values()].map((item) => ({
+                id: item.id,
+                kind: item.kind,
+                weaponId: item.weaponId,
+                x: item.x,
+                y: item.y,
+                z: item.z,
+              }))
+            : [],
           // Nur fuer automatisierte Pruefungen (Zielen, Positionen)
           players:
             this.network?.state?.players
@@ -200,6 +233,7 @@ export class GameApp {
                   id: player.id,
                   name: player.name,
                   x: player.x,
+                  y: player.y,
                   z: player.z,
                   hp: player.hp,
                   alive: player.alive,
@@ -234,6 +268,7 @@ export class GameApp {
       onQuickBuildRotate: this.quickBuildRotate,
       onQuickBuildCycle: this.quickBuildCycle,
       onToggleView: this.toggleView,
+      onInteract: this.interact,
     });
     this.input.setPitchLimits(CAMERA.firstPerson.pitchMin, CAMERA.firstPerson.pitchMax);
     this.hud.onOverlayClick(() => this.input?.requestLock());
@@ -254,7 +289,12 @@ export class GameApp {
     joinOverlay.hide();
 
     try {
-      await this.network.connect(playerName, GameApp.resolveDifficulty(), GameApp.resolveBotCount());
+      await this.network.connect(
+        playerName,
+        GameApp.resolveDifficulty(),
+        GameApp.resolveBotCount(),
+        GameApp.resolveUnlockAll()
+      );
     } catch (error) {
       console.error('Verbindung fehlgeschlagen:', error);
       this.hud.setConnected(false);
@@ -280,6 +320,7 @@ export class GameApp {
 
       if (message.id !== ownId) return;
       this.hud.setHealth(message.hp);
+      if (typeof message.shield === 'number') this.hud.setShield(message.shield);
       this.hud.flashDamage();
       this.hud.setStatus(`getroffen von ${message.byName}`);
     });
@@ -371,6 +412,27 @@ export class GameApp {
         muzzleLightPeak(message.weaponId)
       );
     });
+
+    // Loot aufgehoben: Benachrichtigung und Ton
+    this.network.onLootPicked((message) => {
+      const style = rarityStyle((message.rarity as LootRarity) ?? 'common');
+      this.audio.pickup((message.rarity as LootRarity) ?? 'common');
+
+      if (message.playerId === this.network?.sessionId) {
+        this.hud.showPickup(message.label, style.css);
+        this.hud.setStatus(`${message.label} aufgenommen`);
+      }
+    });
+
+    this.network.onChestOpened(() => {
+      this.audio.chestOpen();
+    });
+
+    this.network.onWeaponLocked((message) => {
+      this.hud.setStatus(
+        `${getWeaponStats(message.weaponId).name}: nicht freigeschaltet - Loot-Kiste öffnen`
+      );
+    });
   }
 
   // --- Hauptschleife ------------------------------------------------------
@@ -458,6 +520,8 @@ export class GameApp {
     this.juice.setMovement(this.moveSpeedRatio);
     this.juice.update(delta);
     this.updateBuilding(state);
+    this.updateLoot(state, delta);
+    this.updateChests(state, delta);
     this.updateLocalMovement(delta);
     this.updateProjectiles(delta);
     this.updateRibbons(delta);
@@ -720,7 +784,98 @@ export class GameApp {
   };
 
   private switchWeapon = (weaponId: WeaponId): void => {
+    const network = this.network;
+    const me = network?.state?.players.get(network.sessionId);
+
+    // Gesperrte Waffen gibt es nur ueber Truhen - der Server prueft zusaetzlich
+    if (me && !isWeaponUnlocked(me.weaponMask ?? 0, weaponId)) {
+      this.hud.setStatus(
+        `${getWeaponStats(weaponId).name}: nicht freigeschaltet - Loot-Kiste öffnen`
+      );
+      return;
+    }
+
     this.network?.sendSwitchWeapon(weaponId);
+  };
+
+  // --- Loot und Truhen ----------------------------------------------------
+
+  /** Items aus dem Zustand: erzeugen, animieren, entfernen. */
+  private updateLoot(state: GameState, delta: number): void {
+    this.lootTime += delta;
+    const seen = new Set<string>();
+
+    state.loot?.forEach((item, id) => {
+      seen.add(id);
+
+      let entity = this.lootEntities.get(id);
+      if (!entity) {
+        entity = new LootEntity(item, this.lootEntities.size);
+        this.scene.add(entity.group);
+        this.lootEntities.set(id, entity);
+      }
+
+      entity.update(delta, this.lootTime);
+    });
+
+    for (const [id, entity] of this.lootEntities) {
+      if (seen.has(id)) continue;
+      entity.dispose();
+      this.lootEntities.delete(id);
+    }
+  }
+
+  /** Truhen: Deckel animieren und die naechste fuer [E] finden. */
+  private updateChests(state: GameState, delta: number): void {
+    const seen = new Set<string>();
+    let nearest: string | null = null;
+    let nearestDistance: number = LOOT.chestInteractRadius;
+
+    state.chests?.forEach((chest, id) => {
+      seen.add(id);
+
+      let entity = this.chestEntities.get(id);
+      if (!entity) {
+        entity = new ChestEntity(chest);
+        this.scene.add(entity.group);
+        this.chestEntities.set(id, entity);
+      }
+
+      entity.setOpened(chest.isOpened);
+      entity.update(delta);
+
+      if (chest.isOpened) return;
+
+      const dx = chest.x - this.position.x;
+      const dz = chest.z - this.position.z;
+      const dy = chest.y + 0.4 - (this.position.y + 1);
+      const distance = Math.hypot(dx, dy, dz);
+
+      if (distance > nearestDistance) return;
+      nearest = id;
+      nearestDistance = distance;
+    });
+
+    for (const [id, entity] of this.chestEntities) {
+      if (seen.has(id)) continue;
+      entity.dispose();
+      this.chestEntities.delete(id);
+    }
+
+    this.nearestChestId = nearest;
+    this.hud.setInteractHint(nearest ? 'Loot-Kiste öffnen' : null);
+  }
+
+  /** E-Taste: Truhe in Reichweite oeffnen. */
+  private interact = (): void => {
+    this.audio.ensure();
+
+    if (!this.nearestChestId) {
+      this.hud.setStatus('Keine Loot-Kiste in Reichweite');
+      return;
+    }
+
+    this.network?.sendInteract();
   };
 
   // --- Bau-System ---------------------------------------------------------
@@ -934,7 +1089,7 @@ export class GameApp {
     const network = this.network;
     const me = network?.state?.players.get(network.sessionId);
     const current: WeaponId = me && isWeaponId(me.currentWeaponId) ? me.currentWeaponId : DEFAULT_WEAPON_ID;
-    network?.sendSwitchWeapon(nextWeaponId(current, direction));
+    this.switchWeapon(nextWeaponId(current, direction));
   };
 
   private updateWeaponHud(): void {
@@ -971,6 +1126,8 @@ export class GameApp {
     this.hud.setHeat(heat, overheated);
     this.viewWeapon.setHeat(heat);
     this.localEntity?.weapon.setHeat(heat);
+
+    this.hud.setShield(me.shield ?? 0, me.maxShield ?? 100);
 
     // Raketenwerfer: Sprengkopf nur mit geladener Patrone in der Muendung
     if (this.wasReloading && !me.isReloading) {
@@ -1194,6 +1351,13 @@ export class GameApp {
 
     const parsed = Number(configured);
     return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : undefined;
+  }
+
+  /** Nur fuer automatisierte Pruefungen: ?unlock=1 gibt alle Waffen frei. */
+  private static resolveUnlockAll(): boolean | undefined {
+    const configured = new URLSearchParams(window.location.search).get('unlock');
+    if (configured === null) return undefined;
+    return configured === '1' || configured === 'true';
   }
 
   private static resolveServerUrl(): string {

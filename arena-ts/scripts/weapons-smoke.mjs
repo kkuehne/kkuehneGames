@@ -53,7 +53,9 @@ function shot(me, direction = { x: 0, y: 0, z: -1 }) {
 
 async function main() {
   const client = new Client(ENDPOINT);
-  const room = await client.create(ROOM, { name: 'Waffen-Pruefer', bots: 0 });
+  // unlockAll: der Test wechselt durch alle Waffen; im Spiel kommen Sniper,
+  // Minigun und Rakete aus Truhen.
+  const room = await client.create(ROOM, { name: 'Waffen-Pruefer', bots: 0, unlockAll: true });
 
   await waitFor('Zustand mit einem Spieler', () => room.state?.players?.size === 1);
   const me = room.state.players.get(room.sessionId);

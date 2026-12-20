@@ -9,6 +9,7 @@
     "./schema/GameState": "./schema/GameState.ts",
     "./utils/ArenaMath": "./utils/ArenaMath.ts",
     "./weapons/WeaponTypes": "./weapons/WeaponTypes.ts",
+    "./loot/LootTypes": "./loot/LootTypes.ts",
     "./building/BuildingConfig": "./building/BuildingConfig.ts",
     "./building/BuildingMath": "./building/BuildingMath.ts",
     "./ai/BotDifficulty": "./ai/BotDifficulty.ts",

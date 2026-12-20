@@ -45,6 +45,14 @@ export class Hud {
   private readonly actionBar: HTMLElement;
   private readonly heatBar: HTMLElement;
   private readonly heatFill: HTMLElement;
+  private readonly shieldBar: HTMLElement;
+  private readonly shieldFill: HTMLElement;
+  private readonly shieldValue: HTMLElement;
+  private readonly interactHint: HTMLElement;
+  private readonly pickupToast: HTMLElement;
+  private pickupTimer = 0;
+  private lastShield = -1;
+  private interactVisible = false;
   private readonly hitmarker: HTMLElement;
   private hitmarkerTimer = 0;
   private readonly kills: Array<{ killer: string; victim: string; bot: boolean }> = [];
@@ -84,6 +92,11 @@ export class Hud {
     this.actionBar = Hud.require('actionBar');
     this.heatBar = Hud.require('heatBar');
     this.heatFill = Hud.require('heatFill');
+    this.shieldBar = Hud.require('shieldBar');
+    this.shieldFill = Hud.require('shieldFill');
+    this.shieldValue = Hud.require('shieldValue');
+    this.interactHint = Hud.require('interactHint');
+    this.pickupToast = Hud.require('pickupToast');
     this.hitmarker = Hud.require('hitmarker');
   }
 
@@ -230,6 +243,49 @@ export class Hud {
 
     this.healthPanel.classList.add('hurt');
     window.setTimeout(() => this.healthPanel.classList.remove('hurt'), 240);
+  }
+
+  /** Blauer Schildbalken ueber den Lebenspunkten. */
+  public setShield(shield: number, maxShield = 100): void {
+    const value = Math.max(0, Math.round(shield));
+    if (value === this.lastShield) return;
+    this.lastShield = value;
+
+    const ratio = Math.max(0, Math.min(1, value / Math.max(1, maxShield)));
+    this.shieldBar.classList.toggle('hidden', value <= 0);
+    this.shieldValue.classList.toggle('hidden', value <= 0);
+    this.shieldFill.style.width = `${Math.round(ratio * 100)}%`;
+    this.shieldValue.textContent = `${value} Schild`;
+  }
+
+  /** Hinweis "[E] Loot-Kiste öffnen" ein-/ausblenden. */
+  public setInteractHint(text: string | null): void {
+    const visible = text !== null;
+    if (!visible && !this.interactVisible) return;
+    this.interactVisible = visible;
+
+    this.interactHint.classList.toggle('hidden', !visible);
+    if (text) {
+      const label = this.interactHint.querySelector('span');
+      if (label) label.textContent = text;
+    }
+  }
+
+  /** Kurze Benachrichtigung beim Aufheben ("+50 Schild"). */
+  public showPickup(text: string, color = '#9ca3af'): void {
+    this.pickupToast.textContent = text;
+    this.pickupToast.style.color = color;
+    this.pickupToast.style.borderColor = color;
+    this.pickupToast.classList.remove('hidden');
+
+    // Reflow erzwingen, damit die Einblendung bei schneller Folge neu startet
+    void this.pickupToast.offsetWidth;
+    this.pickupToast.classList.add('show');
+
+    window.clearTimeout(this.pickupTimer);
+    this.pickupTimer = window.setTimeout(() => {
+      this.pickupToast.classList.remove('show');
+    }, 1400);
   }
 
   /**

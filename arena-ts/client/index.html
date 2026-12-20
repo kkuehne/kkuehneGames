@@ -14,8 +14,11 @@
 
       <section id="healthPanel">
         <span class="hp-label">Lebenspunkte</span>
+        <!-- Schild liegt ueber den Lebenspunkten -->
+        <div id="shieldBar" class="hidden"><div id="shieldFill"></div></div>
         <strong id="healthNumber">100</strong>
         <div id="healthBar"><div id="healthFill"></div></div>
+        <span id="shieldValue" class="shield-value hidden">0 Schild</span>
       </section>
 
       <section id="scoreboard" class="panel">
@@ -47,6 +50,12 @@
 
       <!-- Hitze der Minigun, direkt unter dem Fadenkreuz -->
       <div id="heatBar" class="heat-bar hidden"><div id="heatFill"></div></div>
+
+      <!-- Hinweis: Truhe in Reichweite -->
+      <div id="interactHint" class="interact-hint hidden"><kbd>E</kbd><span>Loot-Kiste öffnen</span></div>
+
+      <!-- Kurze Benachrichtigung beim Aufheben -->
+      <div id="pickupToast" class="pickup-toast hidden"></div>
 
       <section id="vitals" class="panel">
         <span id="connection" class="dot offline"></span>

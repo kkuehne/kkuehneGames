@@ -76,7 +76,7 @@ async function main() {
   const clientB = new Client(ENDPOINT);
 
   // Eigener Raum ohne Bots: die uebrigen Pruefungen sollen deterministisch bleiben
-  const roomA = await clientA.create(ROOM, { name: 'Pruefer A', bots: 0 });
+  const roomA = await clientA.create(ROOM, { name: 'Pruefer A', bots: 0, unlockAll: true });
   const roomB = await clientB.joinById(roomA.roomId, { name: 'Pruefer B' });
 
   check('beide Clients sind verbunden', roomA.roomId === roomB.roomId, roomA.roomId);
@@ -351,7 +351,7 @@ async function main() {
   console.log('');
   console.log('-- KI-Bots --');
 
-  const botRoom = await clientA.create(ROOM, { name: 'BotPruefer' });
+  const botRoom = await clientA.create(ROOM, { name: 'BotPruefer', unlockAll: true });
   await sleep(600);
 
   const allBots = [];

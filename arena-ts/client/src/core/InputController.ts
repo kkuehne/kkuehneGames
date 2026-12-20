@@ -33,6 +33,8 @@ export interface InputHandlers {
   onQuickBuildCycle: (direction: 1 | -1) => void;
   /** V: Perspektive */
   onToggleView: () => void;
+  /** E: Loot-Truhe oeffnen */
+  onInteract: () => void;
 }
 
 /**
@@ -183,6 +185,11 @@ export class InputController {
 
     if (event.code === 'KeyV') {
       this.handlers.onToggleView();
+      return;
+    }
+
+    if (event.code === 'KeyE') {
+      this.handlers.onInteract();
     }
   };
 

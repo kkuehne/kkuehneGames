@@ -1,0 +1,114 @@
+import type { WeaponId } from '../weapons/WeaponTypes';
+
+/**
+ * Loot-System: Typen, Seltenheiten, Farben und Freischalt-Bits.
+ *
+ * Die Werte liegen in `shared/`, weil Server (Spielregeln) und Client (Optik,
+ * HUD) dieselben Zahlen brauchen. Alles hier ist konstant und ohne Zustand -
+ * die eigentlichen Items leben auf dem Server.
+ */
+
+/** Was beim Aufheben passiert. */
+export type LootType = 'health' | 'shield' | 'weapon';
+
+/** Seltenheit bestimmt Farbe, Glow und Wertigkeit. */
+export type LootRarity = 'common' | 'rare' | 'epic' | 'legendary';
+
+export interface LootRarityStyle {
+  /** Farbe als Hex-Zahl (Three.js) */
+  readonly color: number;
+  /** Farbe als CSS-String (HUD, Benachrichtigung) */
+  readonly css: string;
+  readonly label: string;
+  /** Staerke des Leuchtens am Bodenring */
+  readonly glow: number;
+}
+
+export const LOOT_RARITIES: Readonly<Record<LootRarity, LootRarityStyle>> = {
+  common: { color: 0x9ca3af, css: '#9ca3af', label: 'Gewöhnlich', glow: 0.35 },
+  rare: { color: 0x38bdf8, css: '#38bdf8', label: 'Selten', glow: 0.6 },
+  epic: { color: 0xa855f7, css: '#a855f7', label: 'Episch', glow: 0.85 },
+  legendary: { color: 0xfbbf24, css: '#fbbf24', label: 'Legendär', glow: 1.1 },
+};
+
+export const LOOT_RARITY_ORDER: readonly LootRarity[] = ['common', 'rare', 'epic', 'legendary'];
+
+export function isLootRarity(value: unknown): value is LootRarity {
+  return typeof value === 'string' && LOOT_RARITY_ORDER.includes(value as LootRarity);
+}
+
+export function rarityStyle(rarity: LootRarity): LootRarityStyle {
+  return LOOT_RARITIES[rarity] ?? LOOT_RARITIES.common;
+}
+
+// --- Waffen als Loot ------------------------------------------------------
+
+/** Welche Seltenheit eine Waffe beim Drop hat. */
+export const WEAPON_RARITY: Readonly<Record<WeaponId, LootRarity>> = {
+  pistol: 'common',
+  shotgun: 'common',
+  blaster: 'rare',
+  sniper: 'epic',
+  minigun: 'epic',
+  rocket: 'legendary',
+};
+
+/**
+ * Freischalt-Bits im Spieler-Schema.
+ *
+ * Ein Zahlenfeld statt einer Liste: Colyseus synchronisiert Zahlen ohne
+ * Array-Mutationen, und ein Bitvergleich ist billig.
+ */
+export const WEAPON_UNLOCK_BITS: Readonly<Record<WeaponId, number>> = {
+  pistol: 1,
+  shotgun: 2,
+  blaster: 4,
+  sniper: 8,
+  minigun: 16,
+  rocket: 32,
+};
+
+/** Beim Spawn frei: Pistole und Schrotflinte. */
+export const STARTER_WEAPON_MASK = WEAPON_UNLOCK_BITS.pistol | WEAPON_UNLOCK_BITS.shotgun;
+
+/** Alles frei (Bots und Testfaelle). */
+export const ALL_WEAPON_MASK = 63;
+
+export function isWeaponUnlocked(mask: number, id: WeaponId): boolean {
+  return (mask & (WEAPON_UNLOCK_BITS[id] ?? 0)) !== 0;
+}
+
+export function unlockWeapon(mask: number, id: WeaponId): number {
+  return mask | (WEAPON_UNLOCK_BITS[id] ?? 0);
+}
+
+/** Nur Waffen, die ueber Truhen kommen - fuer Loot-Drops und Tests. */
+export const CHEST_WEAPONS: readonly WeaponId[] = ['sniper', 'minigun', 'rocket'];
+
+// --- Zahlen ---------------------------------------------------------------
+
+export const LOOT = {
+  /** So nah muss man an einem Item stehen, um es aufzuheben (m) */
+  pickupRadius: 1.3,
+  /** So nah fuer die E-Taste an einer Truhe (m) */
+  chestInteractRadius: 2.5,
+  /** Truhe schliesst sich wieder und bekommt neuen Loot (ms) */
+  chestRespawnMs: 35_000,
+  /** Wie viele Drops eine Truhe ausspuckt */
+  chestDropsMin: 2,
+  chestDropsMax: 3,
+  /** Lebenspunkte eines Gesundheitstropfens */
+  healthAmount: 40,
+  /** Schildpunkte eines Schildtropfens */
+  shieldAmount: 50,
+  /** Maximaler Schild */
+  shieldMax: 100,
+  /** Lebensdauer eines temporaeren Drops (ms) */
+  itemLifetimeMs: 30_000,
+  /** Nachschub-Intervall der festen High-Ground-Spawns (ms) */
+  fixedSpawnIntervalMs: 22_000,
+  /** Ab diesem Abstand (m) faellt ein Item zu Boden (Anzeige-Y) */
+  hoverHeight: 0.9,
+  /** Truhe oeffnet sich, wenn sie so viel Schaden bekommt */
+  chestHitPoints: 30,
+} as const;

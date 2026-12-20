@@ -9,6 +9,8 @@ import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
 export interface HitMessage {
   id: string;
   hp: number;
+  /** Schildpunkte nach dem Treffer (fehlt bei alten Servern) */
+  shield?: number;
   byId: string;
   byName: string;
 }
@@ -78,12 +80,15 @@ export class NetworkManager {
   public async connect(
     playerName?: string,
     difficulty?: BotDifficultyId,
-    bots?: number
+    bots?: number,
+    /** Nur fuer Tests: alle Waffen von Anfang an frei */
+    unlockAll?: boolean
   ): Promise<Room<GameState>> {
     const room = await this.client.joinOrCreate<GameState>(NETWORK.roomName, {
       name: playerName,
       difficulty,
       bots,
+      unlockAll,
     });
     this.room = room;
     return room;
@@ -140,6 +145,37 @@ export class NetworkManager {
   /** Minigun vorwaermen, ohne zu schiessen (Rechtsklick). */
   public sendSpin(held: boolean): void {
     this.room?.send('spin', { held });
+  }
+
+  /** E-Taste: Truhe in Reichweite oeffnen. */
+  public sendInteract(): void {
+    this.room?.send('interact', {});
+  }
+
+  /** Loot aufgehoben (Server meldet es allen). */
+  public onLootPicked(
+    callback: (message: {
+      playerId: string;
+      playerName: string;
+      kind: string;
+      label: string;
+      rarity: string;
+      color: number;
+    }) => void
+  ): void {
+    this.room?.onMessage('loot-picked', callback);
+  }
+
+  /** Eine Truhe wurde geoeffnet. */
+  public onChestOpened(
+    callback: (message: { id: string; x: number; y: number; z: number }) => void
+  ): void {
+    this.room?.onMessage('chest-opened', callback);
+  }
+
+  /** Waffe noch nicht freigeschaltet. */
+  public onWeaponLocked(callback: (message: { weaponId: WeaponId }) => void): void {
+    this.room?.onMessage('weapon-locked', callback);
   }
 
   /** Bauteil platzieren. Der Server prueft Raster und Limit. */

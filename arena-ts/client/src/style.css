@@ -502,6 +502,91 @@ canvas {
   transform: translate(-50%, -50%) scale(1.18);
 }
 
+/* --- Schild ------------------------------------------------------------ */
+#shieldBar {
+  margin-bottom: 4px;
+  width: 100%;
+  height: 7px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.85);
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35);
+}
+
+#shieldFill {
+  height: 100%;
+  width: 0%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.75), #7dd3fc);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.75);
+  transition: width 120ms linear;
+}
+
+.shield-value {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: #7dd3fc;
+}
+
+/* Eigene hidden-Regeln: die Seite nutzt keine globale .hidden-Klasse */
+#shieldBar.hidden,
+.shield-value.hidden,
+.interact-hint.hidden,
+.pickup-toast.hidden {
+  display: none;
+}
+
+/* --- Loot-Hinweis und Benachrichtigung --------------------------------- */
+.interact-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 96px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  background: rgba(8, 16, 28, 0.82);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  box-shadow: 0 0 18px rgba(251, 191, 36, 0.25);
+  color: #fde68a;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+
+.interact-hint kbd {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(251, 191, 36, 0.18);
+  border: 1px solid rgba(251, 191, 36, 0.6);
+  color: #fff7df;
+  font-size: 12px;
+}
+
+.pickup-toast {
+  position: absolute;
+  left: 50%;
+  top: 22%;
+  transform: translate(-50%, -8px);
+  padding: 8px 18px;
+  border-radius: 10px;
+  background: rgba(8, 16, 28, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  opacity: 0;
+  transition: opacity 140ms ease-out, transform 140ms ease-out;
+}
+
+.pickup-toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
 /* --- Lebenspunkte ------------------------------------------------------ */
 #healthPanel {
   position: absolute;

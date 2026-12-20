@@ -95,6 +95,16 @@ export class WeaponInventory {
     this.activeId = DEFAULT_WEAPON_ID;
   }
 
+  /** Einzelne Waffe auffuellen (Loot: Munition fuer eine freigeschaltete Waffe). */
+  public refill(id: WeaponId): void {
+    this.weapons.get(id)?.reset();
+  }
+
+  /** Munition einer bestimmten Waffe (Tests, HUD-Anzeige). */
+  public ammoOf(id: WeaponId): number {
+    return this.weapons.get(id)?.ammo ?? 0;
+  }
+
   private static createWeapon(id: WeaponId): BaseWeapon {
     switch (id) {
       case 'shotgun':

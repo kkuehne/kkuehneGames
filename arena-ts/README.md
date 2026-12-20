@@ -50,6 +50,7 @@ arena-ts/
 │       ├── schema/GameState.ts Re-Export der Schema-Klassen
 │       ├── weapons/            BaseWeapon + Pistol/Shotgun/Blaster/Sniper/
 │       │                       Minigun/Rocket + Inventory
+│       ├── loot/               BaseLootItem (Health/Shield/Weapon), LootChest, LootManager
 │       ├── projectiles/        ProjectilePhysics: Fall, Zuendung, Schadensabfall
 │       ├── building/           BuildingPiece + BuildingSystem
 │       └── ai/                 BotManager, BotController, BotBrain, BotPerception,
@@ -73,6 +74,8 @@ arena-ts/
 │       ├── audio/AudioManager.ts       Schuesse, Nachladen, Treffer, Minigun
 │       ├── audio/WeaponAudio.ts        Minigun-Motor und Zischen
 │       ├── entities/ProjectileEntity.ts Projektil-Optik je Typ (Tracer, Rakete, Schrot)
+│       ├── entities/LootEntity.ts      schwebende Pickups mit Seltenheits-Ring
+│       ├── entities/ChestEntity.ts     Truhe mit Schloss und aufklappendem Deckel
 │       ├── building/BuildController.ts Modus, Bauteil, Drehung, Zielfeld
 │       ├── building/BuildPreview.ts    halbtransparente Vorschau
 │       ├── building/BuildingView.ts    platzierte Bauteile aus dem Zustand
@@ -253,6 +256,42 @@ AudioContext von hier bekommt.
 
 Treffer bestätigt das HUD mit einem Hitmarker-Kreuz am Fadenkreuz (150 ms,
 bei einer Elimination rot).
+
+## Loot, Schild und Truhen
+
+`shared/loot/LootTypes.ts` definiert Typen (`health`, `shield`, `weapon`),
+Seltenheiten (`common`, `rare`, `epic`, `legendary`) mit Hex-Farben und Glow,
+alle Reichweiten/Timer und die Waffen-Freischaltung als Bitfeld.
+
+**Server** (`server/loot/`):
+
+- `BaseLootItem` (abstrakt) mit `canPickup()`/`onPickup()`; davon
+  `HealthLoot` (+40 HP), `ShieldLoot` (+50 Schild) und `WeaponLoot`
+  (schaltet frei oder füllt Munition auf).
+- `LootChest` mit `isOpened`/`reopensAt`; öffnet per E in 2,5 m Reichweite
+  oder nach 30 Schaden durch Treffer. Sie spuckt 2–3 Drops 0,95 m davor aus,
+  schließt nach 35 s und ist dann wieder befüllbar.
+- `LootManager` hält Items und Truhen, schreibt `loot`/`chests` ins Schema,
+  prüft jeden Tick die Aufhebe-Reichweite (1,3 m) und füllt drei feste
+  High-Ground-Spawns (Sniper, Minigun, Rakete) alle 22 s nach.
+
+Gefallener Loot ist 0,7 s gesperrt (`armedAt`), damit man ihn sieht statt ihn
+im selben Tick einzusammeln.
+
+**Schild**: `Player.shield` (max 100) fängt Schaden zuerst ab; erst der Rest
+geht an die Lebenspunkte. Der Schild startet bei 0, Loot füllt ihn.
+
+**Waffen**: Beim Spawn und nach jedem Tod gibt es nur Pistole und
+Schrotflinte (`weaponMask`). Sniper, Minigun und Rakete kommen aus Truhen oder
+den festen Spawns; der Server lehnt gesperrte Wechsel ab (`weapon-locked`).
+
+**Client**: `LootEntity` (rotierendes, schwebendes Modell mit leuchtendem
+Seltenheits-Ring), `ChestEntity` (Holz, Metallbänder, goldenes Schloss,
+aufklappender Deckel mit Goldfutter), HUD mit blauem Schildbalken über den
+Lebenspunkten, `[E] Loot-Kiste öffnen` in Reichweite und Pickup-Toast + Ton.
+
+Für Tests gibt es die Join-Option `unlockAll` (Client: `?unlock=1`), damit
+Prüfskripte alle Waffen nutzen können.
 
 ### Aktionsleiste
 

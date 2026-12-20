@@ -79,6 +79,45 @@ export class Player extends Schema {
   @type('number') heat: number = 0;
   /** Minigun ueberhitzt: sperrt den Abzug fuer 2,5 s */
   @type('boolean') isOverheated: boolean = false;
+
+  // --- Schild -----------------------------------------------------------
+  /** Schildpunkte; Schaden geht zuerst hier weg */
+  @type('number') shield: number = 0;
+  @type('number') maxShield: number = 100;
+  /** Freigeschaltete Waffen als Bitfeld (siehe LootTypes) */
+  @type('number') weaponMask: number = 3;
+}
+
+/** Ein Loot-Item in der Welt (Tropfen aus Truhen oder feste Spawns). */
+export class LootItemSchema extends Schema {
+  @type('string') id: string = '';
+  /** 'health' | 'shield' | 'weapon' */
+  @type('string') kind: string = 'health';
+  /** 'common' | 'rare' | 'epic' | 'legendary' */
+  @type('string') rarity: string = 'common';
+  /** Nur bei kind = 'weapon' gefuellt */
+  @type('string') weaponId: string = '';
+  @type('number') x: number = 0;
+  @type('number') y: number = 0;
+  @type('number') z: number = 0;
+  /** Farbe fuer den Bodenring */
+  @type('number') color: number = 0;
+  /** Ablaufzeitpunkt (ms); 0 = bleibt liegen */
+  @type('number') expiresAt: number = 0;
+}
+
+/** Eine interaktive Truhe. */
+export class LootChestSchema extends Schema {
+  @type('string') id: string = '';
+  @type('number') x: number = 0;
+  @type('number') y: number = 0;
+  @type('number') z: number = 0;
+  /** Blickrichtung des Deckels (Radiant) */
+  @type('number') ry: number = 0;
+  /** true = offen (Loot liegt davor), false = geschlossen */
+  @type('boolean') isOpened: boolean = false;
+  /** Zeitpunkt (ms), zu dem die Truhe wieder schliesst */
+  @type('number') reopensAt: number = 0;
 }
 
 /** Ein platziertes Bauteil im Raster. */
@@ -101,6 +140,8 @@ export class GameState extends Schema {
   @type({ map: Player }) players = new MapSchema<Player>();
   @type({ map: Projectile }) projectiles = new MapSchema<Projectile>();
   @type({ map: BuildingPieceSchema }) buildings = new MapSchema<BuildingPieceSchema>();
+  @type({ map: LootItemSchema }) loot = new MapSchema<LootItemSchema>();
+  @type({ map: LootChestSchema }) chests = new MapSchema<LootChestSchema>();
   /** Schwierigkeit der KI-Gegner: 'easy' | 'normal' | 'hard' */
   @type('string') difficulty: string = 'normal';
 }

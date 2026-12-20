@@ -8,6 +8,7 @@ import {
 } from '@arena/shared/ai/BotDifficulty';
 import type { CharacterHandle, PhysicsWorld } from '@arena/shared/physics/PhysicsWorld';
 import { WEAPONS, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
+import { ALL_WEAPON_MASK } from '@arena/shared/loot/LootTypes';
 
 import { Player } from '../schema/GameState.ts';
 import type { ShotSpec } from '../weapons/BaseWeapon.ts';
@@ -100,6 +101,9 @@ export class BotController {
     this.player.score = 0;
     this.player.alive = true;
     this.player.respawnAt = 0;
+    // Bots sind nicht Teil des Loot-Systems: alles frei, kein Schild
+    this.player.weaponMask = ALL_WEAPON_MASK;
+    this.player.shield = 0;
 
     this.inventory = new WeaponInventory();
     this.inventory.switchTo(options.weaponId, Date.now());
