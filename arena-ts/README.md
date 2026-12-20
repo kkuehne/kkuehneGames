@@ -1246,12 +1246,24 @@ geklemmt und die Rampe notfalls gedreht, damit Rampe und Hochlauf-Route im
 Raster bleiben; bei der Schutzbox entfallen Waende, die ausserhalb laegen
 (sonst steckte der Bot in einer Wand).
 
-Damit die Arena nicht zuwaechst, beginnt ein Bot kein neues Bauwerk, solange
-er **zwei oder mehr eigene Bauteile** in der Welt hat (`MAX_OWNED_PIECES`).
-Eine TURTLE_BOX hat fuenf Teile, eine Festung acht - praktisch steht also
-**ein Bauwerk pro Bot**, unabhaengig von Respawns. Ein laufendes Bauwerk wird
-nie mitten in der Sequenz abgebrochen; nur der Architekt bricht ab, wenn er
-beim Bauen getroffen wird.
+Damit die Arena nicht zuwaechst, hat jeder Bot ein **Bau-Budget** von 40
+Teilen je Karte (`MAX_OWNED_PIECES`). Das war frueher 2 mit der Begruendung
+"ein Bauwerk gleichzeitig" - weil Bauteile nur durch Beschuss verschwinden,
+hiess das in der Praxis **ein Bauwerk pro Runde**: Nach der ersten Festung
+(8 Teile) oder Schutzbox (5 Teile) war der Bot fuer den Rest der Runde
+blockiert und baute nie wieder. Heute deckelt das Budget nur noch die Menge:
+"Ein Bauwerk gleichzeitig" ergibt sich aus der Sequenz selbst (solange ein
+Blueprint laeuft, startet kein neues) und aus den Pausen - 6 s nach einer
+Schutzbox, **45 s** nach einer Festung (`FORTIFY_COOLDOWN_MS`). Damit setzt
+der Architekt ueber eine 4-Minuten-Runde verteilt mehrere Tuerme statt drei
+auf einmal in der ersten halben Minute. Ein laufendes Bauwerk wird nie mitten
+in der Sequenz abgebrochen; nur der Architekt bricht ab, wenn er beim Bauen
+getroffen wird.
+
+Wer das Bauen live pruefen will: `pnpm test:brain` deckt Blueprint-Takt,
+Cooldown und Budget ab; im Spiel baut der Architekt in ruhigen Phasen, alle
+anderen Bots boxen sich ein, sobald sie unter 45 HP fallen oder getroffen
+werden.
 
 ### Menschliches Zielen
 
@@ -1403,7 +1415,7 @@ pnpm test:ramp      # 20 Pruefungen: Steigung, Drehung, Stufen, Kleben
 pnpm test:building  # 49 Pruefungen: 3D-Blickpunkt, Etagenrundung, Blick hoch/runter,
                     #                   Client = Server, Naht Rampe/obere Platte
 pnpm test:physics   # 38 Pruefungen: Rapier, Raycasts, Splash-Deckung, Durchschlag, Explosionsradius
-pnpm test:brain     # 49 Pruefungen: Sensorik, TURTLE/FORTIFY, Waffenwahl, Pfade, Bau-Deckel, Anti-Feststecken
+pnpm test:brain     # 50 Pruefungen: Sensorik, TURTLE/FORTIFY, Waffenwahl, Pfade, Bau-Budget, Anti-Feststecken
 pnpm test:pathing   # 36 Pruefungen: 2-m-NavGrid, A*, Ecken, Waende, gebaute Rampe
 pnpm test:blueprint # 58 Pruefungen: Reihenfolge, 220-ms-Takt, Tor, Festung am Rand
 pnpm test:follower  # 6 Pruefungen: Follower laeuft in echter Physik um die Kiste

@@ -211,7 +211,7 @@ const context = (now) => ({
   physicsT.dispose();
 }
 
-// --- Bau-Deckel: nur ein Bauwerk gleichzeitig ---------------------------
+// --- Bau-Budget: mehrere Bauwerke pro Runde, aber gedeckelt -------------
 {
   const physics7 = new PhysicsWorld();
   physics7.addArenaFloor();
@@ -243,15 +243,35 @@ const context = (now) => ({
   for (let t = 220; t <= 880; t += 220) brain7.think(ctx(t));
   check('erste Box ist nach fuenf Schritten fertig', requests === 5, String(requests));
 
-  // Box steht: fuenf eigene Bauteile in der Welt
+  // Box steht: fuenf eigene Bauteile in der Welt, der Cooldown laeuft noch
   owned = 5;
   brain7.think(ctx(3000));
-  check('kein zweites Bauwerk, solange das erste steht', requests === 5, String(requests));
+  check('waehrend des Cooldowns kein zweites Bauwerk', requests === 5, String(requests));
 
-  // nur noch ein Rest-Teil: unter der Schwelle, also wieder erlaubt
-  owned = 1;
-  brain7.think(ctx(15000));
-  check('mit einem Rest-Teil wird wieder gebaut', requests === 6, String(requests));
+  // Cooldown (6 s ab dem Dach) ist um - der Bot darf wieder bauen, obwohl
+  // seine erste Box noch steht
+  brain7.think(ctx(8000));
+  check('nach dem Cooldown beginnt das naechste Bauwerk', requests === 6, String(requests));
+
+  // Budget aufgebraucht (40 Teile): kein neues Bauwerk mehr
+  let fullRequests = 0;
+  const brainFull = new BotBrain();
+  const fullBot = makePlayer('bot-full', 0, 0, true);
+  fullBot.hp = 40;
+  brainFull.think({
+    now: 0,
+    deltaSeconds: 1 / 60,
+    bot: fullBot,
+    target: farHuman,
+    perception: perception7,
+    eye: { x: fullBot.x, y: fullBot.y + PLAYER.eyeHeight, z: fullBot.z },
+    ownedPieces: 40,
+    requestBuild: () => {
+      fullRequests += 1;
+      return true;
+    },
+  });
+  check('aufgebrauchtes Budget blockiert neues Bauen', fullRequests === 0, String(fullRequests));
 
   physics7.dispose();
 }

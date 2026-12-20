@@ -69,16 +69,34 @@ const TURTLE_HOLD_MS = 1400;
 const FORTIFY_CALM_RANGE = 14;
 /** ... und er seit dieser Zeit keinen Treffer kassiert hat. */
 const FORTIFY_CALM_MS = 3000;
-const FORTIFY_COOLDOWN_MS = 8000;
+/**
+ * Pause zwischen zwei Festungen.
+ *
+ * 8 s liessen den Architekten sein ganzes Budget in einer halben Minute
+ * verpulvern (drei Tuerme auf denselben Fleck, danach war Ruhe). 45 s verteilen
+ * die Bauwerke ueber die ganze Runde.
+ */
+const FORTIFY_COOLDOWN_MS = 45000;
 /** Nach dem letzten Bauteil laeuft er hoechstens so lange auf die Plattform. */
 const FORTIFY_SETTLE_MS = 2500;
 
 /**
- * Ab so vielen eigenen Bauteilen in der Welt beginnt ein Bot kein neues
- * Bauwerk. Eine TURTLE_BOX hat fuenf Teile, eine Festung acht - die Schwelle
- * bedeutet praktisch "ein Bauwerk gleichzeitig", unabhaengig von Respawns.
+ * Bau-Budget je Bot und Karte.
+ *
+ * Frueher stand hier 2 mit der Begruendung "ein Bauwerk gleichzeitig". Weil
+ * Bauteile nur durch Beschuss oder Explosionen verschwinden, hiess das in der
+ * Praxis **ein Bauwerk pro Runde**: eine Festung hat acht Teile, eine
+ * Schutzbox fuenf - nach dem ersten Bau war das Budget fuer immer aufgebraucht
+ * und der Bot hat den Rest der Runde (und jeder folgenden, weil die Teile
+ * stehen bleiben) nichts mehr gebaut. Genau deshalb sah man den Architekten
+ * nur in den ersten Sekunden nach dem Kartenaufbau arbeiten.
+ *
+ * "Ein Bauwerk gleichzeitig" ergibt sich ohnehin aus der Blueprint-Sequenz:
+ * solange `blueprint` laeuft, wird kein neues begonnen, und danach gelten die
+ * Cooldowns (`TURTLE_COOLDOWN_MS`, `FORTIFY_COOLDOWN_MS`). Das Budget deckelt
+ * jetzt nur noch, wie viel ein Bot ueberhaupt in die Welt setzen darf.
  */
-const MAX_OWNED_PIECES = 2;
+const MAX_OWNED_PIECES = 40;
 
 /** Pfad gilt 1,5 s, danach neu rechnen (Welt kann sich geaendert haben). */
 const PATH_TTL_MS = 1500;
