@@ -378,6 +378,10 @@ export interface WeaponModel {
   readonly boltTravel: number;
   /** Sprengkopf in der Muendung (Raketenwerfer) */
   readonly warhead: THREE.Object3D | null;
+  /** Bewegliches Magazin (Nachlade-Animation), im Modell mit Namen markiert */
+  readonly magazine?: THREE.Object3D | null;
+  /** Wie weit das Magazin beim Nachladen herausfaehrt (Meter) */
+  readonly magazineTravel?: number;
   /** Leuchtkern (Blaster) */
   readonly core: THREE.MeshStandardMaterial | null;
 }
@@ -488,10 +492,19 @@ function buildPistol(materials: WeaponMaterials): WeaponModel {
     root.add(panel);
   }
 
+  // Magazin im Griff: faehrt beim Nachladen heraus
+  const magazine = new THREE.Group();
+  magazine.name = 'magazine';
+  magazine.position.set(0, -0.24, 0.078);
+  magazine.rotation.x = -0.26;
+  root.add(magazine);
+
+  const magBody = box(0.07, 0.12, 0.095, materials.gunmetal);
+  magBody.position.set(0, 0.07, 0);
+  magazine.add(magBody);
+
   const magBase = box(0.1, 0.024, 0.125, materials.rubber);
-  magBase.position.set(0, -0.24, 0.078);
-  magBase.rotation.x = -0.26;
-  root.add(magBase);
+  magazine.add(magBase);
 
   // Beavertail: verhindert, dass der Schlitten in die Hand schneidet
   const beavertail = box(0.05, 0.022, 0.08, materials.polymer);
@@ -831,6 +844,7 @@ function buildSniper(materials: WeaponMaterials): WeaponModel {
   root.add(trigger);
 
   const magazine = box(0.07, 0.13, 0.1, materials.gunmetal);
+  magazine.name = 'magazine';
   magazine.position.set(0, -0.12, 0.02);
   root.add(magazine);
 
@@ -1130,6 +1144,21 @@ function buildRocket(materials: WeaponMaterials): WeaponModel {
 
 /** Baut das Modell zu einer Waffe. Unbekannte IDs fallen auf die Pistole zurueck. */
 export function createWeaponModel(weaponId: WeaponId, materials: WeaponMaterials): WeaponModel {
+  const model = buildWeapon(weaponId, materials);
+
+  // Magazin wird ueber den Namen gesucht - so muss jeder Bauplan nur das
+  // bewegliche Teil markieren, nicht die Animationsdaten mitpflegen.
+  const magazine = model.root.getObjectByName('magazine') ?? null;
+  const travel: Record<string, number> = { pistol: 0.14, sniper: 0.17 };
+
+  return {
+    ...model,
+    magazine,
+    magazineTravel: magazine ? (travel[weaponId] ?? 0.14) : 0,
+  };
+}
+
+function buildWeapon(weaponId: WeaponId, materials: WeaponMaterials): WeaponModel {
   switch (weaponId) {
     case 'shotgun':
       return buildShotgun(materials);

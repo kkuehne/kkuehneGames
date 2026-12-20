@@ -63,6 +63,16 @@ export class WeaponAttachment {
     return this.currentWeapon;
   }
 
+  /** Bewegliches Magazin des aktuellen Modells (Nachlade-Animation). */
+  public get magazine(): THREE.Object3D | null {
+    return this.model?.magazine ?? null;
+  }
+
+  /** Wie weit das Magazin herausfaehrt (Meter). */
+  public get magazineTravel(): number {
+    return this.model?.magazineTravel ?? 0;
+  }
+
   /** Wechselt das Modell, wenn sich die Waffe aendert. */
   public setWeapon(weaponId: WeaponId): void {
     if (this.currentWeapon === weaponId) return;

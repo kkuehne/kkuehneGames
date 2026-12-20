@@ -58,6 +58,7 @@ arena-ts/
 │   └── src/
 │       ├── main.ts             Einstiegspunkt
 │       ├── core/GameApp.ts     Orchestrierung: Szene, Loop, Kamera, Netzwerk
+│       ├── core/CameraController.ts  Kamera, Trauma-Shake, FOV-Punch
 │       ├── core/NetworkManager.ts  die einzige Stelle mit Colyseus-Kontakt
 │       ├── core/InputController.ts Tastatur, Maus, Pointer Lock
 │       ├── world/ArenaBuilder.ts   Boden, Licht, Kisten
@@ -65,9 +66,11 @@ arena-ts/
 │       ├── entities/HealthBar3D.ts   wiederverwendbarer 3D-Lebensbalken
 │       ├── weapons/WeaponAttachment.ts Waffe am Traeger: Mechanik und Animation
 │       ├── weapons/WeaponMeshFactory.ts Bauteile und PBR-Materialien der Waffen
+│       ├── weapons/WeaponJuice.ts      Rueckstoss, Traegheit, Landung, Nachladen
 │       ├── weapons/WeaponFeel.ts        Rueckstoss, Kamerawackeln, Zoom
 │       ├── effects/RibbonTrail.ts      3D-Baender fuer Tracer und Strahlen
 │       ├── effects/VfxManager.ts       Decals, Truemmer, Explosionen
+│       ├── audio/AudioManager.ts       Schuesse, Nachladen, Treffer, Minigun
 │       ├── audio/WeaponAudio.ts        Minigun-Motor und Zischen
 │       ├── entities/ProjectileEntity.ts Projektil-Optik je Typ (Tracer, Rakete, Schrot)
 │       ├── building/BuildController.ts Modus, Bauteil, Drehung, Zielfeld
@@ -228,6 +231,28 @@ hängt sie an die `PlayerEntity` und animiert sie:
   Shader neu bauen würde.
 
 `Hud` zeigt Name, Munition und einen Nachladebalken unten rechts.
+
+### Wucht ("Game Juice")
+
+`WeaponJuice` legt pro Frame einen Versatz auf die Ruhepose des Waffenmodells:
+Rückstoß in die Schulter samt hochschlagendem Lauf (Feder statt linearer
+Kurve), Trägheit beim Umsehen, Absacken nach einer Landung und eine
+Nachlade-Kippbewegung, bei der das Magazin aus dem Griff fährt und wieder
+einrastet. Beim Laufen wippt die Waffe leicht mit.
+
+`CameraController` setzt Kamera und Wucht: Trauma-Shake (Wert 0..1, quadratisch
+als Amplitude, gedeämpft abklingend) bei Schüssen und nahen Explosionen sowie
+ein FOV-Zucken von ~90 ms bei Shotgun, Sniper und Raketenwerfer. Der
+Blick-Rückstoß kommt aus `WeaponFeel`.
+
+`AudioManager` synthetisiert alle Geräusche ohne Audiodateien: Schüsse mit
+Bass-Punch (Sinus fällt z. B. von 96 Hz auf 38 Hz), metallisches Klacken beim
+Nachladen (Shotgun-Repetieren, Sniper-Kammer) und ein kurzer Ton für den
+Hitmarker. Der Minigun-Motor und das Zischen bleiben in `WeaponAudio`, das den
+AudioContext von hier bekommt.
+
+Treffer bestätigt das HUD mit einem Hitmarker-Kreuz am Fadenkreuz (150 ms,
+bei einer Elimination rot).
 
 ### Aktionsleiste
 

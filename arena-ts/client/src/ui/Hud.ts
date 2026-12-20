@@ -45,6 +45,8 @@ export class Hud {
   private readonly actionBar: HTMLElement;
   private readonly heatBar: HTMLElement;
   private readonly heatFill: HTMLElement;
+  private readonly hitmarker: HTMLElement;
+  private hitmarkerTimer = 0;
   private readonly kills: Array<{ killer: string; victim: string; bot: boolean }> = [];
   private killsSignature = '';
   private lastDifficulty = '';
@@ -82,6 +84,7 @@ export class Hud {
     this.actionBar = Hud.require('actionBar');
     this.heatBar = Hud.require('heatBar');
     this.heatFill = Hud.require('heatFill');
+    this.hitmarker = Hud.require('hitmarker');
   }
 
   /** Eintrag im Abschuss-Feed (neueste oben, maximal fuenf). */
@@ -227,6 +230,24 @@ export class Hud {
 
     this.healthPanel.classList.add('hurt');
     window.setTimeout(() => this.healthPanel.classList.remove('hurt'), 240);
+  }
+
+  /**
+   * Trefferbestaetigung am Fadenkreuz: 150 ms ein Kreuz,
+   * bei einer Elimination rot und etwas groesser.
+   */
+  public showHitmarker(kill = false): void {
+    this.hitmarker.classList.toggle('kill', kill);
+
+    // Kurz entfernen, damit die Einblendung auch bei Dauerfeuer neu startet
+    this.hitmarker.classList.remove('show');
+    void this.hitmarker.offsetWidth;
+    this.hitmarker.classList.add('show');
+
+    window.clearTimeout(this.hitmarkerTimer);
+    this.hitmarkerTimer = window.setTimeout(() => {
+      this.hitmarker.classList.remove('show');
+    }, 150);
   }
 
   public setStatus(text: string): void {

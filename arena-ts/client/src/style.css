@@ -445,6 +445,63 @@ canvas {
   margin-top: -1px;
 }
 
+/* --- Hitmarker --------------------------------------------------------- */
+#hitmarker {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 28px;
+  height: 28px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 60ms linear;
+}
+
+#hitmarker i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 2px;
+  height: 8px;
+  margin: -4px 0 0 -1px;
+  background: #f8fafc;
+  box-shadow: 0 0 8px rgba(248, 250, 252, 0.9);
+}
+
+#hitmarker i:nth-child(1) {
+  transform: rotate(45deg) translateY(-11px);
+}
+
+#hitmarker i:nth-child(2) {
+  transform: rotate(135deg) translateY(-11px);
+}
+
+#hitmarker i:nth-child(3) {
+  transform: rotate(225deg) translateY(-11px);
+}
+
+#hitmarker i:nth-child(4) {
+  transform: rotate(315deg) translateY(-11px);
+}
+
+#hitmarker.show {
+  opacity: 1;
+  transition: opacity 40ms linear;
+}
+
+/* Elimination: rot und etwas groesser */
+#hitmarker.kill i {
+  background: #ef4444;
+  height: 10px;
+  margin-top: -5px;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.95);
+}
+
+#hitmarker.kill.show {
+  transform: translate(-50%, -50%) scale(1.18);
+}
+
 /* --- Lebenspunkte ------------------------------------------------------ */
 #healthPanel {
   position: absolute;

@@ -7,12 +7,25 @@
  * Nutzer-Geste erzeugt (Browser-Autoplay-Regel).
  */
 export class WeaponAudio {
-  private ctx: AudioContext | null = null;
+  private ctx: AudioContext | null;
   private motorOsc: OscillatorNode | null = null;
   private motorGain: GainNode | null = null;
 
+  /**
+   * `sharedContext` erlaubt es dem AudioManager, den einen AudioContext der
+   * Seite weiterzugeben - zwei Contexts wuerden nur Latenz und Arbeit kosten.
+   */
+  constructor(sharedContext: AudioContext | null = null) {
+    this.ctx = sharedContext;
+  }
+
   /** Bei der ersten Geste aufrufen (Klick/Pointer Lock). */
-  public ensure(): void {
+  public ensure(external?: AudioContext): void {
+    if (external) {
+      this.ctx = external;
+      return;
+    }
+
     if (this.ctx) {
       if (this.ctx.state === 'suspended') void this.ctx.resume();
       return;

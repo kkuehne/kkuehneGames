@@ -1,0 +1,185 @@
+import * as THREE from 'three';
+
+import { CAMERA } from '@arena/shared/config/GameConfig';
+import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
+
+import { WeaponFeel } from '../weapons/WeaponFeel.ts';
+
+/**
+ * CameraController - Kamera in beiden Perspektiven plus Wucht.
+ *
+ * Setzt pro Frame Position und Blickrichtung (Ego: Auge + yaw/pitch, Third
+ * Person: Orbit hinter der Figur) und legt zwei Effekte darauf:
+ *
+ * - **Trauma-Shake**: ein Wert 0..1, der quadratisch als Amplitude wirkt.
+ *   Schwere Waffen und nahe Explosionen laden Trauma auf, es faellt gedaempft
+ *   wieder ab. Dadurch wirkt der Shake nie wie ein Zufalls-Zittern, sondern
+ *   wie eine Druckwelle.
+ * - **FOV-Punch**: bei Shotgun, Sniper und Rakete zuckt das Sichtfeld kurz
+ *   auf und faellt innerhalb von ~90 ms zurueck.
+ *
+ * Der Rueckstoss selbst (Blick nach oben) kommt weiterhin aus `WeaponFeel`.
+ */
+
+export interface CameraView {
+  firstPerson: boolean;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  baseFov: number;
+  zoomFov: number;
+  scoped: boolean;
+}
+
+/** Wie stark die Kamera bei welcher Waffe wackelt. */
+const SHOT_TRAUMA: Record<WeaponId, number> = {
+  pistol: 0.1,
+  shotgun: 0.42,
+  blaster: 0.07,
+  sniper: 0.38,
+  minigun: 0.05,
+  rocket: 0.5,
+};
+
+/** FOV-Zucken (Grad) beim Schuss. */
+const SHOT_FOV_PUNCH: Partial<Record<WeaponId, number>> = {
+  shotgun: 4.5,
+  sniper: 3.4,
+  rocket: 5.5,
+};
+
+const TRAUMA_DECAY = 2.4;
+const FOV_SMOOTHING = 14;
+/** Dauer des FOV-Zuckens (s) */
+const FOV_PUNCH_TIME = 0.09;
+
+export class CameraController {
+  private readonly feel = new WeaponFeel();
+
+  private trauma = 0;
+  private fovPunch = 0;
+  private fovPunchRemaining = 0;
+  private currentFov: number;
+  private time = 0;
+
+  private readonly target = new THREE.Vector3();
+  private readonly desired = new THREE.Vector3();
+
+  constructor(private readonly camera: THREE.PerspectiveCamera) {
+    this.currentFov = camera.fov;
+  }
+
+  /** Rueckstoss und Wucht eines eigenen Schusses. */
+  public onShot(weaponId: WeaponId, recoilKick: number): void {
+    this.feel.onShot(recoilKick);
+    this.addTrauma(SHOT_TRAUMA[weaponId] ?? 0.08);
+
+    const punch = SHOT_FOV_PUNCH[weaponId] ?? 0;
+    if (punch > 0) {
+      // Der staerkere Wert gewinnt, die Zeit laeuft neu
+      this.fovPunch = Math.max(this.fovPunch, punch);
+      this.fovPunchRemaining = FOV_PUNCH_TIME;
+    }
+  }
+
+  /** Explosion in `distance` Metern - je naeher, desto staerker. */
+  public onExplosion(distance: number): void {
+    const strength = Math.max(0, 1 - distance / 28);
+    if (strength <= 0) return;
+
+    // Der Blick wird zusaetzlich kurz nach oben gerissen (WeaponFeel),
+    // der Rest ist Druckwelle.
+    this.feel.onExplosion(distance * 0.5);
+    this.addTrauma(0.95 * strength);
+    const punch = 3.5 * strength;
+    if (punch > this.fovPunch) {
+      this.fovPunch = punch;
+      this.fovPunchRemaining = FOV_PUNCH_TIME;
+    }
+  }
+
+  public reset(): void {
+    this.feel.reset();
+    this.trauma = 0;
+    this.fovPunch = 0;
+    this.fovPunchRemaining = 0;
+  }
+
+  public update(delta: number, view: CameraView): void {
+    this.time += delta;
+    this.feel.update(delta);
+
+    const targetFov = view.scoped ? Math.max(12, view.zoomFov) : view.baseFov;
+    if (Math.abs(this.currentFov - targetFov) > 0.02) {
+      this.currentFov += (targetFov - this.currentFov) * Math.min(1, delta * FOV_SMOOTHING);
+    } else {
+      this.currentFov = targetFov;
+    }
+
+    // FOV-Zucken: linear ueber 90 ms zurueck, damit es auch bei 30 fps
+    // in mehreren Frames sichtbar ist (exponentiell war es nach zwei weg).
+    this.fovPunchRemaining = Math.max(0, this.fovPunchRemaining - delta);
+    const punchRatio = this.fovPunchRemaining / FOV_PUNCH_TIME;
+    const fov = this.currentFov + this.fovPunch * punchRatio;
+    if (Math.abs(this.camera.fov - fov) > 0.01) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    if (view.firstPerson) {
+      this.camera.position.set(
+        view.x,
+        view.y + CAMERA.firstPerson.eyeHeight,
+        view.z
+      );
+      this.camera.rotation.order = 'YXZ';
+      this.camera.rotation.y = view.yaw + this.feel.yawKick;
+      this.camera.rotation.x = -(view.pitch + this.feel.pitchKick);
+      this.camera.rotation.z = 0;
+    } else {
+      this.target.set(view.x, view.y + CAMERA.targetHeight, view.z);
+
+      const horizontal = CAMERA.distance * Math.cos(view.pitch);
+      this.desired.set(
+        this.target.x + Math.sin(view.yaw) * horizontal,
+        Math.max(0.6, this.target.y + 1.1 + CAMERA.distance * Math.sin(view.pitch)),
+        this.target.z + Math.cos(view.yaw) * horizontal
+      );
+
+      this.camera.position.lerp(this.desired, 1 - Math.exp(-CAMERA.smoothing * delta));
+      this.camera.lookAt(this.target);
+    }
+
+    this.applyShake(delta);
+  }
+
+  // --- Druckwelle ---------------------------------------------------------
+
+  private addTrauma(amount: number): void {
+    this.trauma = Math.min(1, this.trauma + amount);
+  }
+
+  private applyShake(delta: number): void {
+    if (this.trauma <= 0) return;
+
+    const amplitude = this.trauma * this.trauma;
+    const time = this.time;
+
+    // Drei gegeneinander laufende Sinusse wirken wie weiches Rauschen
+    const shakeX = Math.sin(time * 41.3 + 1.7) * 0.5 + Math.sin(time * 27.1) * 0.5;
+    const shakeY = Math.sin(time * 35.7 + 0.4) * 0.5 + Math.sin(time * 19.3 + 2.2) * 0.5;
+    const shakeZ = Math.sin(time * 23.9 + 3.1) * 0.6;
+
+    const positionAmount = 0.045 * amplitude;
+    this.camera.position.x += shakeX * positionAmount;
+    this.camera.position.y += shakeY * positionAmount;
+    this.camera.position.z += shakeZ * positionAmount * 0.4;
+
+    this.camera.rotation.z += shakeX * amplitude * 0.02;
+
+    this.trauma *= Math.exp(-TRAUMA_DECAY * delta);
+    if (this.trauma < 0.002) this.trauma = 0;
+  }
+}

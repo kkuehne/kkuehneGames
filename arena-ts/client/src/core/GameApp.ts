@@ -37,7 +37,7 @@ import { PlayerEntity } from '../entities/PlayerEntity.ts';
 import { ProjectileEntity } from '../entities/ProjectileEntity.ts';
 import { RibbonTrail } from '../effects/RibbonTrail.ts';
 import { VfxManager } from '../effects/VfxManager.ts';
-import { WeaponAudio } from '../audio/WeaponAudio.ts';
+import { AudioManager } from '../audio/AudioManager.ts';
 import { Hud, type ActionHint } from '../ui/Hud.ts';
 import { JoinOverlay } from '../ui/JoinOverlay.ts';
 import { ArenaBuilder } from '../world/ArenaBuilder.ts';
@@ -46,7 +46,8 @@ import { BuildPreview } from '../building/BuildPreview.ts';
 import { BuildingView } from '../building/BuildingView.ts';
 import { WeaponAttachment } from '../weapons/WeaponAttachment.ts';
 import { muzzleFlashColor, muzzleLightPeak } from '../weapons/WeaponMeshFactory.ts';
-import { WeaponFeel } from '../weapons/WeaponFeel.ts';
+import { WeaponJuice } from '../weapons/WeaponJuice.ts';
+import { CameraController } from './CameraController.ts';
 import { InputController } from './InputController.ts';
 import { NetworkManager } from './NetworkManager.ts';
 
@@ -84,15 +85,22 @@ export class GameApp {
   /** 3D-Baender (Tracer, Kondensstreifen) - leben nach dem Projektil weiter */
   private readonly ribbons = new Set<RibbonTrail>();
   private readonly vfx: VfxManager;
-  /** Rueckstoss, Wackeln, Zoom */
-  private readonly feel = new WeaponFeel();
+  /** Rueckstoss, Druckwellen-Wackeln, FOV-Punch */
+  private readonly camera3d: CameraController;
+  /** Physische Wucht des Waffenmodells in der Hand */
+  private readonly juice: WeaponJuice;
   /** Drehwinkel und -tempo des Minigun-Laufbuendels */
   private spinAngle = 0;
   private spinSpeed = 0;
   private scoped = false;
-  private readonly audio = new WeaponAudio();
+  private readonly audio = new AudioManager();
   private wasOverheated = false;
   private wasReloading = false;
+  private lastWeaponId: WeaponId | null = null;
+  private lastYaw = 0;
+  private lastPitch = 0;
+  /** 0 = steht, 1 = laeuft - fuer das Wippen der Waffe */
+  private moveSpeedRatio = 0;
 
   private localEntity: PlayerEntity | null = null;
   private readonly position = new THREE.Vector3();
@@ -143,6 +151,10 @@ export class GameApp {
     this.viewWeapon.group.scale.setScalar(0.85);
     this.camera.add(this.viewWeapon.group);
 
+    this.camera3d = new CameraController(this.camera);
+    // Liest die eben gesetzte Ruhepose als Ausgangslage
+    this.juice = new WeaponJuice(this.viewWeapon);
+
     this.buildingView = new BuildingView(this.scene);
     this.buildPreview = new BuildPreview(this.scene);
 
@@ -150,6 +162,17 @@ export class GameApp {
     (window as unknown as Record<string, unknown>).__arena = {
       /** Das Ego-Waffenmodell - nur fuer optische Pruefungen (Winkel/Framing). */
       viewWeapon: this.viewWeapon.group,
+      /** Sehr leichter Zustand fuer hochfrequente Pruefungen (keine Allokationen) */
+      metrics: () => ({
+        fov: this.camera.fov,
+        yaw: this.input?.yaw ?? 0,
+        pitch: this.input?.pitch ?? 0,
+        x: this.position.x,
+        y: this.position.y,
+        z: this.position.z,
+        grounded: this.grounded,
+        velocityY: this.velocityY,
+      }),
       snapshot: () => {
         const physicsPosition = this.physics && this.character
           ? this.physics.getCharacterPosition(this.character)
@@ -167,6 +190,22 @@ export class GameApp {
           physicsY: physicsPosition?.feetY ?? null,
           colliders: this.physics?.colliderCount ?? 0,
           velocityY: this.velocityY,
+          fov: this.camera.fov,
+          yaw: this.input?.yaw ?? 0,
+          selfId: this.network?.sessionId ?? null,
+          // Nur fuer automatisierte Pruefungen (Zielen, Positionen)
+          players:
+            this.network?.state?.players
+              ? [...this.network.state.players.values()].map((player) => ({
+                  id: player.id,
+                  name: player.name,
+                  x: player.x,
+                  z: player.z,
+                  hp: player.hp,
+                  alive: player.alive,
+                  isBot: player.isBot,
+                }))
+              : [],
         };
       },
     };
@@ -231,7 +270,15 @@ export class GameApp {
     this.hud.setStatus('bereit - First Person (V wechselt)');
 
     this.network.onHit((message) => {
-      if (message.id !== this.network?.sessionId) return;
+      const ownId = this.network?.sessionId;
+
+      // Hitmarker: nur wenn der Treffer von uns kommt
+      if (message.byId === ownId && message.id !== ownId) {
+        this.hud.showHitmarker(false);
+        this.audio.hit(false);
+      }
+
+      if (message.id !== ownId) return;
       this.hud.setHealth(message.hp);
       this.hud.flashDamage();
       this.hud.setStatus(`getroffen von ${message.byName}`);
@@ -240,6 +287,12 @@ export class GameApp {
     this.network.onEliminated((message) => {
       const byBot = message.byName.startsWith('[BOT]');
       this.hud.pushKill(message.byName, message.name, byBot || message.name.startsWith('[BOT]'));
+
+      // Eigener Abschuss: roter Hitmarker
+      if (message.byId === this.network?.sessionId && message.id !== this.network?.sessionId) {
+        this.hud.showHitmarker(true);
+        this.audio.hit(true);
+      }
 
       if (message.id === this.network?.sessionId) {
         this.hud.setStatus(`eliminiert von ${message.byName}`);
@@ -272,7 +325,7 @@ export class GameApp {
         message.z - this.position.z
       );
 
-      this.feel.onExplosion(distance);
+      this.camera3d.onExplosion(distance);
       this.vfx.explosion(new THREE.Vector3(message.x, message.y, message.z), message.radius);
     });
 
@@ -392,7 +445,18 @@ export class GameApp {
     this.updateActionBar();
     this.updateTrigger(delta);
     this.viewWeapon.update(delta);
-    this.feel.update(delta);
+
+    // Waffenwucht: Traegheit beim Umsehen, Wippen beim Laufen
+    const input = this.input;
+    if (input) {
+      const yawDelta = GameApp.wrapAngle(input.yaw - this.lastYaw);
+      const pitchDelta = input.pitch - this.lastPitch;
+      this.juice.onLook(yawDelta, pitchDelta);
+      this.lastYaw = input.yaw;
+      this.lastPitch = input.pitch;
+    }
+    this.juice.setMovement(this.moveSpeedRatio);
+    this.juice.update(delta);
     this.updateBuilding(state);
     this.updateLocalMovement(delta);
     this.updateProjectiles(delta);
@@ -456,6 +520,10 @@ export class GameApp {
         desiredZ = (-dirX * sin + dirZ * cos) * step;
       }
 
+      // Wippen der Waffe: weich zwischen Stehen und Laufen ueberblenden
+      const moveTarget = length > 0 && this.grounded ? 1 : 0;
+      this.moveSpeedRatio += (moveTarget - this.moveSpeedRatio) * Math.min(1, delta * 8);
+
       if (input.jumpRequested && this.grounded) {
         this.velocityY = PLAYER.jumpSpeed;
         this.grounded = false;
@@ -476,8 +544,17 @@ export class GameApp {
         z: desiredZ,
       });
 
+      // Landung: vor dem Nullsetzen der Fallgeschwindigkeit merken
+      const fallSpeed = -this.velocityY;
+      const wasGrounded = this.grounded;
+
       this.grounded = result.grounded;
       if (result.grounded && this.velocityY <= 0) this.velocityY = 0;
+
+      if (!wasGrounded && result.grounded && fallSpeed > 2) {
+        this.juice.onLand(fallSpeed);
+      }
+
       this.position.set(result.x, result.y, result.z);
 
       const beforeX = this.position.x;
@@ -497,48 +574,17 @@ export class GameApp {
     const input = this.input;
     if (!input) return;
 
-    // Zielfernrohr zieht das Blickfeld weich zusammen
-    const baseFov = this.firstPerson ? CAMERA.firstPerson.fov : CAMERA.fov;
-    const targetFov = this.scoped
-      ? Math.max(12, this.currentWeaponStats().zoomFov)
-      : baseFov;
-
-    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
-      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, delta * 14);
-      this.camera.updateProjectionMatrix();
-    }
-
-    if (this.firstPerson) {
-      // Auge des Spielers, Blick direkt ueber yaw/pitch
-      this.camera.position.set(
-        this.position.x,
-        this.position.y + CAMERA.firstPerson.eyeHeight,
-        this.position.z
-      );
-      this.camera.rotation.order = 'YXZ';
-      this.camera.rotation.y = input.yaw + this.feel.yawKick;
-      this.camera.rotation.x = -(input.pitch + this.feel.pitchKick);
-      this.camera.rotation.z = 0;
-      this.feel.shakeOffset(this.camera.position);
-      return;
-    }
-
-    const target = new THREE.Vector3(
-      this.position.x,
-      this.position.y + CAMERA.targetHeight,
-      this.position.z
-    );
-
-    const horizontal = CAMERA.distance * Math.cos(input.pitch);
-    const desired = new THREE.Vector3(
-      target.x + Math.sin(input.yaw) * horizontal,
-      Math.max(0.6, target.y + 1.1 + CAMERA.distance * Math.sin(input.pitch)),
-      target.z + Math.cos(input.yaw) * horizontal
-    );
-
-    this.camera.position.lerp(desired, 1 - Math.exp(-CAMERA.smoothing * delta));
-    this.camera.lookAt(target);
-    this.feel.shakeOffset(this.camera.position);
+    this.camera3d.update(delta, {
+      firstPerson: this.firstPerson,
+      x: this.position.x,
+      y: this.position.y,
+      z: this.position.z,
+      yaw: input.yaw,
+      pitch: input.pitch,
+      baseFov: this.firstPerson ? CAMERA.firstPerson.fov : CAMERA.fov,
+      zoomFov: this.currentWeaponStats().zoomFov,
+      scoped: this.scoped,
+    });
   }
 
   private updateProjectiles(delta: number): void {
@@ -643,7 +689,9 @@ export class GameApp {
 
     // Der Server entscheidet, ob die Sniper mit Hüftschuss-Streuung fliegt
     network.sendShoot(origin, direction, this.scoped);
-    this.feel.onShot(stats.recoilKick);
+    this.camera3d.onShot(weaponId, stats.recoilKick);
+    this.juice.onShot(weaponId);
+    this.audio.shot(weaponId);
     this.flashMuzzle(weaponId);
   };
 
@@ -911,6 +959,12 @@ export class GameApp {
     this.viewWeapon.setColor(me.color);
     this.viewWeapon.group.visible = this.firstPerson && me.alive;
 
+    // Waffenwechsel bricht eine laufende Nachlade-Animation ab
+    if (this.lastWeaponId !== weaponId) {
+      this.lastWeaponId = weaponId;
+      this.juice.cancelReload();
+    }
+
     // Minigun-Hitze: Balken unter dem Fadenkreuz, gluehende Laeufe, Zischen
     const heat = me.heat ?? 0;
     const overheated = Boolean(me.isOverheated);
@@ -922,6 +976,10 @@ export class GameApp {
     if (this.wasReloading && !me.isReloading) {
       this.viewWeapon.reloadFinished();
       this.localEntity?.weapon.reloadFinished();
+    }
+    if (!this.wasReloading && me.isReloading) {
+      this.juice.startReload(stats.reloadTimeMs / 1000);
+      this.audio.reload(weaponId);
     }
     this.wasReloading = me.isReloading;
 
@@ -1074,7 +1132,8 @@ export class GameApp {
     this.scoped = false;
     this.hud.setScope(false);
     this.input?.setSensitivityScale(1);
-    this.feel.reset();
+    this.camera3d.reset();
+    this.juice.reset();
 
     if (this.firstPerson) {
       this.input?.setPitchLimits(CAMERA.firstPerson.pitchMin, CAMERA.firstPerson.pitchMax);
@@ -1121,6 +1180,11 @@ export class GameApp {
   private static resolveDifficulty(): BotDifficultyId {
     const configured = new URLSearchParams(window.location.search).get('difficulty');
     return isBotDifficultyId(configured) ? configured : DEFAULT_DIFFICULTY;
+  }
+
+  /** Winkel auf -PI..PI normieren (yaw springt sonst beim Uebergang). */
+  private static wrapAngle(angle: number): number {
+    return Math.atan2(Math.sin(angle), Math.cos(angle));
   }
 
   /** Botzahl aus der URL (?bots=0 fuer Tests ohne KI). */
