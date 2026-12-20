@@ -137,8 +137,9 @@ export class CompassHUD {
   private lastDraw = 0;
 
   constructor() {
-    const hud = document.getElementById('hud');
-    if (!hud) throw new Error('CompassHUD: #hud fehlt');
+    // Die Leiste gehoert in die Top-Center-Zone; #hud ist nur der Fallback
+    const host = document.getElementById('hudTopCenter') ?? document.getElementById('hud');
+    if (!host) throw new Error('CompassHUD: #hudTopCenter fehlt');
 
     const frame = document.createElement('section');
     frame.id = 'compass';
@@ -147,7 +148,8 @@ export class CompassHUD {
     this.canvas.id = 'compassCanvas';
     this.canvas.setAttribute('aria-label', 'Kompass');
     frame.append(this.canvas);
-    hud.append(frame);
+    // Vor dem Team-Punktestand einfuegen: Kompass oben, Punkte darunter
+    host.insertBefore(frame, host.firstChild);
 
     const context = this.canvas.getContext('2d');
     if (!context) throw new Error('CompassHUD: Canvas-2D-Kontext fehlt');
@@ -157,7 +159,12 @@ export class CompassHUD {
 
   public resize(): void {
     const ratio = Math.min(2, window.devicePixelRatio || 1);
-    const cssWidth = Math.min(620, Math.max(320, window.innerWidth * 0.46));
+    // Breite folgt der Top-Center-Zone, damit Kompass und Nachbarn sich
+    // auch bei 1280 px nicht beruehren.
+    const host = this.canvas.parentElement?.parentElement;
+    const available = host?.clientWidth ?? 0;
+    const fallback = Math.min(560, Math.max(300, window.innerWidth * 0.46));
+    const cssWidth = Math.max(260, Math.min(560, available > 0 ? available - 2 : fallback));
     const cssHeight = 62;
 
     this.canvas.style.width = `${cssWidth}px`;

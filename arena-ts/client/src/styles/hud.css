@@ -1,0 +1,1164 @@
+/**
+ * HUD-Layout - sechs feste Rand-Zonen, keine freien Einzelpositionen.
+ *
+ * Das gesamte Overlay ist ein 3x3-Grid: oben links/center/rechts, unten
+ * links/center/rechts. Jede Zone ist eine Flex-Spalte, ihre Kinder stapeln
+ * sich mit gap - dadurch koennen sich Panels nicht mehr gegenseitig
+ * verdecken. Nur die Interaktions-Zone liegt absolut in der Bildmitte,
+ * weil sie am Fadenkreuz haengen muss; sie hat eine eigene Z-Ebene.
+ *
+ * Masse wachsen mit clamp(): 1280 x 720 ist der engste Zielwert,
+ * 1920 x 1080 der breiteste. Die Minimap bleibt fest 136 x 136.
+ */
+
+/* --- Grundraster -------------------------------------------------------- */
+#hud {
+  position: fixed;
+  inset: 0;
+  /* Ueber dem Pausen-Overlay (z-index 10): Debug-Schalter bleiben klickbar,
+     das uebrige HUD bleibt wegen pointer-events: none durchklickbar. */
+  z-index: 11;
+  pointer-events: none;
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(0, 620px) minmax(190px, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "tl tc tr"
+    ".  .  ."
+    "bl bc br";
+  gap: clamp(6px, 1.1vh, 14px) clamp(8px, 1.2vw, 18px);
+  padding: clamp(8px, 1.2vw, 18px);
+  overflow: hidden;
+  user-select: none;
+}
+
+.hud-zone {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  z-index: 10;
+}
+
+#hudTopLeft {
+  grid-area: tl;
+  align-items: flex-start;
+  justify-self: start;
+  align-self: start;
+  gap: 8px;
+  width: 152px;
+}
+
+#hudTopCenter {
+  grid-area: tc;
+  align-items: center;
+  justify-self: center;
+  align-self: start;
+  gap: 6px;
+  width: 100%;
+}
+
+#hudTopRight {
+  grid-area: tr;
+  align-items: stretch;
+  justify-self: end;
+  align-self: start;
+  gap: 8px;
+  width: min(220px, 100%);
+}
+
+#hudBottomLeft {
+  grid-area: bl;
+  align-items: flex-start;
+  justify-self: start;
+  align-self: end;
+  gap: 6px;
+  width: min(262px, 100%);
+}
+
+#hudBottomRight {
+  grid-area: br;
+  align-items: stretch;
+  justify-self: end;
+  align-self: end;
+  gap: 8px;
+  width: min(236px, 100%);
+}
+
+#hudBottomCenter {
+  grid-area: bc;
+  align-items: center;
+  justify-self: center;
+  align-self: end;
+  gap: 6px;
+  width: 100%;
+  max-width: 520px;
+}
+
+/* --- Karten und Panels --------------------------------------------------- */
+.hud-card,
+.panel {
+  position: relative;
+  background: linear-gradient(180deg, rgba(12, 20, 34, 0.84), rgba(8, 14, 24, 0.78));
+  border: 1px solid rgba(90, 130, 190, 0.28);
+  border-radius: 12px;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.32);
+}
+
+.panel {
+  padding: clamp(7px, 0.9vh, 10px) clamp(10px, 0.8vw, 13px);
+  font-size: clamp(0.72rem, 0.66rem + 0.18vw, 0.84rem);
+  line-height: 1.42;
+}
+
+.panel h2 {
+  margin: 0 0 6px;
+  font-size: clamp(0.6rem, 0.56rem + 0.12vw, 0.68rem);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #8ea6c9;
+  font-weight: 700;
+}
+
+/* --- Top-Left: Minimap + Debug ------------------------------------------ */
+#minimap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 5px;
+}
+
+#minimapCanvas {
+  display: block;
+  width: 136px;
+  height: 136px;
+  border-radius: 50%;
+  background: rgba(8, 14, 24, 0.55);
+  border: 1px solid rgba(90, 130, 190, 0.28);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);
+}
+
+#minimapMeta {
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8ea6c9;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+  white-space: nowrap;
+}
+
+#debugPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  padding: 7px 8px;
+  font-size: 0.68rem;
+}
+
+#fps {
+  padding: 1px 2px;
+  color: #8ea6c9;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.62rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+  opacity: 0.85;
+}
+
+#fps.low {
+  color: #fca5a5;
+}
+
+.debug-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.debug-label {
+  flex: 1 1 auto;
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8ea6c9;
+}
+
+#botCountValue {
+  min-width: 18px;
+  text-align: center;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  color: #e8eefc;
+}
+
+.debug-btn {
+  pointer-events: auto;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px solid rgba(90, 130, 190, 0.42);
+  background: rgba(17, 26, 42, 0.92);
+  color: #dbe7f8;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.debug-btn:hover {
+  border-color: #38bdf8;
+  background: rgba(30, 48, 76, 0.95);
+}
+
+.debug-btn:active {
+  transform: translateY(1px);
+}
+
+.debug-toggle {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 3px 6px;
+  border-radius: 7px;
+  border: 1px solid rgba(90, 130, 190, 0.3);
+  background: rgba(13, 22, 38, 0.9);
+  color: #c7d5ea;
+  font: inherit;
+  font-size: 0.62rem;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.debug-toggle strong {
+  font-size: 0.56rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8ea6c9;
+}
+
+.debug-toggle.on {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.debug-toggle.on strong {
+  color: #7dd3fc;
+}
+
+.debug-toggle:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+/* --- Top-Center: Kompass + Teampunktestand ------------------------------ */
+#compass {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.45));
+}
+
+#compassCanvas {
+  display: block;
+  border-radius: 10px;
+  background: rgba(8, 14, 24, 0.35);
+  border: 1px solid rgba(90, 130, 190, 0.22);
+}
+
+#teamScore {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(90, 130, 190, 0.35);
+  background: rgba(6, 12, 22, 0.72);
+  backdrop-filter: blur(4px);
+  font-variant-numeric: tabular-nums;
+}
+
+#teamScore .team-name {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  opacity: 0.72;
+}
+
+#teamScoreBlue {
+  color: #60a5fa;
+}
+
+#teamScoreRed {
+  color: #f87171;
+}
+
+#teamScoreBlue.leading,
+#teamScoreRed.leading {
+  opacity: 1;
+  text-shadow: 0 0 14px currentColor;
+}
+
+#teamScoreValue {
+  font-size: 1.24rem;
+  font-weight: 800;
+  color: #eef4ff;
+}
+
+#teamScoreGoal {
+  font-size: 0.6rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #7f93b3;
+}
+
+/* --- Top-Right: Scoreboard + Kill-Feed ---------------------------------- */
+#scoreboard,
+#killfeed {
+  width: 100%;
+}
+
+#scores {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+#scores li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+#scores .swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  flex: 0 0 auto;
+}
+
+#scores .name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#scores .points {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+#scores li.me .name {
+  color: #7dd3fc;
+  font-weight: 700;
+}
+
+#scores li.team-blue .name {
+  color: #93c5fd;
+}
+
+#scores li.team-red .name {
+  color: #fca5a5;
+}
+
+#scoreboard .difficulty {
+  margin: 0 0 6px;
+  font-size: 0.68rem;
+  color: #8ea6c9;
+}
+
+#kills {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.76rem;
+}
+
+#kills li {
+  color: #a9bbd6;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#kills li.bot .killer,
+#kills li.bot .victim {
+  color: #fb923c;
+}
+
+#kills .arrow {
+  color: #64748b;
+  margin: 0 4px;
+}
+
+/* --- Bottom-Left: Buffs, Ruestung, Schild, HP --------------------------- */
+.buff-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.buff-badge {
+  --buff-color: #7dd3fc;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--buff-color) 55%, transparent);
+  background: color-mix(in srgb, var(--buff-color) 14%, rgba(8, 14, 24, 0.82));
+  color: var(--buff-color);
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+#healthPanel {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 12px 10px;
+}
+
+.stat-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.stat-label {
+  flex: 0 0 64px;
+  font-size: 0.54rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #8ea6c9;
+  white-space: nowrap;
+}
+
+.armor-pips {
+  flex: 1 1 auto;
+  display: flex;
+  gap: 3px;
+  min-width: 0;
+}
+
+.armor-pips i {
+  flex: 1 1 0;
+  height: 8px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.18);
+  transition: background 120ms linear, box-shadow 120ms linear;
+}
+
+.armor-pips i.on {
+  background: linear-gradient(180deg, #e2e8f0, #94a3b8);
+  box-shadow: 0 0 8px rgba(203, 213, 225, 0.45);
+}
+
+#armorValue {
+  min-width: 22px;
+  text-align: right;
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  color: #cbd5e1;
+}
+
+.stat-bar {
+  flex: 1 1 auto;
+  min-width: 0;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+}
+
+#shieldBar {
+  height: 7px;
+  background: rgba(15, 23, 42, 0.85);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35);
+}
+
+#shieldFill {
+  height: 100%;
+  width: 0%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.75), #7dd3fc);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.75);
+  transition: width 120ms linear;
+}
+
+.shield-value {
+  min-width: 20px;
+  text-align: right;
+  font-size: 0.62rem;
+  letter-spacing: 0.04em;
+  color: #7dd3fc;
+  font-variant-numeric: tabular-nums;
+}
+
+.hp-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+#healthNumber {
+  font-size: clamp(1.7rem, 1.4rem + 0.8vw, 2.2rem);
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: #4ade80;
+  text-shadow: 0 0 18px rgba(74, 222, 128, 0.55);
+  transition: color 0.2s ease;
+}
+
+#healthBar {
+  height: 9px;
+  border-radius: 5px;
+}
+
+#healthFill {
+  height: 100%;
+  width: 100%;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #22c55e, #4ade80);
+  transition: width 0.18s ease, background 0.18s ease;
+}
+
+#healthPanel.hurt {
+  animation: hurtShake 0.22s ease;
+}
+
+@keyframes hurtShake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  35% {
+    transform: translateX(-5px);
+  }
+  70% {
+    transform: translateX(4px);
+  }
+}
+
+/* --- Bottom-Right: Rucksack + Waffe + Slots ----------------------------- */
+#backpackPanel {
+  --pack-color: #ffb347;
+  width: 100%;
+}
+
+#backpackName {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+#backpackPanel #backpackPassive {
+  margin: 2px 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#backpackCooldown {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.76rem;
+  color: #c7d5ea;
+  font-variant-numeric: tabular-nums;
+}
+
+#backpackCooldown kbd {
+  font-family: inherit;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #0b1220;
+  background: linear-gradient(180deg, #e7f0ff, #b6cbea);
+  border-radius: 5px;
+  padding: 1px 6px;
+}
+
+#backpackPanel.ready #backpackCooldown kbd {
+  background: linear-gradient(180deg, #d8ffe8, var(--pack-color));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--pack-color) 70%, transparent);
+}
+
+#backpackPanel.cooldown #backpackCooldownLabel {
+  color: #facc15;
+}
+
+#backpackPanel.passive #backpackCooldownLabel {
+  color: #8ea6c9;
+}
+
+#backpackBar {
+  margin-top: 6px;
+  height: 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+}
+
+#backpackFill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, var(--pack-color), #e8f4ff);
+  transition: width 0.12s linear;
+}
+
+#backpackPanel.cooldown #backpackFill {
+  background: linear-gradient(90deg, #475569, var(--pack-color));
+}
+
+#weaponPanel {
+  width: 100%;
+}
+
+.weapon-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.weapon-head h2 {
+  margin: 0;
+  flex: 0 0 auto;
+}
+
+#weaponName {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #e8eefc;
+  text-align: right;
+}
+
+#weaponPanel .ammo {
+  margin: 1px 0 5px;
+  font-variant-numeric: tabular-nums;
+  color: #8ea6c9;
+  font-size: 0.9rem;
+  line-height: 1.1;
+}
+
+#weaponPanel .ammo strong {
+  font-size: clamp(1.4rem, 1.2rem + 0.6vw, 1.65rem);
+  color: #e8eefc;
+  font-weight: 800;
+}
+
+#weaponPanel.empty .ammo strong {
+  color: #f87171;
+}
+
+#weaponPanel.reloading .ammo strong {
+  color: #facc15;
+}
+
+#reloadBar {
+  height: 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+#weaponPanel.reloading #reloadBar {
+  opacity: 1;
+}
+
+#reloadFill {
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, #facc15, #fbbf24);
+  transition: width 0.1s linear;
+}
+
+.weapon-hint {
+  font-size: 0.7rem;
+  color: #7d90ad;
+}
+
+#buildPanel .weapon-hint {
+  margin: 2px 0 0;
+}
+
+.weapon-slots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 7px;
+}
+
+.weapon-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 3px 5px;
+  border-radius: 6px;
+  border: 1px solid rgba(90, 130, 190, 0.22);
+  background: rgba(10, 17, 30, 0.55);
+}
+
+.weapon-slot .slot-key {
+  font-size: 0.54rem;
+  font-weight: 700;
+  color: #71859f;
+  line-height: 1;
+}
+
+.weapon-slot .slot-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.6rem;
+  color: #a9bbd6;
+  line-height: 1.25;
+}
+
+.weapon-slot .slot-ammo {
+  font-size: 0.6rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #e8eefc;
+  line-height: 1.2;
+}
+
+.weapon-slot.active {
+  border-color: rgba(56, 189, 248, 0.75);
+  background: rgba(30, 58, 84, 0.7);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35);
+}
+
+.weapon-slot.active .slot-name,
+.weapon-slot.active .slot-key {
+  color: #7dd3fc;
+}
+
+.weapon-slot.locked {
+  opacity: 0.34;
+}
+
+/* --- Bottom-Center: Baumodus, Aktionsleiste, Status --------------------- */
+#buildPanel {
+  width: 100%;
+  border-color: rgba(74, 222, 128, 0.45);
+}
+
+#buildPanel h2 {
+  color: #86efac;
+}
+
+#buildPanel #buildPiece {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: #e8eefc;
+}
+
+#buildPanel #buildRotation {
+  color: #86efac;
+}
+
+.action-bar {
+  width: 100%;
+  max-width: 520px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px 9px;
+  padding: 7px 11px;
+  border-radius: 12px;
+  background: rgba(8, 15, 27, 0.8);
+  border: 1px solid rgba(90, 130, 190, 0.3);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: clamp(0.78rem, 0.72rem + 0.2vw, 0.9rem);
+  color: #c7d5ea;
+  white-space: nowrap;
+}
+
+.action kbd {
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #0b1220;
+  background: linear-gradient(180deg, #e7f0ff, #b6cbea);
+  border-radius: 6px;
+  padding: 2px 7px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 2px 4px rgba(0, 0, 0, 0.35);
+}
+
+.action.active {
+  color: #eaf6ff;
+}
+
+.action.active kbd {
+  color: #04121f;
+  background: linear-gradient(180deg, #7dd3fc, #38bdf8);
+  box-shadow:
+    0 0 0 1px rgba(125, 211, 252, 0.8),
+    0 0 14px rgba(56, 189, 248, 0.65);
+}
+
+#vitals {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 0 4px;
+  font-size: 0.68rem;
+  color: #9fb2cf;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+
+#status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #64748b;
+}
+
+.dot.online {
+  background: #4ade80;
+  box-shadow: 0 0 8px #4ade80;
+}
+
+.dot.offline {
+  background: #f87171;
+}
+
+/* --- Interaktions-Zone unter dem Fadenkreuz ----------------------------- */
+#hudInteract {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translateX(-50%);
+  margin-top: clamp(30px, 4.5vh, 52px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  max-width: min(440px, 90vw);
+  z-index: 20;
+}
+
+.heat-bar {
+  width: clamp(120px, 16vw, 170px);
+  height: 7px;
+  border-radius: 4px;
+  background: rgba(10, 17, 30, 0.75);
+  border: 1px solid rgba(120, 150, 190, 0.45);
+  overflow: hidden;
+}
+
+#heatFill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #7dd3fc, #fbbf24, #ef4444);
+  transition: width 0.08s linear;
+}
+
+.heat-bar.overheated {
+  border-color: rgba(248, 113, 113, 0.9);
+  animation: heatPulse 0.35s infinite alternate;
+}
+
+@keyframes heatPulse {
+  from {
+    box-shadow: 0 0 0 rgba(248, 113, 113, 0);
+  }
+  to {
+    box-shadow: 0 0 14px rgba(248, 113, 113, 0.85);
+  }
+}
+
+.interact-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 13px;
+  border-radius: 10px;
+  background: rgba(8, 16, 28, 0.85);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  box-shadow: 0 0 18px rgba(251, 191, 36, 0.25);
+  color: #fde68a;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.interact-hint kbd {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(251, 191, 36, 0.18);
+  border: 1px solid rgba(251, 191, 36, 0.6);
+  color: #fff7df;
+  font-size: 12px;
+}
+
+.pickup-toast {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 6px);
+  transform: translate(-50%, -6px);
+  max-width: min(420px, 90vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 7px 16px;
+  border-radius: 10px;
+  background: rgba(8, 16, 28, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  opacity: 0;
+  transition: opacity 140ms ease-out, transform 140ms ease-out;
+}
+
+.pickup-toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* --- Fadenkreuz und Hitmarker ------------------------------------------ */
+#crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  transform: translate(-50%, -50%);
+  opacity: 0.9;
+  z-index: 30;
+}
+
+#crosshair::before,
+#crosshair::after {
+  content: "";
+  position: absolute;
+  background: #cfe8ff;
+  box-shadow: 0 0 6px rgba(120, 200, 255, 0.9);
+}
+
+#crosshair::before {
+  left: 50%;
+  top: 0;
+  width: 2px;
+  height: 100%;
+  margin-left: -1px;
+}
+
+#crosshair::after {
+  top: 50%;
+  left: 0;
+  height: 2px;
+  width: 100%;
+  margin-top: -1px;
+}
+
+#hitmarker {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 28px;
+  height: 28px;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  transition: opacity 60ms linear;
+  z-index: 31;
+}
+
+#hitmarker i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 2px;
+  height: 8px;
+  margin: -4px 0 0 -1px;
+  background: #f8fafc;
+  box-shadow: 0 0 8px rgba(248, 250, 252, 0.9);
+}
+
+#hitmarker i:nth-child(1) {
+  transform: rotate(45deg) translateY(-11px);
+}
+
+#hitmarker i:nth-child(2) {
+  transform: rotate(135deg) translateY(-11px);
+}
+
+#hitmarker i:nth-child(3) {
+  transform: rotate(225deg) translateY(-11px);
+}
+
+#hitmarker i:nth-child(4) {
+  transform: rotate(315deg) translateY(-11px);
+}
+
+#hitmarker.show {
+  opacity: 1;
+  transition: opacity 40ms linear;
+}
+
+#hitmarker.kill i {
+  background: #ef4444;
+  height: 10px;
+  margin-top: -5px;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.95);
+}
+
+#hitmarker.kill.show {
+  transform: translate(-50%, -50%) scale(1.18);
+}
+
+/* --- Zielfernrohr (Scharfschuetze) -------------------------------------- */
+#scope {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(2, 6, 12, 0) 0 31vmin,
+    rgba(2, 5, 10, 0.97) 32vmin
+  );
+}
+
+#scope::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 62vmin;
+  height: 62vmin;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 1px solid rgba(190, 225, 255, 0.35);
+  background:
+    linear-gradient(
+      to right,
+      transparent 0 calc(50% - 0.6px),
+      rgba(205, 235, 255, 0.55) calc(50% - 0.6px) calc(50% + 0.6px),
+      transparent calc(50% + 0.6px)
+    ),
+    linear-gradient(
+      to bottom,
+      transparent 0 calc(50% - 0.6px),
+      rgba(205, 235, 255, 0.55) calc(50% - 0.6px) calc(50% + 0.6px),
+      transparent calc(50% + 0.6px)
+    );
+  box-shadow: inset 0 0 18vmin rgba(0, 0, 0, 0.55);
+}
+
+#scope::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: rgba(255, 90, 90, 0.9);
+  box-shadow: 0 0 6px rgba(255, 60, 60, 0.8);
+}
+
+/* --- Sichtbarkeit ------------------------------------------------------- */
+#teamScore.hidden,
+#buildPanel.hidden,
+#shieldBar.hidden,
+#shieldValue.hidden,
+#heatBar.hidden,
+#interactHint.hidden,
+#pickupToast.hidden,
+#buffRow.hidden,
+#scope.hidden {
+  display: none;
+}
+
+/* --- Kleine Aufloesungen: enger, aber ohne Ueberlappung ----------------- */
+@media (max-width: 1400px), (max-height: 800px) {
+  #hud {
+    grid-template-columns: minmax(146px, 1fr) minmax(0, 560px) minmax(188px, 1fr);
+    gap: 6px 10px;
+    padding: 8px 10px;
+  }
+
+  #hudTopLeft {
+    width: 146px;
+  }
+
+  #hudBottomLeft {
+    width: 240px;
+  }
+
+  #hudBottomRight {
+    width: 220px;
+  }
+
+  #healthPanel {
+    gap: 5px;
+    padding: 8px 10px;
+  }
+
+  .panel {
+    padding: 7px 10px;
+  }
+
+  .weapon-slot {
+    padding: 2px 4px;
+  }
+}

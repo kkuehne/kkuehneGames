@@ -12,84 +12,130 @@
       <!-- Hitmarker: vier kurze Striche, erscheinen 150 ms beim Treffer -->
       <div id="hitmarker" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 
-      <section id="healthPanel">
-        <span class="hp-label">Lebenspunkte</span>
-        <!-- Schild liegt ueber den Lebenspunkten -->
-        <div id="shieldBar" class="hidden"><div id="shieldFill"></div></div>
-        <strong id="healthNumber">100</strong>
-        <div id="healthBar"><div id="healthFill"></div></div>
-        <span id="shieldValue" class="shield-value hidden">0 Schild</span>
-      </section>
+      <!-- Top-Left: Minimap (136 x 136) und darunter Debug-/Match-Steuerung -->
+      <div id="hudTopLeft" class="hud-zone">
+        <section id="minimap" class="hud-card" aria-label="Minimap">
+          <canvas id="minimapCanvas" width="360" height="360"></canvas>
+          <span id="minimapMeta">Runde 1 · 4:00</span>
+        </section>
 
-      <!-- Kleine, dezente FPS-Anzeige (Bilder pro Sekunde und Draw-Calls) -->
-      <div id="fps" aria-live="off">60 FPS · 0 DC</div>
+        <section id="debugPanel" class="hud-card" aria-label="Debug und Match-Steuerung">
+          <div id="fps" aria-live="off">60 FPS · 0 DC</div>
+          <div class="debug-row">
+            <span class="debug-label">Bots</span>
+            <button id="botsMinus" class="debug-btn" type="button" aria-label="Weniger Bots">−</button>
+            <strong id="botCountValue">0</strong>
+            <button id="botsPlus" class="debug-btn" type="button" aria-label="Mehr Bots">+</button>
+          </div>
+          <button id="endlessToggle" class="debug-toggle" type="button" aria-pressed="false">
+            <span>Endlos</span><strong id="endlessState">aus</strong>
+          </button>
+          <button id="friendlyFireToggle" class="debug-toggle" type="button" aria-pressed="false">
+            <span>Friendly Fire</span><strong id="friendlyFireState">aus</strong>
+          </button>
+        </section>
+      </div>
 
-      <!-- Teammodus: Punktestand oben in der Mitte (BLAU 12 : 9 ROT) -->
-      <section id="teamScore" class="hidden" aria-live="polite">
-        <span id="teamScoreBlue" class="team-name">BLAU</span>
-        <strong id="teamScoreValue">0 : 0</strong>
-        <span id="teamScoreRed" class="team-name">ROT</span>
-        <span id="teamScoreGoal">bis 25</span>
-      </section>
+      <!-- Top-Center: Kompass-Leiste, darunter der Team-Punktestand -->
+      <div id="hudTopCenter" class="hud-zone">
+        <!-- #compass wird von CompassHUD als erstes Kind eingefuegt -->
+        <section id="teamScore" class="hidden" aria-live="polite">
+          <span id="teamScoreBlue" class="team-name">BLAU</span>
+          <strong id="teamScoreValue">0 : 0</strong>
+          <span id="teamScoreRed" class="team-name">ROT</span>
+          <span id="teamScoreGoal">bis 25</span>
+        </section>
+      </div>
 
-      <section id="scoreboard" class="panel">
-        <h2>Punkte</h2>
-        <p id="difficultyLine" class="difficulty">KI: Normal</p>
-        <ul id="scores"></ul>
-      </section>
+      <!-- Top-Right: kompaktes Scoreboard (Top 5) und darunter der Kill-Feed -->
+      <div id="hudTopRight" class="hud-zone">
+        <section id="scoreboard" class="panel">
+          <h2>Top 5</h2>
+          <p id="difficultyLine" class="difficulty">KI: Normal</p>
+          <ul id="scores"></ul>
+        </section>
 
-      <section id="weaponPanel" class="panel">
-        <h2>Waffe</h2>
-        <p id="weaponName">Pistole</p>
-        <p class="ammo"><strong id="ammoCurrent">12</strong><span id="ammoMax"> / 12</span></p>
-        <div id="reloadBar"><div id="reloadFill"></div></div>
-      </section>
+        <section id="killfeed" class="panel">
+          <h2>Abschüsse</h2>
+          <ul id="kills"></ul>
+        </section>
+      </div>
 
-      <!-- Rucksack: gewaehlter Pack, Passiv-Bonus und [F]-Countdown -->
-      <section id="backpackPanel" class="panel">
-        <h2>Rucksack</h2>
-        <p id="backpackName">Munitions-Rucksack</p>
-        <p id="backpackPassive" class="weapon-hint">175 % Magazin</p>
-        <div id="backpackCooldown">
-          <kbd id="backpackKey">F</kbd>
-          <span id="backpackCooldownLabel">bereit</span>
-        </div>
-        <div id="backpackBar"><div id="backpackFill"></div></div>
-      </section>
+      <!-- Bottom-Left: Buff-Badges, Ruestung, Blau-Schild, HP -->
+      <div id="hudBottomLeft" class="hud-zone">
+        <div id="buffRow" class="buff-row hidden" aria-live="polite"></div>
 
-      <section id="buildPanel" class="panel hidden">
-        <h2>Baumodus</h2>
-        <p id="buildPiece">Wand</p>
-        <p class="weapon-hint" id="buildRotation">Drehung 0°</p>
-      </section>
+        <section id="healthPanel" class="panel">
+          <div class="stat-line armor-line">
+            <span class="stat-label">Rüstung</span>
+            <div id="armorPips" class="armor-pips" aria-hidden="true"></div>
+            <strong id="armorValue">0</strong>
+          </div>
+          <div class="stat-line shield-line">
+            <span class="stat-label">Blau-Schild</span>
+            <div id="shieldBar" class="stat-bar hidden"><div id="shieldFill"></div></div>
+            <span id="shieldValue" class="shield-value hidden">0</span>
+          </div>
+          <div class="hp-line">
+            <strong id="healthNumber">100</strong>
+            <div id="healthBar" class="stat-bar hp-bar"><div id="healthFill"></div></div>
+          </div>
+        </section>
+      </div>
 
-      <section id="killfeed" class="panel">
-        <h2>Abschüsse</h2>
-        <ul id="kills"></ul>
-      </section>
+      <!-- Bottom-Right: aktives Rucksack-Widget und Waffen-Slots 1-6 -->
+      <div id="hudBottomRight" class="hud-zone">
+        <!-- Rucksack: gewaehlter Pack, Passiv-Bonus und [F]-Countdown -->
+        <section id="backpackPanel" class="panel">
+          <h2>Rucksack</h2>
+          <p id="backpackName">Munitions-Rucksack</p>
+          <p id="backpackPassive" class="weapon-hint">175 % Magazin</p>
+          <div id="backpackCooldown">
+            <kbd id="backpackKey">F</kbd>
+            <span id="backpackCooldownLabel">bereit</span>
+          </div>
+          <div id="backpackBar"><div id="backpackFill"></div></div>
+        </section>
 
-      <!-- Kontextabhaengige Aktionsleiste, wird von Hud.setActions() gefuellt -->
-      <div id="actionBar" class="action-bar"></div>
+        <section id="weaponPanel" class="panel">
+          <div class="weapon-head">
+            <h2>Waffe</h2>
+            <p id="weaponName">Pistole</p>
+          </div>
+          <p class="ammo"><strong id="ammoCurrent">12</strong><span id="ammoMax"> / 12</span></p>
+          <div id="reloadBar"><div id="reloadFill"></div></div>
+          <div id="weaponSlots" class="weapon-slots" role="list" aria-label="Waffen-Slots 1 bis 6"></div>
+        </section>
+      </div>
 
-      <!-- Kompakte runde Minimap: Bauwerke, Blickrichtung, Mitspieler, Schuss-Pings -->
-      <section id="minimap" aria-label="Minimap">
-        <canvas id="minimapCanvas" width="360" height="360"></canvas>
-        <span id="minimapMeta">Runde 1 · 4:00</span>
-      </section>
+      <!-- Bottom-Center: Baumodus, kontextabhaengige Aktionsleiste, Status -->
+      <div id="hudBottomCenter" class="hud-zone">
+        <section id="buildPanel" class="panel hidden">
+          <h2>Baumodus</h2>
+          <p id="buildPiece">Wand</p>
+          <p class="weapon-hint" id="buildRotation">Drehung 0°</p>
+        </section>
 
-      <!-- Hitze der Minigun, direkt unter dem Fadenkreuz -->
-      <div id="heatBar" class="heat-bar hidden"><div id="heatFill"></div></div>
+        <!-- Kontextabhaengige Aktionsleiste, wird von Hud.setActions() gefuellt -->
+        <div id="actionBar" class="action-bar"></div>
 
-      <!-- Hinweis: Truhe in Reichweite -->
-      <div id="interactHint" class="interact-hint hidden"><kbd>E</kbd><span>Loot-Kiste öffnen</span></div>
+        <section id="vitals">
+          <span id="connection" class="dot offline"></span>
+          <span id="status">Verbinde …</span>
+        </section>
+      </div>
 
-      <!-- Kurze Benachrichtigung beim Aufheben -->
-      <div id="pickupToast" class="pickup-toast hidden"></div>
+      <!-- Interaktions-Zone: zentriert direkt unter dem Fadenkreuz -->
+      <div id="hudInteract" aria-live="polite">
+        <!-- Hitze der Minigun -->
+        <div id="heatBar" class="heat-bar hidden"><div id="heatFill"></div></div>
 
-      <section id="vitals" class="panel">
-        <span id="connection" class="dot offline"></span>
-        <span id="status">Verbinde …</span>
-      </section>
+        <!-- Hinweis: Truhe in Reichweite -->
+        <div id="interactHint" class="interact-hint hidden"><kbd>E</kbd><span>Loot-Kiste öffnen</span></div>
+
+        <!-- Kurze Benachrichtigung beim Aufheben -->
+        <div id="pickupToast" class="pickup-toast hidden"></div>
+      </div>
     </div>
 
     <div id="scope" class="hidden"></div>

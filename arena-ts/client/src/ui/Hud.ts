@@ -6,6 +6,12 @@ import {
   teamCss,
   type GameModeId,
 } from '@arena/shared/teams/TeamConfig';
+import { isWeaponUnlocked } from '@arena/shared/loot/LootTypes';
+import {
+  WEAPON_ORDER,
+  getWeaponStats,
+  type WeaponId,
+} from '@arena/shared/weapons/WeaponTypes';
 
 import { HealthBar3D } from '../entities/HealthBar3D.ts';
 
@@ -17,6 +23,41 @@ export interface ActionHint {
   /** true = gerade gewaehlt/aktiv (Bauteil, Zielfernrohr, Vorwaermen) */
   active?: boolean;
 }
+
+/** Ein Slot der Waffenleiste (1-6) im HUD. */
+export interface WeaponSlotInfo {
+  activeId: WeaponId;
+  /** Bitmaske der freigeschalteten Waffen (`player.weaponMask`) */
+  mask: number;
+  ammo: number;
+  magazineSize: number;
+}
+
+/** Aktive Buff-Badges ueber den Status-Balken. */
+export interface BuffState {
+  buildBuff: boolean;
+  gliding: boolean;
+  teamGlider: boolean;
+  medic: boolean;
+}
+
+/** Stand der Match-Steuerung oben links. */
+export interface DebugState {
+  bots: number;
+  endless: boolean;
+  friendlyFire: boolean;
+  teamMode: boolean;
+}
+
+/** Kurze Anzeigenamen fuer die sechs Waffen-Slots. */
+const WEAPON_SHORT_NAMES: Readonly<Record<WeaponId, string>> = {
+  pistol: 'Pistole',
+  shotgun: 'Schrot',
+  blaster: 'Blaster',
+  sniper: 'Sniper',
+  minigun: 'Minigun',
+  rocket: 'Rakete',
+};
 
 /**
  * Hud - alles, was als DOM ueber der 3D-Szene liegt.
@@ -69,6 +110,18 @@ export class Hud {
   private readonly backpackCooldownLabel: HTMLElement;
   private readonly backpackFill: HTMLElement;
   private readonly backpackKey: HTMLElement;
+  private readonly buffRow: HTMLElement;
+  private readonly armorPips: HTMLElement;
+  private readonly armorValue: HTMLElement;
+  private readonly armorPipElements: HTMLElement[] = [];
+  private readonly weaponSlots: HTMLElement;
+  private readonly botCountValue: HTMLElement;
+  private readonly botsMinus: HTMLButtonElement;
+  private readonly botsPlus: HTMLButtonElement;
+  private readonly endlessToggle: HTMLButtonElement;
+  private readonly endlessState: HTMLElement;
+  private readonly friendlyFireToggle: HTMLButtonElement;
+  private readonly friendlyFireState: HTMLElement;
   private lastTeamScore = '';
   private lastFpsText = '';
   private pickupTimer = 0;
@@ -86,6 +139,9 @@ export class Hud {
   private scopeActive = false;
   private lastActionSignature = '';
   private lastBackpackSignature = '';
+  private lastDebugSignature = '';
+  private lastSlotsSignature = '';
+  private lastBuffsSignature = '';
 
   constructor() {
     this.healthPanel = Hud.require('healthPanel');
@@ -133,6 +189,135 @@ export class Hud {
     this.backpackCooldownLabel = Hud.require('backpackCooldownLabel');
     this.backpackFill = Hud.require('backpackFill');
     this.backpackKey = Hud.require('backpackKey');
+    this.buffRow = Hud.require('buffRow');
+    this.armorPips = Hud.require('armorPips');
+    this.armorValue = Hud.require('armorValue');
+    this.weaponSlots = Hud.require('weaponSlots');
+    this.botCountValue = Hud.require('botCountValue');
+    this.botsMinus = Hud.require('botsMinus') as HTMLButtonElement;
+    this.botsPlus = Hud.require('botsPlus') as HTMLButtonElement;
+    this.endlessToggle = Hud.require('endlessToggle') as HTMLButtonElement;
+    this.endlessState = Hud.require('endlessState');
+    this.friendlyFireToggle = Hud.require('friendlyFireToggle') as HTMLButtonElement;
+    this.friendlyFireState = Hud.require('friendlyFireState');
+
+    // Fuenf Ruestungs-Segmente: jedes steht fuer 20 Schildpunkte
+    for (let index = 0; index < 5; index += 1) {
+      const pip = document.createElement('i');
+      this.armorPips.append(pip);
+      this.armorPipElements.push(pip);
+    }
+  }
+
+  /**
+   * Debug-/Match-Steuerung oben links.
+   *
+   * Die Buttons liegen im HUD, das selbst `pointer-events: none` hat -
+   * deshalb bekommen nur sie per CSS `pointer-events: auto`.
+   */
+  public onDebug(handlers: {
+    onBotDelta: (delta: number) => void;
+    onToggleEndless: () => void;
+    onToggleFriendlyFire: () => void;
+  }): void {
+    this.botsMinus.addEventListener('click', () => handlers.onBotDelta(-1));
+    this.botsPlus.addEventListener('click', () => handlers.onBotDelta(1));
+    this.endlessToggle.addEventListener('click', () => handlers.onToggleEndless());
+    this.friendlyFireToggle.addEventListener('click', () => handlers.onToggleFriendlyFire());
+  }
+
+  /** Bot-Zahl, Endlosmodus und Freundschutz anzeigen. */
+  public setDebugState(info: DebugState): void {
+    const signature = `${info.bots}|${info.endless ? 1 : 0}|${info.friendlyFire ? 1 : 0}|${info.teamMode ? 1 : 0}`;
+    if (signature === this.lastDebugSignature) return;
+    this.lastDebugSignature = signature;
+
+    this.botCountValue.textContent = String(info.bots);
+
+    this.endlessToggle.classList.toggle('on', info.endless);
+    this.endlessToggle.setAttribute('aria-pressed', String(info.endless));
+    this.endlessState.textContent = info.endless ? 'an' : 'aus';
+
+    // Ohne Teams gibt es keinen Freundschutz - der Schalter ist dann stumm.
+    this.friendlyFireToggle.disabled = !info.teamMode;
+    this.friendlyFireToggle.classList.toggle('on', info.friendlyFire && info.teamMode);
+    this.friendlyFireToggle.setAttribute(
+      'aria-pressed',
+      String(info.friendlyFire && info.teamMode)
+    );
+    this.friendlyFireState.textContent = info.teamMode ? (info.friendlyFire ? 'an' : 'aus') : 'FFA';
+  }
+
+  /** Aktive Buff-Badges ueber den Status-Balken (leer = Zeile ausgeblendet). */
+  public setBuffs(info: BuffState): void {
+    const signature = `${info.buildBuff ? 1 : 0}${info.gliding ? 1 : 0}${info.teamGlider ? 1 : 0}${info.medic ? 1 : 0}`;
+    if (signature === this.lastBuffsSignature) return;
+    this.lastBuffsSignature = signature;
+
+    const badges: Array<{ label: string; color: string }> = [];
+    if (info.buildBuff) badges.push({ label: 'Baupaket', color: '#86efac' });
+    if (info.medic) badges.push({ label: 'Heilung', color: '#7dff9a' });
+    if (info.gliding) badges.push({ label: 'Gleitschirm', color: '#c4a2ff' });
+    if (info.teamGlider) badges.push({ label: 'Team 11 m', color: '#7dd3fc' });
+
+    this.buffRow.classList.toggle('hidden', badges.length === 0);
+    if (badges.length === 0) {
+      this.buffRow.replaceChildren();
+      return;
+    }
+
+    this.buffRow.replaceChildren(
+      ...badges.map((badge) => {
+        const chip = document.createElement('span');
+        chip.className = 'buff-badge';
+        chip.style.setProperty('--buff-color', badge.color);
+        chip.textContent = badge.label;
+        return chip;
+      })
+    );
+  }
+
+  /**
+   * Waffen-Slots 1-6 unter der aktuellen Waffe.
+   *
+   * Nur die aktive Waffe zeigt ihren Munitionsstand - der Server haelt
+   * Munition ausschliesslich fuer die Waffe in der Hand.
+   */
+  public setWeaponSlots(info: WeaponSlotInfo): void {
+    const signature = `${info.activeId}|${info.mask}|${info.ammo}|${info.magazineSize}`;
+    if (signature === this.lastSlotsSignature) return;
+    this.lastSlotsSignature = signature;
+
+    this.weaponSlots.replaceChildren(
+      ...WEAPON_ORDER.map((id, index) => {
+        const unlocked = isWeaponUnlocked(info.mask, id);
+        const slot = document.createElement('div');
+        slot.className = 'weapon-slot';
+        slot.setAttribute('role', 'listitem');
+        slot.title = `${getWeaponStats(id).name} (Taste ${index + 1})`;
+        if (id === info.activeId) slot.classList.add('active');
+        if (!unlocked) slot.classList.add('locked');
+
+        const key = document.createElement('span');
+        key.className = 'slot-key';
+        key.textContent = String(index + 1);
+
+        const name = document.createElement('span');
+        name.className = 'slot-name';
+        name.textContent = unlocked ? WEAPON_SHORT_NAMES[id] : '—';
+
+        slot.append(key, name);
+
+        if (id === info.activeId) {
+          const ammo = document.createElement('span');
+          ammo.className = 'slot-ammo';
+          ammo.textContent = `${info.ammo} / ${info.magazineSize}`;
+          slot.append(ammo);
+        }
+
+        return slot;
+      })
+    );
   }
 
   /**
@@ -212,10 +397,10 @@ export class Hud {
     this.teamScoreRed.classList.toggle('leading', redValue > blueValue);
   }
 
-  /** Eintrag im Abschuss-Feed (neueste oben, maximal fuenf). */
+  /** Eintrag im Abschuss-Feed (neueste oben, maximal drei). */
   public pushKill(killer: string, victim: string, involvesBot = false): void {
     this.kills.unshift({ killer, victim, bot: involvesBot });
-    if (this.kills.length > 5) this.kills.pop();
+    if (this.kills.length > 3) this.kills.pop();
 
     this.killsList.replaceChildren(
       ...this.kills.map((entry) => {
@@ -367,7 +552,14 @@ export class Hud {
     this.shieldBar.classList.toggle('hidden', value <= 0);
     this.shieldValue.classList.toggle('hidden', value <= 0);
     this.shieldFill.style.width = `${Math.round(ratio * 100)}%`;
-    this.shieldValue.textContent = `${value} Schild`;
+    this.shieldValue.textContent = String(value);
+
+    // Ruestungs-Pips: fuenf Segmente zu je 20 Punkten
+    const filled = Math.min(5, Math.ceil(ratio * 5 - 1e-6));
+    this.armorPipElements.forEach((pip, index) => {
+      pip.classList.toggle('on', index < filled);
+    });
+    this.armorValue.textContent = String(value);
   }
 
   /** Hinweis "[E] Loot-Kiste öffnen" ein-/ausblenden. */
@@ -455,7 +647,7 @@ export class Hud {
     if (rows === this.lastScoreSignature) return;
     this.lastScoreSignature = rows;
 
-    const sorted = [...players].sort((a, b) => b.score - a.score);
+    const sorted = [...players].sort((a, b) => b.score - a.score).slice(0, 5);
     this.scoreList.replaceChildren(
       ...sorted.map((player) => {
         const item = document.createElement('li');

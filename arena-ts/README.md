@@ -646,12 +646,34 @@ auf — auch wenn sie das Ereignis `round-started` nicht mitbekommen haben.
 
 ### Minimap
 
-Unten rechts sitzt eine runde Minimap (172 px): Bauwerksumrisse und Laufwege
-aus der Karte (einmal je Karte in ein Offscreen-Canvas gebacken), geschlossene
-Truhen als goldene Punkte, Mitspieler in 48 m Umkreis (Bots als rote Dreiecke,
-Menschen als Punkte), die eigene Position mit Blickkegel und aktive
-**Schuss-Pings** (aufsteigende Ringe, Explosionen dicker) für 1,4 s. Norden ist
-oben — nur der Kegel dreht sich. Darunter steht die Runde mit Restzeit.
+Oben links sitzt eine runde Minimap (136 × 136 px): Bauwerksumrisse und
+Laufwege aus der Karte (einmal je Karte in ein Offscreen-Canvas gebacken),
+geschlossene Truhen als goldene Punkte, Mitspieler in 48 m Umkreis (Bots als
+rote Dreiecke, Menschen als Punkte), die eigene Position mit Blickkegel und
+aktive **Schuss-Pings** (aufsteigende Ringe, Explosionen dicker) für 1,4 s.
+Norden ist oben — nur der Kegel dreht sich. Darunter steht die Runde mit
+Restzeit.
+
+### HUD-Zonen
+
+Das Overlay (`client/src/styles/hud.css`) ist ein 3×3-Grid mit sechs festen
+Rand-Zonen statt frei positionierter Einzelboxen. Alle Zonen haben
+`pointer-events: none`; nur die Debug-Buttons schalten sich frei. Dadurch
+überlagern sich Panels auch bei 1280 × 720 nicht.
+
+| Zone | Inhalt |
+| --- | --- |
+| **oben links** | Minimap, darunter FPS, Bot-Zahl mit `+`/`−`, Endlos- und Friendly-Fire-Schalter |
+| **oben Mitte** | Kompass (Labels weichen einander aus), darunter `BLAU : ROT` samt Kill-Limit |
+| **oben rechts** | Scoreboard (Top 5), darunter Kill-Feed (max. 3 Einträge) |
+| **unten links** | Buff-Badges, Rüstung, blauer Schild, grüner HP-Balken |
+| **unten rechts** | Rucksack mit `[F]`-Balken, darunter Waffe und Slots 1–6 mit Munition |
+| **unten Mitte** | Baumodus, kontextabhängige Tastenleiste (max. 520 px), Verbindungsstatus |
+
+Temporäre Hinweise (`[E] Loot-Kiste öffnen`, `[Leertaste] Gleitschirm`,
+Pickup-Meldungen) liegen in einer eigenen Zone direkt unter dem Fadenkreuz und
+haben eine höhere Z-Ebene als die Rand-Zonen.
+
 ## Steuerung
 
 | Eingabe | Wirkung |
@@ -1099,7 +1121,7 @@ mit dem Zustand umschaltet statt feste Tastenlisten zu zeigen:
 
 | Modus | Einträge |
 | --- | --- |
-| **Waffen** | WASD · Shift Sprint · Leertaste · 1–6 · R · V · B · Rechtsklick Schnellbau, dazu bei Sniper „F Zielfernrohr" und bei Minigun „F Vorwärmen" |
+| **Waffen** | Shift Sprint · Leertaste Springen · R Nachladen · V Perspektive · B Baumodus · Rechtsklick Schnellbau, dazu bei Sniper „F Zielfernrohr" und bei Minigun „F Vorwärmen" |
 | **Bauen** | 1/Y Wand · 2/X Boden · 3/C Rampe (aktives Teil leuchtet) · Rechtsklick/R Drehen · Linksklick Bauen · B zurück |
 
 `Hud` baut das DOM nur neu, wenn sich die Belegung wirklich ändert (Signatur-
@@ -1668,7 +1690,7 @@ Standbild an; aufgerufen wird es nur bei Kartenstart, gebauten oder zerstörten
 Bauteilen, neuen Truhen, nachgeladenen Chunks und wenn das Schattenfenster
 mehr als 40 m weiterzieht (`SHADOW_FOCUS_STEP`).
 
-**FPS-Anzeige.** Oben links unter den Lebenspunkten steht klein
+**FPS-Anzeige.** In der Debug-Box oben links (unter der Minimap) steht klein
 `58 FPS · 41 DC` - Bilder pro Sekunde und Draw-Calls des letzten Frames
 (`renderer.info`, über alle Composer-Durchgänge gezählt). Unter 40 fps wird
 der Text rot.

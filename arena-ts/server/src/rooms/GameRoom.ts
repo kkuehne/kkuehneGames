@@ -149,6 +149,8 @@ export interface JoinOptions {
   allBotsActive?: boolean;
   /** Ohne Zeitlimit spielen: kein Rundentimer, die Karte bleibt stehen */
   endless?: boolean;
+  /** Teammodus: Freundschaden erlauben (Standard: aus) */
+  friendlyFire?: boolean;
   /** Charakter-Skin: 'ranger' | 'cyber' | 'heavy' | 'scout' */
   skinId?: string;
   /** Akzentfarbe: 'cyan' | 'yellow' | 'magenta' | 'lime' | 'orange' | 'violet' */
@@ -174,6 +176,11 @@ export interface SetBotsMessage {
 /** Nachricht zum Ein-/Ausschalten des Endlosmodus. */
 export interface SetEndlessMessage {
   endless: boolean;
+}
+
+/** Nachricht zum Ein-/Ausschalten des Freundschadens im Teammodus. */
+export interface SetFriendlyFireMessage {
+  friendlyFire: boolean;
 }
 
 const isFiniteNumber = (value: unknown): value is number =>
@@ -246,6 +253,8 @@ export class GameRoom extends Room<GameState> {
   private allBotsActive = false;
   /** Endlosmodus: kein Rundentimer (`roundEndsAt` bleibt 0) */
   private endless = false;
+  /** Freundschaden im Teammodus erlaubt (Standard: aus) */
+  private friendlyFire = false;
   /** Aktueller Spielmodus (steht auch im Schema) */
   private gameMode: GameModeId = 'ffa';
   /**
@@ -265,8 +274,10 @@ export class GameRoom extends Room<GameState> {
     this.unlockAll = options.unlockAll === true;
     this.allBotsActive = options.allBotsActive === true;
     this.endless = options.endless === true;
+    this.friendlyFire = options.friendlyFire === true;
     this.gameMode = normalizeGameMode(options.gameMode);
     this.state.gameMode = this.gameMode;
+    this.state.friendlyFire = this.friendlyFire;
     this.state.blueScore = 0;
     this.state.redScore = 0;
     this.maxClients = ROOM.maxClients;
@@ -363,6 +374,11 @@ export class GameRoom extends Room<GameState> {
       this.handleSetEndless(client, message);
     });
 
+    // Freundschutz im Teammodus - im FFA ohne Wirkung
+    this.onMessage('set-friendly-fire', (client: Client, message: SetFriendlyFireMessage) => {
+      this.handleSetFriendlyFire(client, message);
+    });
+
     // E-Taste: Truhe in Reichweite oeffnen
     this.onMessage('interact', (client: Client) => {
       this.handleInteract(client);
@@ -407,6 +423,8 @@ export class GameRoom extends Room<GameState> {
   /** Ist der Schuetze ein Teamkamerad des Opfers? (nur im Teammodus) */
   private isFriendlyFire(shooterId: string, victim: Player): boolean {
     if (this.gameMode !== 'team') return false;
+    // Schalter aus dem HUD: true hebt den Freundschutz auf
+    if (this.friendlyFire) return false;
     if (shooterId === victim.id) return false;
 
     const shooter = this.state.players.get(shooterId);
@@ -1182,6 +1200,29 @@ export class GameRoom extends Room<GameState> {
 
     console.log(
       `[GameRoom] ${message.endless ? 'Endlosmodus an' : `Runde endet in ${ROUND.lengthMs / 1000} s`} (${client.sessionId})`
+    );
+  }
+
+  /**
+   * Freundschutz umschalten.
+   *
+   * Die Regel greift in `isFriendlyFire` fuer Kugeln, Explosionen und
+   * Faesser - hier wird nur der Schalter gesetzt und allen gemeldet.
+   */
+  private handleSetFriendlyFire(client: Client, message: SetFriendlyFireMessage): void {
+    if (!this.state.players.has(client.sessionId)) return;
+    if (!message || typeof message.friendlyFire !== 'boolean') return;
+
+    this.friendlyFire = message.friendlyFire;
+    this.state.friendlyFire = message.friendlyFire;
+
+    this.broadcast('friendly-fire-changed', {
+      friendlyFire: message.friendlyFire,
+      byId: client.sessionId,
+    });
+
+    console.log(
+      `[GameRoom] Friendly Fire ${message.friendlyFire ? 'an' : 'aus'} (${client.sessionId})`
     );
   }
 

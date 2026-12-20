@@ -185,6 +185,23 @@ try {
   check('Teamkamerad behaelt volle HP', state.players.get(blue2Id).hp === hpBefore,
     `${hpBefore} -> ${state.players.get(blue2Id).hp}`);
 
+  // --- Friendly-Fire-Schalter -------------------------------------------
+  room.send('set-friendly-fire', { friendlyFire: true });
+  await waitFor(() => state.friendlyFire === true, 3000);
+  check('Friendly-Fire-Schalter steht im Schema', state.friendlyFire === true);
+
+  await sleep(260);
+  shootAt(baseX + 2.2, baseZ);
+  await waitFor(() => state.players.get(blue2Id).hp < hpBefore, 4000);
+  check(
+    'mit Friendly Fire nimmt der Teamkamerad Schaden',
+    state.players.get(blue2Id).hp < hpBefore,
+    `${hpBefore} -> ${state.players.get(blue2Id).hp}`
+  );
+
+  room.send('set-friendly-fire', { friendlyFire: false });
+  await waitFor(() => state.friendlyFire === false, 3000);
+
   // --- Gegenprobe: Gegner nimmt Schaden ----------------------------------
   const redId = redRoom.sessionId;
   const redBefore = state.players.get(redId).hp;

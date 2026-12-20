@@ -402,6 +402,11 @@ export class GameApp {
     });
     this.input.setPitchLimits(CAMERA.firstPerson.pitchMin, CAMERA.firstPerson.pitchMax);
     this.hud.onOverlayClick(() => this.input?.requestLock());
+    this.hud.onDebug({
+      onBotDelta: this.changeBotCount,
+      onToggleEndless: this.toggleEndless,
+      onToggleFriendlyFire: this.toggleFriendlyFire,
+    });
     this.hud.setHealth(PLAYER.maxHp);
 
     this.animate();
@@ -583,6 +588,14 @@ export class GameApp {
     this.network.onRoundModeChanged((message) => {
       this.hud.setStatus(
         message.endless ? 'Endlosmodus: kein Zeitlimit' : 'Rundentimer laeuft wieder'
+      );
+    });
+
+    this.network.onFriendlyFireChanged((message) => {
+      this.hud.setStatus(
+        message.friendlyFire
+          ? 'Friendly Fire an - Teamkameraden nehmen Schaden'
+          : 'Friendly Fire aus - Freundschutz aktiv'
       );
     });
 
@@ -815,6 +828,12 @@ export class GameApp {
         state.blueScore ?? 0,
         state.redScore ?? 0
       );
+      this.hud.setDebugState({
+        bots: state.bots ?? 0,
+        endless: Boolean(state.endless),
+        friendlyFire: Boolean(state.friendlyFire),
+        teamMode: state.gameMode === 'team',
+      });
 
       const me = state.players.get(ownId);
       if (me) this.updateBackpackHud(me);
@@ -1864,6 +1883,12 @@ export class GameApp {
         reloadEndsAt: me.reloadEndsAt,
         reloadDurationMs: stats.reloadTimeMs,
       });
+      this.hud.setWeaponSlots({
+        activeId: weaponId,
+        mask: me.weaponMask ?? 0,
+        ammo: me.ammo,
+        magazineSize,
+      });
     }
 
     // View-Waffe nur in der Egoperspektive
@@ -2009,16 +2034,12 @@ export class GameApp {
 
     const stats = this.currentWeaponStats();
     const hints: ActionHint[] = [
-      { keys: ['WASD'], label: 'Laufen' },
       { keys: ['Shift'], label: 'Sprint', active: Boolean(this.input?.sprinting) },
       { keys: ['Leertaste'], label: 'Springen' },
-      { keys: ['1–6'], label: 'Waffe' },
       { keys: ['R'], label: 'Nachladen' },
       { keys: ['V'], label: 'Perspektive' },
       { keys: ['B'], label: 'Baumodus' },
       { keys: ['Rechtsklick'], label: 'Schnellbau' },
-      { keys: ['+', '−'], label: 'Bots' },
-      { keys: ['T'], label: this.network?.state?.endless ? 'Endlos: an' : 'Endlos: aus' },
     ];
 
     if (stats.zoomFov > 0) {
@@ -2090,6 +2111,13 @@ export class GameApp {
       cooldownMs: me.abilityCooldownMs || definition.ability.cooldownMs || 1,
       teamGliderBuff: teamGlider,
     });
+
+    this.hud.setBuffs({
+      buildBuff: (me.buildBuffEndsAt ?? 0) > Date.now(),
+      gliding: Boolean(me.isGliding),
+      teamGlider,
+      medic: definition.id === 'medic_pack' && me.alive && me.hp < 50,
+    });
   }
 
   /** Schwierigkeit der KI durchschalten (Taste N). */
@@ -2118,6 +2146,23 @@ export class GameApp {
     const current = Boolean(this.network?.state?.endless);
     this.network?.sendSetEndless(!current);
     this.hud.setStatus(!current ? 'Endlosmodus an - kein Zeitlimit' : 'Rundentimer an');
+  };
+
+  /**
+   * Freundschutz im Teammodus umschalten.
+   *
+   * Im FFA gibt es keine Teams - dort bleibt der Schalter gesperrt. Der
+   * Server entscheidet, der Client schickt nur den Wunsch.
+   */
+  private toggleFriendlyFire = (): void => {
+    if (this.network?.state?.gameMode !== 'team') return;
+    const current = Boolean(this.network.state.friendlyFire);
+    this.network.sendSetFriendlyFire(!current);
+    this.hud.setStatus(
+      !current
+        ? 'Friendly Fire an - Teamkameraden nehmen Schaden'
+        : 'Friendly Fire aus - Freundschutz aktiv'
+    );
   };
 
   private currentDifficulty(): BotDifficultyId {

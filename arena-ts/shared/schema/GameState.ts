@@ -236,4 +236,9 @@ export class GameState extends Schema {
   @type('number') blueScore: number = 0;
   /** Eliminierungen von Team Rot im Teammodus */
   @type('number') redScore: number = 0;
+  /**
+   * true = Freundschaden im Teammodus erlaubt.
+   * Im FFA ohne Bedeutung, weil dort niemand ein Team traegt.
+   */
+  @type('boolean') friendlyFire: boolean = false;
 }

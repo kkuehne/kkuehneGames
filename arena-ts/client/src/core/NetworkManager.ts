@@ -307,6 +307,18 @@ export class NetworkManager {
     );
   }
 
+  /** Freundschutz im Teammodus schalten (true = Teamkameraden nehmen Schaden). */
+  public sendSetFriendlyFire(friendlyFire: boolean): void {
+    this.room?.send('set-friendly-fire', { friendlyFire });
+  }
+
+  /** Freundschutz wurde geaendert (Server meldet es allen). */
+  public onFriendlyFireChanged(
+    callback: (message: { friendlyFire: boolean }) => void
+  ): void {
+    this.room?.onMessage<{ friendlyFire: boolean }>('friendly-fire-changed', callback);
+  }
+
   /** Loot aufgehoben (Server meldet es allen). */
   public onLootPicked(
     callback: (message: {

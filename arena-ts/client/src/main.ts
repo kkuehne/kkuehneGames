@@ -1,5 +1,6 @@
 import { GameApp } from './core/GameApp.ts';
 import './style.css';
+import './styles/hud.css';
 
 /**
  * Einstiegspunkt des Clients.
