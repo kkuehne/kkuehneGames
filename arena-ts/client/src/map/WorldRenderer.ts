@@ -136,13 +136,21 @@ export class WorldRenderer {
 
     // Warme Lampen in den Tunneln - unten ist es sonst stockdunkel
     const tunnels = map.landmarks.filter((landmark) => landmark.kind === 'tunnel');
-    const spots: Array<[number, number]> = [[-4.2, 0], [4.2, 0]];
+    // Die Werkzeugkarte hat ihren Kerntunnel ohne eigenen Landmark-Eintrag.
+    const spots: Array<[number, number]> = map.halfSize <= 60 ? [[-4.2, 0], [4.2, 0]] : [];
     for (const tunnel of tunnels) {
       spots.push([tunnel.x - 4.2, tunnel.z], [tunnel.x + 4.2, tunnel.z]);
     }
 
+    const tunnelY = tunnels[0]?.y ?? 0;
     for (const [x, z] of spots) {
-      this.addLamp(x, MAP_HEIGHTS.tunnelRoof - 0.35, z, 0xffb066, 10, 13);
+      this.addLamp(x, tunnelY + MAP_HEIGHTS.tunnelRoof - 0.35, z, 0xffb066, 10, 13);
+    }
+
+    // Der Felsbogen bekommt einen warmen Goldschein auf die Krone - die
+    // Truhe ist von weitem sichtbar, auch wenn sie im Schatten liegt.
+    for (const arch of map.landmarks.filter((landmark) => landmark.kind === 'rock-arch')) {
+      this.addLamp(arch.x, (arch.y ?? 0) + 16, arch.z, 0xffd27a, 22, 26);
     }
 
     // Kalter Spot auf die goldene Truhe (Werkzeugkarte mit Turm)

@@ -508,12 +508,20 @@ export class NavGrid {
       const radius = foliageBlockRadius(item);
       if (radius <= 0) continue;
 
+      // Pflanzen auf einer Plateau-Ebene sperren ihre Etage, nicht den Boden
+      // darunter. Sonst wuerde eine Palme auf 6 m die Wiese unter der Klippe
+      // blockieren. Liegt an der Stelle keine Deck-Flaeche, bleibt es beim
+      // Boden - ein Baum im Tal darf keine Terrasse in der Naehe sperren.
+      const cx = this.worldToCell(item.x);
+      const cz = this.worldToCell(item.z);
+      let layer = this.layerForY(item.y + 0.2);
+      if (!this.isWalkableNode(this.node(cx, cz, layer))) layer = 0;
       this.markBlockedCenters(
         item.x - radius,
         item.x + radius,
         item.z - radius,
         item.z + radius,
-        0
+        layer
       );
     }
   }

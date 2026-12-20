@@ -116,6 +116,33 @@ export interface MapLandmark {
   /** ungefaehrer Radius der Grundflaeche */
   readonly radius: number;
   readonly label: string;
+  /** Standhoehe (Plateaus, Tunnel) - fehlt bei Gelaende-Landmarken */
+  readonly y?: number;
+}
+
+/**
+ * Eine fest gesetzte Pflanze auf einem Plateau.
+ *
+ * Der normale `FoliageGenerator` streut nur auf der Landschaft; Palmen,
+ * Felsen und Blumen auf den Rasenflaechen der Plateaus wuerden dort ins Leere
+ * greifen. Diese Liste traegt ihre Standhoehe absolut und wird von
+ * `generateFoliage()` unveraendert uebernommen - Server und Client bekommen
+ * dadurch dieselben Instanzen und dieselben Collider.
+ */
+export type PlantKind = 'palm' | 'rock' | 'flower';
+
+export interface ArenaPlant {
+  readonly id: string;
+  readonly kind: PlantKind;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly sx: number;
+  readonly sy: number;
+  readonly sz: number;
+  readonly rotY: number;
+  /** Bluetenfarbe (nur `flower`) */
+  readonly color?: number;
 }
 
 /** Die komplette Karte, aus der Server und Client ihre Welt bauen. */
@@ -124,6 +151,7 @@ export interface ArenaMap {
   readonly halfSize: number;
   readonly boxes: readonly ArenaBox[];
   readonly props: readonly MapProp[];
+  readonly plants: readonly ArenaPlant[];
   readonly crates: readonly CrateDefinition[];
   readonly decks: readonly ArenaNavDeck[];
   readonly ramps: readonly ArenaNavRamp[];
@@ -223,6 +251,7 @@ const DEFAULT_BOUNDS: MapBounds = {
 export class MapDraft {
   public readonly boxes: ArenaBox[] = [];
   public readonly props: MapProp[] = [];
+  public readonly plants: ArenaPlant[] = [];
   public readonly landmarks: MapLandmark[] = [];
   public readonly chests: ArenaChestAnchor[] = [];
   public readonly lootSpawns: ArenaLootAnchor[] = [];
@@ -230,6 +259,7 @@ export class MapDraft {
 
   private readonly navRamps: ArenaNavRamp[] = [];
   private readonly deckRects = new Map<number, ArenaRect[]>();
+  private readonly navDeckHeights = new Set<number>();
   private lanes: readonly MapLane[] = [];
   private spawns: readonly SpawnPoint[] = [];
   private counter = 0;
@@ -253,8 +283,23 @@ export class MapDraft {
   }
 
   /** Markantes Bauwerk eintragen (Minimap + Doku). */
-  public landmark(kind: MapLandmarkKind, x: number, z: number, radius: number, label: string): void {
-    this.landmarks.push({ id: this.nextId(`lm-${kind}`), kind, x, z, radius, label });
+  public landmark(
+    kind: MapLandmarkKind,
+    x: number,
+    z: number,
+    radius: number,
+    label: string,
+    y?: number
+  ): void {
+    this.landmarks.push({
+      id: this.nextId(`lm-${kind}`),
+      kind,
+      x,
+      z,
+      radius,
+      label,
+      ...(y === undefined ? {} : { y }),
+    });
   }
 
   /** Box eintragen (Bauwerk, Wand, Dach, Rampe). */
@@ -295,7 +340,8 @@ export class MapDraft {
     from: { x: number; y: number; z: number },
     to: { x: number; y: number; z: number },
     width: number,
-    thickness = 0.35
+    thickness = 0.35,
+    nav = false
   ): ArenaBox {
     const dx = to.x - from.x;
     const dz = to.z - from.z;
@@ -314,6 +360,7 @@ export class MapDraft {
       low: { x: from.x, y: from.y, z: from.z },
       high: { x: to.x, y: to.y, z: to.z },
       width,
+      nav,
     });
 
     return this.box(
@@ -328,10 +375,42 @@ export class MapDraft {
   }
 
   /** Begehbare Decksflaeche (eigene Nav-Ebene auf dieser Hoehe). */
-  public deck(height: number, rect: ArenaRect): void {
+  public deck(height: number, rect: ArenaRect, nav = false): void {
     const list = this.deckRects.get(height);
     if (list) list.push(rect);
     else this.deckRects.set(height, [rect]);
+    if (nav) this.navDeckHeights.add(height);
+  }
+
+  /**
+   * Pflanze mit fester Standhoehe eintragen (Rasenflaechen der Plateaus).
+   *
+   * Anders als `tryProp()` wird hier nicht gegen Decks geprueft - die Pflanze
+   * steht ja gerade **auf** dem Deck. Der Aufrufer setzt sie bewusst.
+   */
+  public plant(spec: {
+    kind: PlantKind;
+    x: number;
+    y: number;
+    z: number;
+    sx: number;
+    sy: number;
+    sz: number;
+    rotY?: number;
+    color?: number;
+  }): void {
+    this.plants.push({
+      id: this.nextId(`plant-${spec.kind}`),
+      kind: spec.kind,
+      x: round(spec.x, 2),
+      y: round(spec.y, 3),
+      z: round(spec.z, 2),
+      sx: round(spec.sx, 2),
+      sy: round(spec.sy, 2),
+      sz: round(spec.sz, 2),
+      rotY: round(spec.rotY ?? 0, 1),
+      ...(spec.color === undefined ? {} : { color: spec.color }),
+    });
   }
 
   /** Truhe an exakt definierter Stelle. */
@@ -367,6 +446,16 @@ export class MapDraft {
 
     for (const landmark of this.landmarks) {
       if (Math.hypot(x - landmark.x, z - landmark.z) < landmark.radius + ext + 0.3) return false;
+    }
+
+    // Plateau-Rasen ist reserviert: dort stehen die bewusst gesetzten Palmen,
+    // Felsen und Blumen. Ein gestreuter Container wuerde sonst auf 6 m Hoehe
+    // schweben, weil Streu-Props am Gelaende ausgerichtet werden.
+    for (const [height, rects] of this.deckRects) {
+      if (!this.navDeckHeights.has(height)) continue;
+      for (const rect of rects) {
+        if (nearRect(x, z, rect, ext)) return false;
+      }
     }
 
     for (const spawn of this.spawns) {
@@ -484,6 +573,7 @@ export class MapDraft {
         height,
         rects,
         note: `${height.toFixed(1)} m - ${rects.length} Flaechen`,
+        nav: this.navDeckHeights.has(height),
       };
     });
 
@@ -530,6 +620,7 @@ export class MapDraft {
       halfSize: this.bounds.halfSize,
       boxes: this.boxes,
       props: this.props,
+      plants: this.plants,
       crates,
       decks,
       ramps: this.navRamps,

@@ -2,6 +2,18 @@ import * as THREE from 'three';
 
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 
+/** Kleiner deterministischer Zufall fuer die Wolkenverteilung. */
+function mulberry32(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state |= 0;
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 /**
  * EnvironmentBuilder - Himmel, Umgebungslicht und Distanznebel.
  *
@@ -39,18 +51,18 @@ export interface EnvironmentSettings {
 }
 
 export const DEFAULT_ENVIRONMENT: EnvironmentSettings = {
-  // Spaetnachmittag: lange Schatten, warmes Licht, Bloom faellt auf
-  elevation: 26,
-  azimuth: 140,
-  turbidity: 6.5,
-  rayleigh: 1.7,
-  mieCoefficient: 0.007,
-  mieDirectionalG: 0.78,
-  environmentIntensity: 0.5,
-  horizonColor: 0x8fa8c0,
-  zenithColor: 0x1d3557,
-  fogNear: 68,
-  fogFar: 205,
+  // Strahlender Sommertag: hohe Sonne, tiefblauer Zenit, helle Kante
+  elevation: 48,
+  azimuth: 135,
+  turbidity: 3.2,
+  rayleigh: 1.15,
+  mieCoefficient: 0.0035,
+  mieDirectionalG: 0.8,
+  environmentIntensity: 0.62,
+  horizonColor: 0xa9dcff,
+  zenithColor: 0x1f6fe0,
+  fogNear: 150,
+  fogFar: 700,
 };
 
 export interface EnvironmentResult {
@@ -63,6 +75,9 @@ export interface EnvironmentResult {
 export class EnvironmentBuilder {
   private renderTarget: THREE.WebGLRenderTarget | null = null;
   private readonly textures: THREE.Texture[] = [];
+  private clouds: THREE.InstancedMesh | null = null;
+  private cloudGeometry: THREE.BufferGeometry | null = null;
+  private cloudMaterial: THREE.Material | null = null;
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -106,7 +121,15 @@ export class EnvironmentBuilder {
     // --- 3. Distanznebel --------------------------------------------------
     this.scene.fog = new THREE.Fog(this.settings.horizonColor, this.settings.fogNear, this.settings.fogFar);
 
+    // --- 4. Grosse, stilisierte Sommerwolken ------------------------------
+    this.buildClouds();
+
     return { sunDirection, environment: this.renderTarget.texture };
+  }
+
+  /** Wolken langsam ueber den Himmel ziehen lassen. */
+  public update(delta: number): void {
+    if (this.clouds) this.clouds.rotation.y += delta * 0.0035;
   }
 
   /** Sonnenrichtung aus Hoehe und Azimut. */
@@ -179,7 +202,88 @@ export class EnvironmentBuilder {
     return texture;
   }
 
+  /**
+   * Stilisierte Cumulus-Wolken aus wenigen Kugeln.
+   *
+   * Kein Shading-Risiko: `MeshBasicMaterial` mit leichter Blautoenung bleibt
+   * unter der Bloom-Schwelle, ist aber hell genug fuer einen Sommertag.
+   * Alle Puffs stecken in **einem** InstancedMesh - ein Draw-Call.
+   */
+  private buildClouds(): void {
+    const random = mulberry32(0xc10d5);
+    const matrix = new THREE.Matrix4();
+    const position = new THREE.Vector3();
+    const quaternion = new THREE.Quaternion();
+    const scale = new THREE.Vector3();
+    const color = new THREE.Color();
+
+    const clusters = 20;
+    const transforms: { x: number; y: number; z: number; sx: number; sy: number; sz: number; tone: number }[] = [];
+
+    for (let cluster = 0; cluster < clusters; cluster += 1) {
+      const angle = random() * Math.PI * 2;
+      const radius = 190 + random() * 360;
+      const cx = Math.cos(angle) * radius;
+      const cz = Math.sin(angle) * radius;
+      const cy = 105 + random() * 85;
+      const size = 12 + random() * 22;
+
+      const puffs = 5 + Math.floor(random() * 4);
+      for (let puff = 0; puff < puffs; puff += 1) {
+        const spread = size * 0.95;
+        transforms.push({
+          x: cx + (random() - 0.5) * spread * 1.7,
+          y: cy + (random() - 0.5) * size * 0.34,
+          z: cz + (random() - 0.5) * spread,
+          sx: size * (0.7 + random() * 0.7),
+          sy: size * (0.38 + random() * 0.26),
+          sz: size * (0.7 + random() * 0.6),
+          tone: 0.9 + random() * 0.1,
+        });
+      }
+    }
+
+    const puffs = transforms.length;
+    const geometry = new THREE.SphereGeometry(1, 8, 6);
+    const material = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      fog: false,
+      toneMapped: true,
+    });
+    const mesh = new THREE.InstancedMesh(geometry, material, puffs);
+    mesh.name = 'summer-clouds';
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    // Wolken sind weit weg; die Kugel-Bounding-Sphere muss die Gruppe tragen.
+    mesh.frustumCulled = false;
+
+    transforms.forEach((puff, index) => {
+      position.set(puff.x, puff.y, puff.z);
+      quaternion.identity();
+      scale.set(puff.sx, puff.sy, puff.sz);
+      matrix.compose(position, quaternion, scale);
+      mesh.setMatrixAt(index, matrix);
+      color.setRGB(0.76 * puff.tone, 0.84 * puff.tone, 0.92 * puff.tone);
+      mesh.setColorAt(index, color);
+    });
+
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+
+    this.cloudGeometry = geometry;
+    this.cloudMaterial = material;
+    this.clouds = mesh;
+    this.scene.add(mesh);
+  }
+
   public dispose(): void {
+    if (this.clouds) this.scene.remove(this.clouds);
+    this.clouds = null;
+    this.cloudGeometry?.dispose();
+    this.cloudGeometry = null;
+    this.cloudMaterial?.dispose();
+    this.cloudMaterial = null;
+
     this.renderTarget?.dispose();
     this.renderTarget = null;
     for (const texture of this.textures) texture.dispose();

@@ -15,6 +15,14 @@ export interface Vec3Like {
 export interface SpawnPoint {
   readonly x: number;
   readonly z: number;
+  /**
+   * Standhoehe in Weltenheiten.
+   *
+   * Fehlt sie, kommt die Hoehe aus dem Gelaende. Plateau-Startpunkte tragen
+   * ihre Deckhoehe dagegen direkt ein - sonst wuerde der Server sie unter die
+   * Klippe setzen, weil dort nur die eingeebnete Basis liegt.
+   */
+  readonly y?: number;
 }
 
 export interface CrateDefinition {

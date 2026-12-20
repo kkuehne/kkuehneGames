@@ -649,6 +649,8 @@ export class GameApp {
     this.updateLocalMovement(delta);
     // Chunks folgen dem Spieler: laden, was in Sicht kommt, entladen, was weg ist
     this.chunks?.update(this.position, delta);
+    // Wolken ziehen langsam ueber den Himmel
+    this.environment.update(delta);
     // Faesser: Schema -> Darstellung und lokale Kollisionskoerper
     this.barrelsView?.update(state, delta);
     this.updateProjectiles(delta);
@@ -736,7 +738,8 @@ export class GameApp {
 
     const me = this.network?.state?.players.get(this.network.sessionId);
     const start = me ?? map.spawnPoints[0] ?? { x: 0, z: 0 };
-    const groundY = this.terrain.getHeightAt(start.x, start.z);
+    // Plateau-Startpunkte tragen ihre Deckhoehe bereits im Punkt.
+    const groundY = start.y ?? this.terrain.getHeightAt(start.x, start.z);
 
     this.character = this.physics.createCharacter({
       x: start.x,

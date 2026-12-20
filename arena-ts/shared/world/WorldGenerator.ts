@@ -31,6 +31,11 @@ import { hashSeed, normalizeSeed, SeededRandom } from '../map/MapGenerator';
 import { TerrainGenerator } from '../terrain/TerrainGenerator';
 import { buildJumpPads, type JumpPad } from '../movement/JumpPads';
 import {
+  buildTropicalPlateau,
+  plateauSpawnPoints,
+  type TropicalPlateau,
+} from '../map/ArenaLayout';
+import {
   buildRockArch,
   findMainLakeCenter,
   pickRockArchSite,
@@ -446,6 +451,8 @@ export interface OpenWorld {
   readonly jumpPads: readonly JumpPad[];
   /** Fels-Ring-Monument ueber dem Hauptsee */
   readonly landmark: RockArch;
+  /** Tropical-Plateau-Arena im Zentrum (120 x 120 m) */
+  readonly plateau: TropicalPlateau;
   /** Dynamische Explosiv-Faesser (Server-RigidBodies, Client-Sync) */
   readonly barrels: readonly BarrelSpawn[];
   /** Mittelpunkt des groessten Sees (Landmarke, Ufer-Pads) */
@@ -515,7 +522,9 @@ export function generateOpenWorld(worldSeed: number): OpenWorld {
     clampTo(terrain.getHeightAt(0, 0), 2.5, 30),
     2
   );
-  terrain.flattenArea(0, 0, 22, 14, plazaY);
+  // Die 120 x 120 m Arena steht auf einer eingeebneten Basis. Der Rasen der
+  // Plateaus liegt darueber; der Boden darunter bleibt begehbar (Tunnel).
+  terrain.flattenArea(0, 0, 62, 18, plazaY);
 
   // 4. Karte bauen
   const draft = new MapDraft(seed, {
@@ -526,34 +535,42 @@ export function generateOpenWorld(worldSeed: number): OpenWorld {
 
   // Startpunkte stehen vor dem Bauen fest: drei je Festung im Hof und je einer
   // fuer die Bots, die im Hof bzw. auf dem Startplatz warten.
-  const playerSpawns: SpawnPoint[] = sites.flatMap((site) => [
+  const fortPlayerSpawns: SpawnPoint[] = sites.flatMap((site) => [
     // Ganze Meter: bleibt im f32-Zustand exakt und ist auf der Karte lesbar
     { x: Math.round(site.x - 19), z: Math.round(site.z + 19) },
     { x: Math.round(site.x + 19), z: Math.round(site.z + 19) },
     { x: Math.round(site.x), z: Math.round(site.z - 23) },
   ]);
-  const botSpawns: SpawnPoint[] = sites.map((site) => ({
+  const fortBotSpawns: SpawnPoint[] = sites.map((site) => ({
     x: Math.round(site.x - 19),
     z: Math.round(site.z - 19),
   }));
-  botSpawns.push({ x: round(-9), z: round(9) }, { x: round(9), z: round(-9) });
+
+  // Startpunkte der Plateau-Arena: Hauptdeck, Terrassen und Klippenfuss.
+  // Sie tragen ihre Hoehe direkt im Punkt, damit niemand unter der Klippe
+  // aufwacht (der Server setzt sonst die Gelaendehoehe ein).
+  const arenaSpawns = plateauSpawnPoints(0, 0, plazaY);
+  // Arena zuerst: der erste Beitritt landet auf dem Plateau, nicht in einer
+  // der vier Festungen am Kartenrand.
+  const playerSpawns: SpawnPoint[] = [...arenaSpawns.players, ...fortPlayerSpawns];
+  const botSpawns: SpawnPoint[] = [...arenaSpawns.bots, ...fortBotSpawns];
 
   // Vor dem Bauen reservieren, damit Deckung keinen Startpunkt zustellt
   draft.reserveSpawns([...playerSpawns, ...botSpawns]);
 
-  // 4b. Felsbogen zuerst: sein `landmark`-Eintrag haelt spaetere Props aus
-  // dem Monument heraus.
+  // 4b. Tropical-Plateau-Arena im Zentrum: gestufte Klippen, Hoehlentunnel,
+  // Holzbruecken und Felsbogen. Sie ersetzt den alten Obelisken-Startplatz.
+  const plateau = buildTropicalPlateau(draft, { x: 0, z: 0, baseY: plazaY });
+
+  // 4c. Felsbogen der offenen Welt: sein `landmark`-Eintrag haelt spaetere
+  // Props aus dem Monument heraus.
   const landmark = buildRockArch(draft, landmarkSite, lake);
 
   for (const site of sites) {
     buildFortress(draft, site, new SeededRandom(hashSeed(seed, 700 + site.index)));
   }
 
-  // 5. Zentraler Startplatz: Obelisk mit Goldkappe als Landmarke
-  draft.box('plaza-obelisk', 'concrete', 'solid', [0, plazaY + 5, 0], [3.4, 5, 3.4]);
-  draft.box('plaza-obelisk-cap', 'gold', 'decor', [0, plazaY + 10.3, 0], [3.6, 0.3, 3.6]);
-  draft.deck(plazaY + 10, { minX: -3.6, maxX: 3.6, minZ: -3.6, maxZ: 3.6 });
-  draft.landmark('tower', 0, 0, 14, 'Zentraler Obelisk');
+  // 5. Die Arena selbst ist die Landmarke - kein Obelisk mehr noetig.
 
   // 6. Deckung in der freien Wildbahn (Felsen, Container, Kisten, Faesser)
   const scatter = new SeededRandom(hashSeed(seed, 5150));
@@ -596,7 +613,11 @@ export function generateOpenWorld(worldSeed: number): OpenWorld {
     halfSize,
     peakCount: 4,
     minPeakHeight: OPEN_WORLD.hillHeight + 12,
-    exclude: sites.map((site) => ({ x: site.x, z: site.z, r: 60 })),
+    exclude: [
+      ...sites.map((site) => ({ x: site.x, z: site.z, r: 60 })),
+      // Kein Sprungpad mitten in der Plateau-Arena
+      { x: 0, z: 0, r: 82 },
+    ],
     landmark: { x: landmark.x, z: landmark.z, y: landmark.y },
     lake,
     shoreCount: 3,
@@ -620,6 +641,7 @@ export function generateOpenWorld(worldSeed: number): OpenWorld {
     sites,
     jumpPads,
     landmark,
+    plateau,
     barrels,
     lake,
     plaza: { x: 0, z: 0, y: plazaY },

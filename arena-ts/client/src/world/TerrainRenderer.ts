@@ -15,16 +15,18 @@ const BIOME = {
   sand: new THREE.Color(0xd9c48c),
   sandWet: new THREE.Color(0x9c8f63),
   mud: new THREE.Color(0x4a5540),
-  grass: new THREE.Color(0x4f7f3a),
-  grassDry: new THREE.Color(0x7d8a4a),
-  grassDark: new THREE.Color(0x35602b),
+  grass: new THREE.Color(0x5aa83a),
+  grassDry: new THREE.Color(0x86a34a),
+  grassDark: new THREE.Color(0x2f7a2c),
   /** Leuchtende Rasenkante auf der Klippenkrone */
-  grassEdge: new THREE.Color(0x9dff5a),
+  grassEdge: new THREE.Color(0xa8ff5e),
   rock: new THREE.Color(0x767d86),
   rockDark: new THREE.Color(0x4e545c),
   /** Schachbrett-Fels: helle und dunkle Erdschicht */
-  cliffRock: new THREE.Color(0x7d838c),
-  cliffEarth: new THREE.Color(0x5f4a3c),
+  // Warme Erde statt kaltem Grau: dieselbe Schachbrett-Stilisierung wie die
+  // Plateau-Klippen, damit Gelaende und Arena wie eine Landschaft wirken.
+  cliffRock: new THREE.Color(0xa17a56),
+  cliffEarth: new THREE.Color(0x6f4c34),
   snow: new THREE.Color(0xf3f7fc),
 } as const;
 

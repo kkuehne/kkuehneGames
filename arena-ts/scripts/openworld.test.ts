@@ -137,7 +137,9 @@ for (const site of world.sites) {
 check(
   'goldene Truhen stehen an den Festungen',
   world.map.chests
-    .filter((chest) => !chest.id.includes('rock-arch'))
+    // Die Arena-Truhen (Tunnel, Terrassen, Felsbogen) gehoeren nicht zu den
+    // Festungen; die Festungstruhen tragen das Prefix `chest-f<N>-`.
+    .filter((chest) => /^chest-f\d+-/.test(chest.id))
     .every((chest) =>
     world.sites.some((site) => Math.hypot(chest.x - site.x, chest.z - site.z) <= 40)
   ),
@@ -215,14 +217,67 @@ check(
   crownHit ? `y ${crownHit.y.toFixed(2)}` : 'kein Treffer'
 );
 
+// --- Tropical Plateau ----------------------------------------------------
+console.log('');
+console.log('-- Tropical Plateau --');
+
+const arena = world.plateau;
+const arenaBoxes = world.map.boxes.filter((box) => box.id.startsWith('pt-'));
+check('Plateau-Arena ist gebaut', arenaBoxes.length >= 60, `${arenaBoxes.length} Teile`);
+check(
+  'Arena hat einen Felsbogen mit goldener Truhe',
+  world.map.chests.some(
+    (chest) => chest.id === arena.arch.chestId && chest.tier === 'golden'
+  ),
+  `${arena.arch.chestId} @ ${arena.arch.crownY.toFixed(1)} m`
+);
+
+// Der Tunnel muss auf Bodenhoehe wirklich durchgehen.
+const tunnelX = arena.center.x + -12;
+const tunnelRay = physics.raycast(
+  { x: tunnelX, y: arena.baseY + 1.7, z: arena.center.z - 30 },
+  { x: 0, y: 0, z: 1 },
+  60
+);
+check(
+  'der Hoehlentunnel ist durchgehend offen',
+  tunnelRay === null,
+  tunnelRay ? `${tunnelRay.kind}@${tunnelRay.distance.toFixed(1)} m` : 'freie Sicht'
+);
+
+const plateauPlants = world.map.plants;
+check(
+  'Palmen, Felsen und Blumen stehen auf den Plateaus',
+  plateauPlants.filter((plant) => plant.kind === 'palm').length >= 20 &&
+    plateauPlants.filter((plant) => plant.kind === 'rock').length >= 8 &&
+    plateauPlants.filter((plant) => plant.kind === 'flower').length >= 50,
+  `${plateauPlants.length} Pflanzen`
+);
+
+check(
+  'Arena-Bruecken und Rampen sind Nav-Verbindungen',
+  world.map.ramps.filter((ramp) => ramp.nav).length >= 8 &&
+    world.map.decks.filter((deck) => deck.nav).length >= 5,
+  `${world.map.ramps.filter((ramp) => ramp.nav).length} Rampen`
+);
+
 
 
 const spawns = [...world.map.spawnPoints, ...world.map.botSpawns];
-check('zwoelf Spieler-Startpunkte', world.map.spawnPoints.length === 12, `${world.map.spawnPoints.length}`);
-check('sechs Bot-Startpunkte', world.map.botSpawns.length === 6, `${world.map.botSpawns.length}`);
+check(
+  'zwanzig Spieler-Startpunkte (Festungen + Arena)',
+  world.map.spawnPoints.length === 20,
+  `${world.map.spawnPoints.length}`
+);
+check(
+  'acht Bot-Startpunkte (Festungen + Arena)',
+  world.map.botSpawns.length === 8,
+  `${world.map.botSpawns.length}`
+);
 
 const floating = spawns.filter((spawn) => {
-  const ground = world.terrain.getHeightAt(spawn.x, spawn.z);
+  // Plateau-Spawns tragen ihre Deckhoehe; Gelaende-Spawns nicht.
+  const ground = spawn.y ?? world.terrain.getHeightAt(spawn.x, spawn.z);
   const hit = physics.raycast(
     { x: spawn.x + 0.31, y: ground + 12, z: spawn.z + 0.17 },
     { x: 0, y: -1, z: 0 },
@@ -233,7 +288,7 @@ const floating = spawns.filter((spawn) => {
 check('jeder Startpunkt steht auf dem Boden', floating.length === 0, floating.map((s) => `${s.x}/${s.z}`).join(', '));
 
 const blocked = spawns.filter((spawn) => {
-  const ground = world.terrain.getHeightAt(spawn.x, spawn.z);
+  const ground = spawn.y ?? world.terrain.getHeightAt(spawn.x, spawn.z);
   return world.map.boxes.some((box) =>
     pointInsideBox({ x: spawn.x, y: ground + 1, z: spawn.z }, box)
   );
@@ -500,6 +555,88 @@ function stepCharacter(
       'die Rampe fuehrt zur Holzbruecke',
       archClimbed.y >= archRamp.high.y - 0.4,
       `${archClimbed.y.toFixed(2)} von ${archRamp.high.y.toFixed(2)} m`
+    );
+  }
+}
+
+// --- Plateau begehen -----------------------------------------------------
+{
+  const plateauWalkers = new PhysicsWorld();
+  buildMapPhysics(plateauWalkers, world.map, world.terrain);
+
+  // 1. Durch den Hoehlentunnel laufen
+  const tunnelStartZ = arena.center.z - 30;
+  const tunnelHandle = plateauWalkers.createCharacter({
+    x: arena.center.x - 12,
+    z: tunnelStartZ,
+    feetY: arena.baseY + 0.1,
+    ownerId: 'tunnel-walk',
+  });
+  const tunnelVelocity = { y: 0, grounded: false };
+  let tunnelPos = { x: arena.center.x - 12, y: arena.baseY, z: tunnelStartZ };
+
+  for (let step = 0; step < 460; step += 1) {
+    tunnelPos = stepCharacter(plateauWalkers, tunnelHandle, tunnelVelocity, { x: 0, z: 1 });
+  }
+
+  check(
+    'man kann unter dem Plateau hindurchlaufen',
+    tunnelPos.z > arena.center.z + 8,
+    `z ${tunnelPos.z.toFixed(1)}`
+  );
+
+  // 2. Die Holzbruecke vom Hauptplateau zur Nordterrasse hinauf
+  const northBridge = world.map.ramps.find((ramp) => ramp.id === 'pt-bridge-north');
+  check('die Nordbruecke ist eine Rampe', northBridge !== undefined);
+
+  if (northBridge) {
+    const bridgeClimber = plateauWalkers.createCharacter({
+      x: northBridge.low.x,
+      z: northBridge.low.z - 3,
+      feetY: northBridge.low.y + 0.1,
+      ownerId: 'plateau-bridge',
+    });
+    const bridgeVelocity = { y: 0, grounded: false };
+    let bridgePos = { x: northBridge.low.x, y: northBridge.low.y, z: northBridge.low.z };
+
+    for (let step = 0; step < 420; step += 1) {
+      bridgePos = stepCharacter(plateauWalkers, bridgeClimber, bridgeVelocity, { x: 0, z: 1 });
+      if (bridgePos.y >= northBridge.high.y - 0.2) break;
+    }
+
+    check(
+      'die Nordbruecke fuehrt auf die Terrasse',
+      bridgePos.y >= northBridge.high.y - 0.35,
+      `${bridgePos.y.toFixed(2)} von ${northBridge.high.y.toFixed(2)} m`
+    );
+  }
+
+  // 3. Die Rampe zur Felsbogen-Krone
+  const arenaArchRamp = world.map.ramps.find((ramp) => ramp.id === 'pt-arch-ramp');
+  check('die Felsbogen-Rampe der Arena ist da', arenaArchRamp !== undefined);
+
+  if (arenaArchRamp) {
+    const dx = arenaArchRamp.high.x - arenaArchRamp.low.x;
+    const length = Math.abs(dx) || 1;
+    const direction = { x: dx / length, z: 0 };
+    const climber = plateauWalkers.createCharacter({
+      x: arenaArchRamp.low.x - direction.x * 2,
+      z: arenaArchRamp.low.z,
+      feetY: arenaArchRamp.low.y + 0.1,
+      ownerId: 'plateau-arch',
+    });
+    const velocity = { y: 0, grounded: false };
+    let climbed = { x: arenaArchRamp.low.x, y: arenaArchRamp.low.y, z: arenaArchRamp.low.z };
+
+    for (let step = 0; step < 700; step += 1) {
+      climbed = stepCharacter(plateauWalkers, climber, velocity, direction);
+      if (climbed.y >= arenaArchRamp.high.y - 0.2) break;
+    }
+
+    check(
+      'die Rampe fuehrt auf die Felsbogen-Krone',
+      climbed.y >= arenaArchRamp.high.y - 0.4,
+      `${climbed.y.toFixed(2)} von ${arenaArchRamp.high.y.toFixed(2)} m`
     );
   }
 }

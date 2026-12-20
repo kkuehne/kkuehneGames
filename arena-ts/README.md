@@ -57,7 +57,7 @@ arena-ts/
 │   ├── config/GameConfig.ts    alle Zahlen: Speed, Schaden, Respawn
 │   ├── map/MapGenerator.ts     seed-basierte 120-m-Karte: Bauwerke, Deckung, Spawns
 │   ├── map/MapTemplates.ts     Bausteine, Props, Laufwege, MapDraft
-│   ├── map/ArenaLayout.ts      Alt-Arena (Werkzeugkarte) fuer Tests
+│   ├── map/ArenaLayout.ts      Tropical-Plateau-Arena + Alt-Arena fuer Tests
 │   ├── terrain/TerrainGenerator.ts  65 x 65-Hoehenkarte: Huegel, Senken, Plateaus
 │   ├── terrain/FoliageGenerator.ts  Baeume, Felsen und Gras aus dem Seed
 │   ├── schema/GameState.ts     Colyseus-Schema: GameState, Player, Projectile
@@ -94,10 +94,10 @@ arena-ts/
 │       ├── core/NetworkManager.ts  die einzige Stelle mit Colyseus-Kontakt
 │       ├── core/InputController.ts Tastatur, Maus, Pointer Lock
 │       ├── graphics/RenderPipeline.ts   Renderer + EffectComposer (Bloom, ACES)
-│       ├── graphics/TextureFactory.ts   prozedurale PBR-Texturen (Canvas)
-│       ├── graphics/EnvironmentBuilder.ts  Sky, PMREM-Environment, Nebel
+│       ├── graphics/TextureFactory.ts   prozedurale PBR-Texturen inkl. Klippe/Rasen/Seil
+│       ├── graphics/EnvironmentBuilder.ts  Sky, PMREM-Environment, Wolken, Nebel
 │       ├── graphics/TerrainRenderer.ts  Gelaende-Mesh mit Vertex-Farben und Schatten
-│       ├── graphics/FoliageBuilder.ts   InstancedMesh fuer Baeume, Felsen, Gras
+│       ├── graphics/FoliageBuilder.ts   InstancedMesh fuer Baeume, Palmen, Felsen, Blumen
 │       ├── map/WorldRenderer.ts   Meshes der Karte, InstancedMesh fuer Deckung
 │       ├── map/Minimap.ts         runde Minimap: Umrisse, Blips, Schuss-Pings
 │       ├── world/ArenaBuilder.ts   Alt-Name, reicht an WorldRenderer weiter
@@ -195,19 +195,27 @@ einem 0,6-m-Pfeiler.
 
 `EnvironmentBuilder` baut `THREE.Sky` in einer eigenen Szene auf, backt sie mit
 dem `PMREMGenerator` zu einer Environment-Map und setzt sie als
-`scene.environment` (Intensität 0,5). Metall, Gold und die Waffen spiegeln
+`scene.environment` (Intensität 0,62). Metall, Gold und die Waffen spiegeln
 damit den echten Himmel. Der sichtbare Hintergrund ist ein prozeduraler
-Himmelsverlauf mit Sonnenschein – er bleibt unter der Bloom-Schwelle, damit
-nicht der ganze Himmel milchig aufleuchtet. Ein linearer Nebel (110 → 300 m)
-gibt der 120-m-Karte Tiefe. Die Sonnenrichtung aus dem Himmel steuert auch das
-Richtungslicht, Schatten und Glanz liegen also auf derselben Seite.
+Sommerhimmelsverlauf mit hoher Sonne, tiefblauem Zenit und heller
+Horizontkante – er bleibt unter der Bloom-Schwelle, damit nicht der ganze
+Himmel milchig aufleuchtet. Ein linearer Nebel (150 → 700 m) gibt der
+480-m-Welt Tiefe.
+
+Darüber ziehen **große, stilisierte Wolken**: 20 Cumulus-Cluster aus je 5–8
+abgeflachten Kugeln, alle in einem `InstancedMesh` (ein Draw-Call). Sie sind
+mit `MeshBasicMaterial` bewusst flach und leicht blau getönt, driften langsam
+über den Himmel und bleiben unter der Bloom-Schwelle. Die Sonnenrichtung aus
+dem Himmel steuert auch das Richtungslicht, Schatten und Glanz liegen also auf
+derselben Seite.
 
 ## Offene Welt: 480 x 480 m aus einem Seed
 
-Die gespielte Welt ist keine 120-m-Arena mehr. `shared/world/WorldGenerator.ts`
-baut aus **einem** `mapSeed` eine offene Landschaft mit Seen, Huegeln, Bergen und
-vier Festungen. Server (Rapier) und Client (Three.js) rufen dieselbe Funktion
-auf - dieselbe Hoehe, dieselben Mauern, dieselben Truhen.
+Die gespielte Welt ist keine reine 120-m-Arena mehr. `shared/world/WorldGenerator.ts`
+baut aus **einem** `mapSeed` eine offene Landschaft mit Seen, Huegeln, Bergen,
+vier Festungen und der 120-m-Plateau-Arena im Zentrum. Server (Rapier) und
+Client (Three.js) rufen dieselbe Funktion auf - dieselbe Hoehe, dieselben
+Mauern, dieselben Truhen.
 
 ```
 generateOpenWorld(seed)              shared/world/WorldGenerator.ts
@@ -292,6 +300,54 @@ Alle Teile sind normale `ArenaBox`-Bausteine und `deck`-Flaechen. Damit baut
 `buildMapPhysics()` auf Server und Client **exakt dieselben Rapier-Collider** -
 der Bogen ist keine Deko. `pnpm test:openworld` laesst eine Figur hindurchlaufen,
 ueber die Rampe steigen und prueft, dass das Ringloch wirklich frei ist.
+
+### Tropical-Plateau-Arena im Zentrum
+
+Im Zentrum der offenen Welt steht die gespielte **120 x 120 m Arena**: eine
+gestufte Plateau-Landschaft im bunten *Tropical Plateau / Green Hill*-Look.
+`shared/map/ArenaLayout.ts` baut sie als normale `ArenaBox`-Daten in den
+Kartenentwurf; Server (Rapier), Client (Three.js), NavGrid und LootManager
+lesen dieselbe Liste.
+
+```
+buildTropicalPlateau(draft, { x: 0, z: 0, baseY })
+├── Hauptplateau 60 x 44 m auf 6,3 m      brauner Klippensockel + Rasenkante
+├── Nordterrasse 48 x 20 m auf 12,3 m    Felsbogen, Truhe, Palmen
+├── Suedterrasse 48 x 20 m auf  9,3 m    Bruecke, Blueten, Blaster
+├── Ostterrasse  20 x 32 m auf  8,3 m    Minigun, Palmen
+├── Westterrasse 20 x 32 m auf  4,3 m    Rakete, Palmen
+├── Hoehlentunnel 9 x 44 m               Boden 0, Decke 4,8, warme Lampen
+├── vier Holzbruecken mit Seilgeländern  Hauptplateau <-> Terrassen
+├── Bodenrampen                          aussen an die Plateaus
+└── Felsbogen (Ring-Tor) 14 m hoch       Krone mit goldener Truhe
+```
+
+**Klippen und Rasen.** Jede Ebene besteht aus einem `cliff`-Sockel (braunes
+Schachbrett aus Erdbloecken, Fugen als BumpMap) und einer `grass`-Platte, die
+rundum 45 cm uebersteht. Die leuchtend gruene Kante markiert begehbare
+Plateaus schon von weitem. `TextureFactory` zeichnet beide Oberflaechen als
+Canvas: 4 x 4 Steinbloecke mit Rissen, Moos und Fugen bzw. 9.000 kurze Halme
+in drei Gruentoene.
+
+**Felsbogen und Truhe.** Auf der Nordterrasse steht ein Ring aus 22
+Klippenbloecken (Radius 6,2 m). Der untere Teil fehlt, damit man **durch** den
+Bogen laufen kann; die Krone ist ueber eine 36-Grad-Holzrampe begehbar und
+traegt eine goldene LootChest. Ein warmer Goldschein in `WorldRenderer` macht
+sie aus der Ferne sichtbar.
+
+**Tunnel.** Das Hauptplateau ist um den Tunnel herum in drei Sockel geteilt
+(links, rechts, Decke). Der Hohlraum ist ein echter Durchgang auf Bodenhoehe,
+mit Holzbalken, Goldlampen und einem Portal an beiden Enden. `pt-tunnel-*`
+liegt in der Physik als Wand/Decke, nie als Block im Durchgang.
+
+**Physik und Bots.** Alle Plateaus, Bruecken, Rampen, der Bogen und der Tunnel
+sind regulaere `ArenaBox`-Koerper; `buildMapPhysics()` erzeugt auf Server und
+Client identische Rapier-Collider. Die Terrassen und Rampen tragen
+`nav: true`, deshalb baut `GameRoom` daraus die NavGrid-Ebenen. Die
+Startpunkte tragen ihre Deckhoehe (`SpawnPoint.y`) - sonst wuerde der Server
+die Figur auf die eingeebnete Basis *unter* die Klippe setzen.
+`pnpm test:openworld` laesst eine Figur durch den Tunnel, ueber die
+Nordbruecke und die Bogenrampe laufen; `pnpm test:nav` prueft die Bots live.
 
 ### Wasser, Schwimmen, Sprungpads
 

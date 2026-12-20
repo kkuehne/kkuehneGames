@@ -200,7 +200,9 @@ export function buildRockArch(
   const cy = base + ring.centerHeight;
   const crownTop = base + ring.crownHeight;
 
-  const stone: ArenaSurface = 'concrete';
+  // Dieselbe braune Schachbrett-Klippe wie die Plateau-Arena - der Felsbogen
+  // gehoert zur selben Inselwelt und nicht zu einer grauen Betonruine.
+  const stone: ArenaSurface = 'cliff';
 
   // --- Felsring ---------------------------------------------------------
   // 24 Bloecke, um X geneigt. Ein Block ist lokal in Y radial und in Z

@@ -242,7 +242,10 @@ export class GameRoom extends Room<GameState> {
     // ein Bot bei y = 0 wuerde in der Festung im Boden stecken.
     this.state.players.forEach((player) => {
       if (!player.isBot) return;
-      const groundY = groundHeightAt(this.terrain, player.x, player.z);
+      const spawn = this.map.botSpawns.find(
+        (point) => Math.abs(point.x - player.x) < 0.01 && Math.abs(point.z - player.z) < 0.01
+      );
+      const groundY = spawn?.y ?? groundHeightAt(this.terrain, player.x, player.z);
       player.y = groundY;
       this.bots.relocate(player.id, player.x, player.z, groundY);
     });
@@ -349,23 +352,28 @@ export class GameRoom extends Room<GameState> {
     // Navigationsraster: 2-m-Zellen ueber die ganze 480-m-Welt, steile
     // Gelaendekanten und Baumstaemme als Sperren.
     //
-    // Die Decks und Rampen der vier Festungen werden bewusst **nicht** als
-    // Nav-Ebenen eingetragen: 4 Bauwerke mit eigenen Plateaus ergaeben ueber
+    // Als Nav-Ebenen kommen nur die **Plateau-Terrassen** der Arena hinein
+    // (`nav`-Flag aus `buildTropicalPlateau`). Die Decks der vier Festungen
+    // bleiben bewusst draussen: 4 Bauwerke mit eigenen Plateaus ergaeben ueber
     // 20 Ebenen mit fast gleichen Hoehen, und `layerForY` wuerde Bots auf die
-    // falsche Festung setzen. Bots laufen deshalb im Hof und auf dem Gelaende;
-    // Mauern, Tuerme und Rampen sind fuer sie echte Collider.
+    // falsche Festung setzen.
     // Rampenkoerper sind am Boden kein Standplatz. Ohne diesen Eintrag schickt
     // A* Bots mitten durch die Schraege, wo die Physik sie festhaelt.
-    const rampBlockers = this.map.ramps.map((ramp) => ({
-      minX: Math.min(ramp.low.x, ramp.high.x) - ramp.width / 2,
-      maxX: Math.max(ramp.low.x, ramp.high.x) + ramp.width / 2,
-      minZ: Math.min(ramp.low.z, ramp.high.z) - ramp.width / 2,
-      maxZ: Math.max(ramp.low.z, ramp.high.z) + ramp.width / 2,
-    }));
+    // Nur Rampen ohne eigene Nav-Ebene brauchen die grobe Sperrflaeche am
+    // Boden (Festungen). Die Plateau-Rampen verbindet `applyRamp()` selbst -
+    // sonst wuerde eine Bruecke auf 6 m den Boden darunter sperren.
+    const rampBlockers = this.map.ramps
+      .filter((ramp) => !ramp.nav)
+      .map((ramp) => ({
+        minX: Math.min(ramp.low.x, ramp.high.x) - ramp.width / 2,
+        maxX: Math.max(ramp.low.x, ramp.high.x) + ramp.width / 2,
+        minZ: Math.min(ramp.low.z, ramp.high.z) - ramp.width / 2,
+        maxZ: Math.max(ramp.low.z, ramp.high.z) + ramp.width / 2,
+      }));
 
     this.nav.rebuild(this.map.crates, [...this.map.blockers, ...rampBlockers], {
-      decks: [],
-      ramps: [],
+      decks: this.map.decks.filter((deck) => deck.nav),
+      ramps: this.map.ramps.filter((ramp) => ramp.nav),
       terrain: this.terrain,
       foliage: this.foliage,
       lanes: [],
@@ -397,9 +405,8 @@ export class GameRoom extends Room<GameState> {
       if (resetScores) player.score = 0;
 
       const spawn = randomSpawnFrom(player.isBot ? this.map.botSpawns : this.map.spawnPoints);
-      // Startpunkte liegen auf eingeebneten Plateaus; die Hoehe kommt trotzdem
-      // aus dem Gelaende, damit sie nicht von Hand gepflegt werden muss.
-      const spawnY = groundHeightAt(this.terrain, spawn.x, spawn.z);
+      // Plateau-Startpunkte bringen ihre Deckhoehe mit, Gelaende-Spawns nicht.
+      const spawnY = spawn.y ?? groundHeightAt(this.terrain, spawn.x, spawn.z);
 
       player.x = spawn.x;
       player.y = spawnY;
@@ -468,7 +475,8 @@ export class GameRoom extends Room<GameState> {
     player.skinId = look.skinId;
     player.accentColor = look.accentColor;
     player.backpackId = look.backpackId;
-    const spawnY = groundHeightAt(this.terrain, spawn.x, spawn.z);
+    // Plateau-Startpunkte tragen ihre Deckhoehe; Gelaende-Spawns nicht.
+    const spawnY = spawn.y ?? groundHeightAt(this.terrain, spawn.x, spawn.z);
     player.x = spawn.x;
     player.y = spawnY;
     player.z = spawn.z;
@@ -1287,7 +1295,7 @@ export class GameRoom extends Room<GameState> {
 
   private respawn(player: Player): void {
     const spawn = randomSpawnFrom(player.isBot ? this.map.botSpawns : this.map.spawnPoints);
-    const spawnY = groundHeightAt(this.terrain, spawn.x, spawn.z);
+    const spawnY = spawn.y ?? groundHeightAt(this.terrain, spawn.x, spawn.z);
 
     player.x = spawn.x;
     player.y = spawnY;

@@ -19,7 +19,7 @@ import type { PhysicsWorld } from '../physics/PhysicsWorld';
 
 import { TERRAIN, type TerrainGenerator } from './TerrainGenerator';
 
-export type FoliageKind = 'tree' | 'palm' | 'rock' | 'grass';
+export type FoliageKind = 'tree' | 'palm' | 'rock' | 'grass' | 'flower';
 
 /** Ein Baum, Fels oder Grasbueschel. */
 export interface FoliageInstance {
@@ -41,6 +41,8 @@ export interface FoliageInstance {
   readonly radius: number;
   /** Hoehe des Koerpers ueber dem Boden (0 bei Gras) */
   readonly height: number;
+  /** Bluetenfarbe (nur `flower`) */
+  readonly color?: number;
 }
 
 /**
@@ -55,6 +57,7 @@ export const FOLIAGE = {
   palms: 34,
   rocks: 58,
   grass: 760,
+  flowers: 240,
   grassDensity: 0.5,
   /** Hoechste Steigung, auf der noch ein Baum steht (tan) */
   treeSlope: 0.8,
@@ -183,6 +186,7 @@ export function generateFoliage(map: ArenaMap, terrain: TerrainGenerator): Folia
   const wantedPalms = Math.max(FOLIAGE.palms, Math.round(FOLIAGE.palms * areaScale));
   const wantedRocks = Math.max(FOLIAGE.rocks, Math.round(FOLIAGE.rocks * areaScale));
   const wantedGrass = Math.max(FOLIAGE.grass, Math.round(FOLIAGE.grass * areaScale * FOLIAGE.grassDensity));
+  const wantedFlowers = Math.max(FOLIAGE.flowers, Math.round(FOLIAGE.flowers * areaScale));
 
   /**
    * Waldklumpen: Baeume stehen selten allein, sondern in Gruppen. Ein paar
@@ -283,6 +287,26 @@ export function generateFoliage(map: ArenaMap, terrain: TerrainGenerator): Folia
         radius: collides ? Math.round((Math.max(width, depth) / 2) * 100) / 100 : 0,
         height: collides ? Math.round(height * 0.72 * 100) / 100 : 0,
       });
+    } else if (kind === 'flower') {
+      const width = random.range(0.6, 1.1);
+      const height = random.range(0.4, 0.75);
+      const colors = [0xff5fa2, 0xffd93d, 0xff6b4a, 0x9b6bff, 0xffffff, 0x5ce1e6];
+
+      foliage.push({
+        id: `fol-flower-${counter}`,
+        kind,
+        x: Math.round(x * 100) / 100,
+        y: Math.round(ground * 1000) / 1000,
+        z: Math.round(z * 100) / 100,
+        sx: Math.round(width * 100) / 100,
+        sy: Math.round(height * 100) / 100,
+        sz: Math.round(width * 100) / 100,
+        rotY,
+        collides: false,
+        radius: 0,
+        height: 0,
+        color: colors[Math.floor(random.range(0, colors.length))] ?? 0xffffff,
+      });
     } else {
       const width = random.range(0.5, 1.15);
       const height = random.range(0.35, 0.8);
@@ -318,6 +342,30 @@ export function generateFoliage(map: ArenaMap, terrain: TerrainGenerator): Folia
   fill('palm', wantedPalms, 1.5, 0.55, wantedPalms * 42);
   fill('rock', wantedRocks, 1.4, FOLIAGE.rockSlope, wantedRocks * 26);
   fill('grass', wantedGrass, 0.3, FOLIAGE.grassSlope, wantedGrass * 16);
+  // Blumen zuletzt: sie duerfen die Grasbueschel nicht verdraengen.
+  fill('flower', wantedFlowers, 0.4, FOLIAGE.grassSlope, wantedFlowers * 20);
+
+  // Feste Pflanzen der Plateau-Rasenflaechen: sie bringen ihre Standhoehe mit
+  // und werden nicht noch einmal gegen das Gelaende geprueft.
+  for (const plant of map.plants) {
+    const collides =
+      plant.kind === 'rock' ? Math.max(plant.sx, plant.sz) >= 1.1 : plant.kind === 'palm';
+    foliage.push({
+      id: plant.id,
+      kind: plant.kind,
+      x: plant.x,
+      y: plant.y,
+      z: plant.z,
+      sx: plant.sx,
+      sy: plant.sy,
+      sz: plant.sz,
+      rotY: plant.rotY,
+      collides,
+      radius: collides ? (plant.kind === 'palm' ? plant.sx * 0.32 : Math.max(plant.sx, plant.sz) / 2) : 0,
+      height: collides ? (plant.kind === 'palm' ? plant.sy * 0.55 : plant.sy * 0.72) : 0,
+      ...(plant.color === undefined ? {} : { color: plant.color }),
+    });
+  }
 
   return foliage;
 }
