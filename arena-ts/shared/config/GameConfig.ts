@@ -41,10 +41,11 @@ export const NETWORK = {
 /**
  * Spielfeld der festen Alt-Arena (`shared/map/ArenaLayout.ts`).
  *
- * Wird vom Spiel selbst **nicht** mehr benutzt: die Karte kommt aus dem
- * seed-basierten Generator (`shared/map/MapGenerator.ts`) und ist 120 x 120 m
- * gross (`WORLD`). Die feste Arena bleibt als Werkzeug- und Testkarte erhalten
- * (`pnpm test:map`, `pnpm test:arena-nav`).
+ * Wird vom Spiel selbst **nicht** mehr benutzt: die offene Welt kommt aus
+ * `shared/world/WorldGenerator.ts` und ist 480 x 480 m gross (`WORLD`). Die
+ * feste Arena bleibt als Werkzeug- und Testkarte erhalten (`pnpm test:map`,
+ * `pnpm test:arena-nav`); der 120-m-Werkzeuggenerator liegt in
+ * `shared/map/MapGenerator.ts` und hat seine eigenen Masse.
  */
 export const ARENA = {
   halfSize: 28,
@@ -55,20 +56,50 @@ export const ARENA = {
 } as const;
 
 /**
- * Die gespielte Welt: 120 x 120 m, in 4 x 4 Sektoren zu je 30 m geteilt.
+ * Die gespielte offene Welt: 480 x 480 m.
  *
  * `halfSize` ist die halbe Kantenlaenge in Metern - alles, was mit der Karte
  * zu tun hat (Boden, Collider, Klemmen, NavGrid), rechnet damit.
+ *
+ * Die Welt ist in 64-m-Chunks geteilt (`chunkSize`); der Client laedt nur die
+ * Chunks um den Spieler. 480 / 64 = 7,5 - die Randchunks sind deshalb halb so
+ * breit, der Chunk-Raster bleibt trotzdem quadratisch (`CHUNK_COUNT`).
  */
 export const WORLD = {
-  halfSize: 60,
+  halfSize: 240,
   get size(): number {
     return this.halfSize * 2;
   },
-  /** Kantenlaenge eines Sektors fuer den Map-Generator (3 x 3 Sektoren) */
-  sector: 40,
+  /** Kantenlaenge eines Sektors (4 x 4 Sektoren zu je 120 m) */
+  sector: 120,
   /** Zellgroesse des Bot-Navigationsrasters */
   navCellSize: 2,
+  /** Kantenlaenge eines Client-Chunks */
+  chunkSize: 64,
+} as const;
+
+/**
+ * Kennzahlen der Landschaft.
+ *
+ * Das sind bewusst **Hoehen** und keine Farben: der Weltgenerator erzeugt
+ * Senken unter 0 (Seen), gruene Huegel bis 16 m und Fels/Schnee darueber. Der
+ * Client faerbt nach genau diesen Grenzen, damit Farbe und Form zusammenpassen.
+ */
+export const OPEN_WORLD = {
+  /** Wasserspiegel - Seen liegen darunter, Sandstraende knapp darueber */
+  waterLevel: 0,
+  /** Bis hierher gruene Huegel */
+  hillHeight: 16,
+  /** Hoechster Gipfel */
+  mountainHeight: 58,
+  /** Tiefster Seegrund */
+  lakeDepth: -14,
+  /** Anzahl der Festungs-Bauplaetze */
+  fortresses: 4,
+  /** Halbe Kantenlaenge eines eingeebneten Festungsplatzes */
+  siteRadius: 30,
+  /** Stuetzpunkte je Kante der Hoehenkarte (241 x 241, 2-m-Zellen) */
+  terrainResolution: 240,
 } as const;
 
 /** Spieler */
@@ -91,7 +122,8 @@ export const PROJECTILE = {
   lifetimeMs: 2600,
   cooldownMs: 190,
   radius: 0.18,
-  maxHeight: 24,
+  /** Ueber den Gipfeln (58 m) und bis unter den tiefsten Seegrund (-14 m) */
+  maxHeight: 120,
 } as const;
 
 /** Respawn */
@@ -121,7 +153,14 @@ export const CAMERA = {
 /** Raum-Timing */
 export const ROOM = {
   maxClients: 12,
-  simulationHz: 60,
+  /**
+   * Simulationsrate des Servers.
+   *
+   * Die offene Welt ist 16-mal so gross wie die alte Arena. 30 Hz reichen fuer
+   * Bewegung, Projektile und Physik - und lassen genug Zeit fuer die Bots in
+   * der Naehe der Spieler (siehe `GameRoom.updateActivity`).
+   */
+  simulationHz: 30,
   patchRateHz: 30,
 } as const;
 

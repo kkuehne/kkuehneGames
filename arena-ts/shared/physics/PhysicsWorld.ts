@@ -175,6 +175,54 @@ export class PhysicsWorld {
     return collider;
   }
 
+  /**
+   * Heightfield fuer **einen Ausschnitt** der Landschaft (Client-Chunks).
+   *
+   * Der Client laedt nur die Chunks um den Spieler und baut fuer jeden ein
+   * eigenes Heightfield. Die Stuetzpunkte liegen auf demselben 2-m-Raster wie
+   * die globale Karte des Servers, deshalb trifft ein Raycast hier genau so
+   * wie dort. `nrows` laeuft entlang Z, `ncols` entlang X - dieselbe
+   * Reihenfolge, die `addTerrain` fuer die ganze Karte benutzt.
+   */
+  public addTerrainRegion(
+    terrain: TerrainGenerator,
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number
+  ): RAPIER.Collider {
+    const width = Math.max(terrain.cellSize, maxX - minX);
+    const depth = Math.max(terrain.cellSize, maxZ - minZ);
+    const cols = Math.max(1, Math.round(width / terrain.cellSize));
+    const rows = Math.max(1, Math.round(depth / terrain.cellSize));
+    const stride = rows + 1;
+    const samples = new Float32Array(stride * (cols + 1));
+
+    for (let ix = 0; ix <= cols; ix += 1) {
+      const x = minX + (width * ix) / cols;
+      for (let iz = 0; iz <= rows; iz += 1) {
+        const z = minZ + (depth * iz) / rows;
+        samples[iz + ix * stride] = terrain.getHeightAt(x, z);
+      }
+    }
+
+    const body = this.world.createRigidBody(
+      RAPIER.RigidBodyDesc.fixed().setTranslation((minX + maxX) / 2, 0, (minZ + maxZ) / 2)
+    );
+    const collider = this.world.createCollider(
+      RAPIER.ColliderDesc.heightfield(rows, cols, samples, {
+        x: width,
+        y: 1,
+        z: depth,
+      }),
+      body
+    );
+
+    this.meta.set(collider.handle, { kind: 'arena', ownerId: null });
+    this.queriesDirty = true;
+    return collider;
+  }
+
   /** Kisten aus der Arena-Konfiguration. */
   public addCrate(crate: CrateDefinition): RAPIER.Collider {
     return this.addBox({

@@ -11,16 +11,21 @@ import { PhysicsWorld, type CharacterHandle } from '@arena/shared/physics/Physic
 import type { Player } from '@arena/shared/schema/GameState';
 import type { GameState } from '@arena/shared/schema/GameState';
 import { clampToArena } from '@arena/shared/utils/ArenaMath';
-import {
-  buildMapChests,
-  buildMapPhysics,
-  generateArenaMap,
-} from '@arena/shared/map/MapGenerator';
+import { buildMapChests, buildMapPhysics } from '@arena/shared/map/MapGenerator';
 import type { ArenaMap } from '@arena/shared/map/MapTemplates';
 import { TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
 import { generateFoliage } from '@arena/shared/terrain/FoliageGenerator';
-import { TerrainRenderer } from '../graphics/TerrainRenderer.ts';
+import {
+  MOVEMENT,
+  isInWater,
+  moveSpeedFactor,
+  swimVerticalSpeed,
+} from '@arena/shared/movement/MovementConfig';
+import { jumpPadAt, jumpPadLaunch } from '@arena/shared/movement/JumpPads';
+import { generateOpenWorld, type OpenWorld } from '@arena/shared/world/WorldGenerator';
 import { FoliageBuilder } from '../graphics/FoliageBuilder.ts';
+import { ChunkManager } from '../world/ChunkManager.ts';
+import { CompassHUD, type CompassMarker } from '../ui/CompassHUD.ts';
 import {
   DEFAULT_WEAPON_ID,
   getWeaponStats,
@@ -73,6 +78,8 @@ import { NetworkManager } from './NetworkManager.ts';
  */
 export class GameApp {
   private readonly hud = new Hud();
+  /** Kompass-Leiste oben: Himmelsrichtungen, Mitspieler, Festungen */
+  private readonly compass = new CompassHUD();
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   /** Renderer, EffectComposer (Bloom) und ACES-Tonemapping */
@@ -83,9 +90,12 @@ export class GameApp {
   private readonly sunDirection: THREE.Vector3;
   /** Welt-Renderer der aktuellen Karte (wird pro Runde neu gebaut) */
   private world: WorldRenderer | null = null;
+  /** Generierte offene Welt der aktuellen Runde */
+  private openWorld: OpenWorld | null = null;
   /** Landschaft der aktuellen Karte (Hoehenkarte fuer Mesh, Physik und Bauen) */
   private terrain: TerrainGenerator | null = null;
-  private terrainRenderer: TerrainRenderer | null = null;
+  /** Chunk-Loader: Gelaende, Heightfields, Wasser und Sprungpads */
+  private chunks: ChunkManager | null = null;
   private foliageBuilder: FoliageBuilder | null = null;
   /** Karte, aus der Welt, Physik, Minimap und Loot-Positionen kommen */
   private map: ArenaMap | null = null;
@@ -144,6 +154,13 @@ export class GameApp {
 
   private velocityY = 0;
   private grounded = true;
+  /** Schwimmzustand - unter Wasser laeuft die Figur langsamer */
+  private swimming = false;
+  /** Nach einem Sprungpad: waagerechter Schub und reduzierte Schwerkraft */
+  private launchX = 0;
+  private launchZ = 0;
+  private launchTime = 0;
+  private padCooldownAt = 0;
   /** Letzter Schuss je Waffe - sonst blockiert die Sniper den Raketenstart */
   private readonly lastShotAt = new Map<WeaponId, number>();
   private sendAccumulator = 0;
@@ -154,7 +171,8 @@ export class GameApp {
       CAMERA.fov,
       window.innerWidth / window.innerHeight,
       0.1,
-      400
+      // 480 m Welt plus Berge: bis zum Horizont muss die Sicht reichen
+      1100
     );
     this.camera.position.set(0, 5, 8);
     this.vfx = new VfxManager(this.scene, this.camera);
@@ -166,8 +184,8 @@ export class GameApp {
     // Die 120-m-Karte braucht mehr Sichtweite als die alte 56-m-Arena.
     this.environment = new EnvironmentBuilder(this.graphics.renderer, this.scene, {
       ...DEFAULT_ENVIRONMENT,
-      fogNear: 110,
-      fogFar: 300,
+      fogNear: 240,
+      fogFar: 760,
     });
     const { sunDirection } = this.environment.build();
     this.sunDirection = sunDirection;
@@ -298,6 +316,8 @@ export class GameApp {
       onQuickBuildCycle: this.quickBuildCycle,
       onToggleView: this.toggleView,
       onInteract: this.interact,
+      onBotCount: this.changeBotCount,
+      onToggleEndless: this.toggleEndless,
     });
     this.input.setPitchLimits(CAMERA.firstPerson.pitchMin, CAMERA.firstPerson.pitchMax);
     this.hud.onOverlayClick(() => this.input?.requestLock());
@@ -332,6 +352,7 @@ export class GameApp {
         GameApp.resolveBotCount(),
         GameApp.resolveUnlockAll(),
         GameApp.resolveSeed(),
+        GameApp.resolveEndless(),
         {
           skinId: selection.skinId,
           accentColor: selection.accentColor,
@@ -351,6 +372,14 @@ export class GameApp {
 
     this.hud.setConnected(true);
     this.hud.setStatus('bereit - First Person (V wechselt)');
+
+    // `?bots=` wirkt auch beim Beitritt in einen bestehenden Raum: der Server
+    // legt fehlende Bots nach bzw. nimmt ueberzaehlige heraus.
+    const requestedBots = GameApp.resolveBotCount();
+    if (requestedBots !== undefined) this.network.sendSetBots(requestedBots);
+
+    // `?endless=1` wirkt auch beim Beitritt in einen bestehenden Raum
+    if (GameApp.resolveEndless()) this.network.sendSetEndless(true);
 
     this.network.onHit((message) => {
       const ownId = this.network?.sessionId;
@@ -444,6 +473,16 @@ export class GameApp {
     this.network.onDifficultyChanged((message) => {
       this.hud.setDifficulty(message.name);
       this.hud.setStatus(`KI-Schwierigkeit: ${message.name}`);
+    });
+
+    this.network.onBotsChanged((message) => {
+      this.hud.setStatus(`${message.count} Bots im Spiel`);
+    });
+
+    this.network.onRoundModeChanged((message) => {
+      this.hud.setStatus(
+        message.endless ? 'Endlosmodus: kein Zeitlimit' : 'Rundentimer laeuft wieder'
+      );
     });
 
     // Neue Runde: die Welt baut sich im naechsten Frame ueber den neuen Seed neu auf
@@ -597,12 +636,17 @@ export class GameApp {
     this.updateLoot(state, delta);
     this.updateChests(state, delta);
     this.updateLocalMovement(delta);
+    // Chunks folgen dem Spieler: laden, was in Sicht kommt, entladen, was weg ist
+    this.chunks?.update(this.position, delta);
     this.updateProjectiles(delta);
     this.updateRibbons(delta);
     this.vfx.update(delta);
     this.updateCamera(delta);
     this.world?.update(performance.now() / 1000);
+    // Schattenfenster wandert mit - sonst waeren 480 m nur noch Matsch
+    this.world?.setShadowFocus(this.position.x, this.position.z);
     this.updateMinimap(state);
+    this.updateCompass(state);
     this.updateOverlayState();
     this.sendState(delta);
   }
@@ -618,38 +662,43 @@ export class GameApp {
   private ensureWorld(seed: number): void {
     if (!seed || seed === this.worldSeed) return;
     this.worldSeed = seed;
-    this.applyWorld(generateArenaMap(seed));
+    this.applyWorld(generateOpenWorld(seed));
   }
 
   /**
-   * Komplette Welt neu aufbauen: Renderer, Physik, Entity-Caches, Figur.
+   * Komplette Welt neu aufbauen: Renderer, Chunks, Physik, Entity-Caches, Figur.
    *
-   * Die generierte Karte ist auf Server und Client identisch, deshalb stehen
-   * hier exakt dieselben Collider wie dort.
+   * Die generierte Welt ist auf Server und Client identisch, deshalb stehen
+   * hier exakt dieselben Collider wie dort. Die Landschaft kommt als
+   * Chunk-Heightfields (`ChunkManager`) - das globale Heightfield des Servers
+   * waere fuer einen Client unnoetig teuer.
    */
-  private applyWorld(map: ArenaMap): void {
+  private applyWorld(world: OpenWorld): void {
     this.world?.dispose();
-    this.terrainRenderer?.dispose();
     this.foliageBuilder?.dispose();
+    this.chunks?.dispose();
 
+    const map: ArenaMap = world.map;
+    this.openWorld = world;
     this.map = map;
     // Landschaft zuerst: Welt, Physik, Pflanzen und Bau-Vorschau brauchen
     // dieselben Hoehen (identisch zum Server, gleicher Seed).
-    this.terrain = TerrainGenerator.fromMap(map);
+    this.terrain = world.terrain;
 
     this.world = new WorldRenderer(this.scene, this.sunDirection, this.terrain);
     this.world.build(map);
     this.minimap.setMap(map);
 
-    this.terrainRenderer = new TerrainRenderer(this.scene, map, this.terrain);
-    this.terrainRenderer.build();
-
     // Alte Collider haengen an der alten Welt - Liste leeren, nicht einzeln loeschen
     this.pieceBodies.clear();
     this.physics?.dispose();
     this.physics = new PhysicsWorld();
-    buildMapPhysics(this.physics, map, this.terrain);
+    // Landschaft kommt pro Chunk (ChunkManager), Gebaeude/Truhen global.
+    buildMapPhysics(this.physics, map, this.terrain, false);
     buildMapChests(this.physics, map);
+
+    // Chunks: Gelaende-Meshes, Rapier-Heightfields, Wasser und Sprungpads
+    this.chunks = new ChunkManager(this.scene, map, this.terrain, this.physics, world.jumpPads);
 
     // Vegetation: dieselbe Liste wie der Server, inklusive Stamm-/Fels-Collidern
     this.foliageBuilder = new FoliageBuilder(this.scene);
@@ -682,8 +731,18 @@ export class GameApp {
     this.position.set(start.x, groundY, start.z);
     this.velocityY = 0;
     this.grounded = true;
+    this.swimming = false;
+    this.launchTime = 0;
+    this.launchX = 0;
+    this.launchZ = 0;
 
-    this.hud.setStatus(`Karte ${map.seed} · ${map.halfSize * 2} × ${map.halfSize * 2} m`);
+    // Erste Chunks sofort laden, damit der Start nicht in der Luft haengt
+    this.chunks.update(this.position, 0);
+
+    this.hud.setStatus(
+      `Welt ${map.seed} · ${map.halfSize * 2} × ${map.halfSize * 2} m · ` +
+        `${world.sites.length} Festungen · ${world.jumpPads.length} Sprungpads`
+    );
   }
 
   /** Minimap: eigene Position, Blickrichtung, Mitspieler, Truhen, Rundentimer. */
@@ -721,6 +780,50 @@ export class GameApp {
     });
   }
 
+  /**
+   * Kompass: Himmelsrichtungen, Mitspieler und die naechsten Festungen.
+   *
+   * Die Festungen kommen aus den Landmarken der Welt, die Pads aus dem
+   * Weltgenerator - der Kompass kennt damit keine eigenen Koordinaten.
+   */
+  private updateCompass(state: GameState): void {
+    const ownId = this.network?.sessionId ?? '';
+    const markers: CompassMarker[] = [];
+
+    state.players.forEach((player) => {
+      if (player.id === ownId || !player.alive) return;
+      markers.push({
+        x: player.x,
+        z: player.z,
+        color: player.color,
+        kind: player.isBot ? 'bot' : 'player',
+        label: player.name,
+      });
+    });
+
+    for (const landmark of this.map?.landmarks ?? []) {
+      if (landmark.kind !== 'fortress') continue;
+      markers.push({
+        x: landmark.x,
+        z: landmark.z,
+        color: 0xffc94d,
+        kind: 'fortress',
+        label: landmark.label,
+      });
+    }
+
+    for (const pad of this.openWorld?.jumpPads ?? []) {
+      markers.push({ x: pad.x, z: pad.z, color: 0x22d3ee, kind: 'pad' });
+    }
+
+    this.compass.update({
+      x: this.position.x,
+      z: this.position.z,
+      yaw: this.input?.yaw ?? 0,
+      markers,
+    });
+  }
+
   private syncLocalPlayer(entity: PlayerEntity, player: Player): void {
     const wasAlive = entity.alive;
 
@@ -754,6 +857,11 @@ export class GameApp {
     const me = state.players.get(this.network?.sessionId ?? '');
     const canMove = Boolean(me?.alive);
 
+    // See? Dann wird geschwommen, nicht gelaufen.
+    const groundY = this.terrain ? this.terrain.getHeightAt(this.position.x, this.position.z) : 0;
+    const inWater = isInWater(groundY, this.position.y);
+    this.setSwimming(inWater);
+
     if (canMove && physics && character) {
       const movement = input.movement;
       const length = Math.hypot(movement.x, movement.z);
@@ -766,31 +874,59 @@ export class GameApp {
         const dirZ = movement.z / length;
         const cos = Math.cos(input.yaw);
         const sin = Math.sin(input.yaw);
-        // Sprint (Shift) auf dem Boden, schwere Waffen bremsen
-        // (Sniper 0.8x, Minigun 0.68x) - beides multipliziert sich.
-        const sprint = input.sprinting ? PLAYER.sprintMultiplier : 1;
+        // Sprint (Shift) auf dem Land, schwere Waffen bremsen
+        // (Sniper 0.8x, Minigun 0.68x). Unter Wasser gilt das Schwimmtempo -
+        // Sprinten schwimmt nicht schneller, das macht den See zur Barriere.
+        const sprint = input.sprinting && !inWater ? PLAYER.sprintMultiplier : 1;
         const step =
-          PLAYER.moveSpeed * this.currentWeaponStats().moveSpeedMultiplier * sprint * delta;
+          PLAYER.moveSpeed *
+          this.currentWeaponStats().moveSpeedMultiplier *
+          sprint *
+          moveSpeedFactor(inWater, this.position.y) *
+          delta;
 
         desiredX = (dirX * cos + dirZ * sin) * step;
         desiredZ = (-dirX * sin + dirZ * cos) * step;
+      }
+
+      // Sprungpad: der seitliche Schub klingt im Flug ab
+      if (this.launchTime > 0) {
+        desiredX += this.launchX * delta;
+        desiredZ += this.launchZ * delta;
+        const drag = Math.exp(-MOVEMENT.jumpPad.glideDrag * delta);
+        this.launchX *= drag;
+        this.launchZ *= drag;
+        this.launchTime = Math.max(0, this.launchTime - delta);
       }
 
       // Wippen der Waffe: weich zwischen Stehen und Laufen ueberblenden
       const moveTarget = length > 0 && this.grounded ? 1 : 0;
       this.moveSpeedRatio += (moveTarget - this.moveSpeedRatio) * Math.min(1, delta * 8);
 
-      if (input.jumpRequested && this.grounded) {
-        this.velocityY = PLAYER.jumpSpeed;
+      if (inWater) {
+        // Schwimmen: Auftrieb zieht zur Oberflaeche, Leertaste hebt an
         this.grounded = false;
-      }
-
-      // Nur in der Luft wirkt Schwerkraft - sonst wuerde die Figur bei
-      // Bodenkontakt langsam in den Boden sinken.
-      if (this.grounded) {
-        this.velocityY = 0;
+        this.launchTime = 0;
+        this.launchX = 0;
+        this.launchZ = 0;
+        this.velocityY = swimVerticalSpeed(this.position.y, input.jumpRequested);
       } else {
-        this.velocityY += PLAYER.gravity * delta;
+        if (input.jumpRequested && this.grounded) {
+          this.velocityY = PLAYER.jumpSpeed;
+          this.grounded = false;
+        }
+
+        // Nur in der Luft wirkt Schwerkraft - sonst wuerde die Figur bei
+        // Bodenkontakt langsam in den Boden sinken.
+        if (this.grounded) {
+          this.velocityY = 0;
+        } else {
+          const gravity =
+            this.launchTime > 0
+              ? PLAYER.gravity * MOVEMENT.jumpPad.glideGravityScale
+              : PLAYER.gravity;
+          this.velocityY += gravity * delta;
+        }
       }
 
       // Die Physik entscheidet ueber Rampen, Waende, Kanten und Bodenkontakt
@@ -804,8 +940,13 @@ export class GameApp {
       const fallSpeed = -this.velocityY;
       const wasGrounded = this.grounded;
 
-      this.grounded = result.grounded;
-      if (result.grounded && this.velocityY <= 0) this.velocityY = 0;
+      this.grounded = result.grounded && !inWater;
+      if (this.grounded) {
+        if (this.velocityY <= 0) this.velocityY = 0;
+        this.launchTime = 0;
+        this.launchX = 0;
+        this.launchZ = 0;
+      }
 
       if (!wasGrounded && result.grounded && fallSpeed > 2) {
         this.juice.onLand(fallSpeed);
@@ -820,11 +961,45 @@ export class GameApp {
       if (beforeX !== this.position.x || beforeZ !== this.position.z) {
         physics.setCharacterPosition(character, this.position.x, this.position.y, this.position.z);
       }
+
+      // Steht die Figur auf einem Sprungpad?
+      this.tryJumpPad();
     }
 
     entity.setLocalTransform(this.position.x, this.position.y, this.position.z, input.yaw);
 
     physics?.step(delta);
+  }
+
+  /** Schwimmzustand setzen und einmalig melden (kein Status-Spam). */
+  private setSwimming(value: boolean): void {
+    if (value === this.swimming) return;
+    this.swimming = value;
+    this.hud.setStatus(value ? 'Schwimmen - im Wasser langsamer' : 'Wieder an Land');
+  }
+
+  /**
+   * Sprungpad unter den Fuessen: starke Ladung nach oben plus Schub in
+   * Richtung Ziel. Der Cooldown verhindert, dass man im Pad klebt.
+   */
+  private tryJumpPad(): void {
+    const world = this.openWorld;
+    if (!world || this.swimming) return;
+
+    const now = performance.now();
+    if (now < this.padCooldownAt) return;
+
+    const pad = jumpPadAt(world.jumpPads, this.position.x, this.position.y, this.position.z);
+    if (!pad) return;
+
+    const launch = jumpPadLaunch(pad);
+    this.velocityY = launch.up;
+    this.launchX = launch.x;
+    this.launchZ = launch.z;
+    this.launchTime = 6;
+    this.grounded = false;
+    this.padCooldownAt = now + MOVEMENT.jumpPad.cooldownMs;
+    this.hud.setStatus(`Sprungpad: ${pad.label}`);
   }
   private updateCamera(delta: number): void {
     const input = this.input;
@@ -1464,6 +1639,8 @@ export class GameApp {
       { keys: ['V'], label: 'Perspektive' },
       { keys: ['B'], label: 'Baumodus' },
       { keys: ['Rechtsklick'], label: 'Schnellbau' },
+      { keys: ['+', '−'], label: 'Bots' },
+      { keys: ['T'], label: this.network?.state?.endless ? 'Endlos: an' : 'Endlos: aus' },
     ];
 
     if (stats.zoomFov > 0) {
@@ -1481,6 +1658,28 @@ export class GameApp {
   private cycleDifficulty = (): void => {
     const next = nextDifficultyId(this.currentDifficulty());
     this.network?.sendSetDifficulty(next);
+  };
+
+  /**
+   * Bot-Zahl live aendern (-/+).
+   *
+   * Der Server legt Bots nach oder nimmt sie heraus; die Zahl steht im
+   * Zustand, damit auch Mitspieler sie sehen.
+   */
+  private changeBotCount = (delta: number): void => {
+    const current = this.network?.state?.bots ?? 0;
+    const next = Math.max(0, Math.min(24, current + delta));
+    if (next === current) return;
+
+    this.network?.sendSetBots(next);
+    this.hud.setStatus(`Bots: ${next}`);
+  };
+
+  /** Endlosmodus umschalten (Taste T): kein Rundentimer, Karte bleibt stehen. */
+  private toggleEndless = (): void => {
+    const current = Boolean(this.network?.state?.endless);
+    this.network?.sendSetEndless(!current);
+    this.hud.setStatus(!current ? 'Endlosmodus an - kein Zeitlimit' : 'Rundentimer an');
   };
 
   private currentDifficulty(): BotDifficultyId {
@@ -1515,6 +1714,10 @@ export class GameApp {
     this.position.set(x, groundY, z);
     this.velocityY = 0;
     this.grounded = true;
+    this.swimming = false;
+    this.launchTime = 0;
+    this.launchX = 0;
+    this.launchZ = 0;
 
     if (this.physics && this.character) {
       this.physics.setCharacterPosition(this.character, x, groundY + 0.05, z);
@@ -1538,6 +1741,7 @@ export class GameApp {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
     this.graphics.resize(window.innerWidth, window.innerHeight);
+    this.compass.resize();
   };
 
   private static resolveDifficulty(): BotDifficultyId {
@@ -1573,6 +1777,19 @@ export class GameApp {
 
     const parsed = Number(configured);
     return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : undefined;
+  }
+
+  /**
+   * Endlosmodus aus der URL: `?endless=1` (auch `?round=endless`).
+   *
+   * Ohne Angabe bleibt der normale Rundentimer von vier Minuten.
+   */
+  private static resolveEndless(): boolean {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('round') === 'endless') return true;
+
+    const configured = params.get('endless');
+    return configured === '1' || configured === 'true';
   }
 
   /**

@@ -936,3 +936,20 @@ canvas {
   color: #8ea6c9;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
 }
+
+/* --- Kompass-Leiste ------------------------------------------------------ */
+#compass {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.45));
+}
+
+#compassCanvas {
+  display: block;
+  border-radius: 10px;
+  background: rgba(8, 14, 24, 0.35);
+  border: 1px solid rgba(90, 130, 190, 0.22);
+}

@@ -1,0 +1,200 @@
+import * as THREE from 'three';
+
+import type { TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
+import { OPEN_WORLD } from '@arena/shared/config/GameConfig';
+
+/**
+ * Farbpalette der offenen Welt.
+ *
+ * Die Grenzen kommen aus `OPEN_WORLD`: dieselben Zahlen, mit denen der
+ * Generator Seen, Huegel und Gipfel baut. Dadurch liegt Sand genau am Ufer und
+ * Schnee genau auf den Gipfeln - Farbe und Form koennen nicht auseinander
+ * laufen.
+ */
+const BIOME = {
+  sand: new THREE.Color(0xd9c48c),
+  sandWet: new THREE.Color(0x9c8f63),
+  mud: new THREE.Color(0x4a5540),
+  grass: new THREE.Color(0x4f7f3a),
+  grassDry: new THREE.Color(0x7d8a4a),
+  grassDark: new THREE.Color(0x35602b),
+  rock: new THREE.Color(0x767d86),
+  rockDark: new THREE.Color(0x4e545c),
+  snow: new THREE.Color(0xf3f7fc),
+} as const;
+
+/** Ab dieser Hoehe wird es felsig (Huegelgrenze). */
+const ROCK_LINE = OPEN_WORLD.hillHeight;
+/** Ab dieser Hoehe liegt Schnee. */
+const SNOW_LINE = 36;
+const SNOW_FULL = 44;
+/** Sandstrand: so hoch ueber dem Wasser liegt der trockene Streifen. */
+const BEACH_LINE = 1.8;
+
+/** Kleiner, deterministischer Helligkeitsversatz pro Stuetzpunkt. */
+function shadeAt(ix: number, iz: number): number {
+  let hash = Math.imul(ix + 1, 0x27d4eb2d) ^ Math.imul(iz + 1, 0x165667b1);
+  hash = Math.imul(hash ^ (hash >>> 15), 0x85ebca6b) >>> 0;
+  return ((hash >>> 8) & 0xff) / 255;
+}
+
+/**
+ * Biompfarbe eines Gelaendepunkts.
+ *
+ * Reihenfolge ist Absicht: Wasser schlaegt alles (Seegrund), dann kommt die
+ * Steilheit (Fels haelt keinen Schnee), dann die Hoehenbaender. So entstehen
+ * Sandstraende am Ufer, saftiges Gras in den Huegeln, grauer Fels an den
+ * Haengen und weisser Schnee auf den Gipfeln.
+ */
+export function terrainColorAt(
+  height: number,
+  slope: number,
+  variation: number,
+  out: THREE.Color
+): THREE.Color {
+  const waterLevel = OPEN_WORLD.waterLevel;
+
+  // --- Seegrund ---
+  if (height < waterLevel + 0.35) {
+    const depth = THREE.MathUtils.clamp((waterLevel - height) / 6, 0, 1);
+    out.copy(BIOME.sandWet).lerp(BIOME.mud, depth);
+    return out.multiplyScalar(1 + variation * 0.08);
+  }
+
+  // --- Strand ---
+  if (height < BEACH_LINE) {
+    const blend = THREE.MathUtils.smoothstep(height, waterLevel + 0.35, BEACH_LINE);
+    out.copy(BIOME.sand).lerp(BIOME.grass, blend * 0.45);
+    // Steile Uferboeschung ist Fels, nicht Sand
+    if (slope > 0.9) out.lerp(BIOME.rock, THREE.MathUtils.clamp((slope - 0.9) / 0.7, 0, 0.8));
+    return out.multiplyScalar(1 + variation * 0.1);
+  }
+
+  // --- Gras (Huegel) ---
+  if (height < ROCK_LINE) {
+    const dry = THREE.MathUtils.clamp((height - 3) / (ROCK_LINE - 3), 0, 1);
+    out.copy(BIOME.grass).lerp(BIOME.grassDry, dry * 0.35);
+    out.lerp(BIOME.grassDark, (1 - dry) * 0.18 * (0.5 + variation));
+    if (slope > 0.55) {
+      out.lerp(BIOME.rock, THREE.MathUtils.clamp((slope - 0.55) / 0.75, 0, 0.85));
+    }
+    return out.multiplyScalar(1 + variation * 0.12);
+  }
+
+  // --- Fels und Schnee (Berge) ---
+  const rockMix = THREE.MathUtils.clamp((height - ROCK_LINE) / 10, 0, 1);
+  out.copy(BIOME.rock).lerp(BIOME.rockDark, rockMix * 0.6 + variation * 0.15);
+
+  // Schnee ab der Schneegrenze, aber nicht an senkrechten Waenden
+  if (height > SNOW_LINE) {
+    const snow = THREE.MathUtils.clamp((height - SNOW_LINE) / (SNOW_FULL - SNOW_LINE), 0, 1);
+    const stick = THREE.MathUtils.clamp(1 - (slope - 0.85) / 0.8, 0, 1);
+    out.lerp(BIOME.snow, snow * stick);
+  }
+
+  return out.multiplyScalar(1 + variation * 0.08);
+}
+
+/** Ein Rechteck in Weltkoordinaten (eine Chunk-Flaeche). */
+export interface ChunkBounds {
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+}
+
+/**
+ * TerrainRenderer - ein Gelaende-Chunk als Mesh.
+ *
+ * Jeder Chunk bekommt seine eigene `PlaneGeometry` mit Stuetzpunkten im
+ * 2-m-Raster. Die Hoehen kommen aus **derselben** `TerrainGenerator`-Karte, aus
+ * der auch die Rapier-Heightfields gebaut werden - Client-Darstellung und
+ * Physik koennen deshalb nicht auseinander laufen.
+ *
+ * Das Material wird geteilt (ein `MeshStandardMaterial` fuer alle Chunks):
+ * ein Draw-Call je Chunk, aber kein Materialwechsel dazwischen.
+ */
+export class TerrainRenderer {
+  private mesh: THREE.Mesh | null = null;
+  private geometry: THREE.BufferGeometry | null = null;
+
+  constructor(
+    private readonly scene: THREE.Scene,
+    private readonly terrain: TerrainGenerator,
+    private readonly bounds: ChunkBounds,
+    private readonly material: THREE.Material,
+    /** Rasterweite der Stuetzpunkte in Metern */
+    private readonly cellSize = 2
+  ) {}
+
+  public build(): void {
+    const width = this.bounds.maxX - this.bounds.minX;
+    const depth = this.bounds.maxZ - this.bounds.minZ;
+    if (width <= 0.5 || depth <= 0.5) return;
+
+    const segmentsX = Math.max(2, Math.round(width / this.cellSize));
+    const segmentsZ = Math.max(2, Math.round(depth / this.cellSize));
+    const centerX = (this.bounds.minX + this.bounds.maxX) / 2;
+    const centerZ = (this.bounds.minZ + this.bounds.maxZ) / 2;
+
+    const geometry = new THREE.PlaneGeometry(width, depth, segmentsX, segmentsZ);
+    const position = geometry.getAttribute('position') as THREE.BufferAttribute;
+    const colors = new Float32Array(position.count * 3);
+    const color = new THREE.Color();
+    const column = segmentsX + 1;
+
+    for (let index = 0; index < position.count; index += 1) {
+      // PlaneGeometry liegt in der XY-Ebene; nach der Drehung um -90 Grad zeigt
+      // +Y nach -Z. Die Hoehe wird auf die lokale Z-Achse geschrieben.
+      const localX = position.getX(index);
+      const localY = position.getY(index);
+      const worldX = localX + centerX;
+      const worldZ = -localY + centerZ;
+
+      const height = this.terrain.getHeightAt(worldX, worldZ);
+      position.setZ(index, height);
+
+      const ix = index % column;
+      const iz = Math.floor(index / column);
+      terrainColorAt(
+        height,
+        this.terrain.getSlopeAt(worldX, worldZ),
+        shadeAt(ix + Math.round(this.bounds.minX), iz + Math.round(this.bounds.minZ)) - 0.5,
+        color
+      );
+
+      colors[index * 3] = color.r;
+      colors[index * 3 + 1] = color.g;
+      colors[index * 3 + 2] = color.b;
+    }
+
+    position.needsUpdate = true;
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geometry.computeVertexNormals();
+    geometry.computeBoundingSphere();
+
+    const mesh = new THREE.Mesh(geometry, this.material);
+    mesh.position.set(centerX, 0, centerZ);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.receiveShadow = true;
+    mesh.castShadow = false;
+    mesh.name = `terrain-chunk-${this.bounds.minX}-${this.bounds.minZ}`;
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
+
+    this.geometry = geometry;
+    this.mesh = mesh;
+    this.scene.add(mesh);
+  }
+
+  public get boundsOfChunk(): ChunkBounds {
+    return this.bounds;
+  }
+
+  public dispose(): void {
+    if (this.mesh) this.scene.remove(this.mesh);
+    this.geometry?.dispose();
+    this.geometry = null;
+    this.mesh = null;
+  }
+}

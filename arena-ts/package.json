@@ -6,9 +6,10 @@
   "packageManager": "pnpm@11.21.0",
   "description": "Modulares 3D-Multiplayer-Spiel - TypeScript-Monorepo mit Colyseus, Vite und Three.js",
   "scripts": {
-    "dev": "concurrently -k -n server,client -c cyan,magenta \"pnpm --filter @arena/server dev\" \"pnpm --filter @arena/client dev\"",
-    "dev:server": "pnpm --filter @arena/server dev",
-    "dev:client": "pnpm --filter @arena/client dev",
+    "dev": "concurrently -k -n awake,server,client -c green,cyan,magenta \"node scripts/keep-awake.mjs\" \"pnpm --filter @arena/server dev\" \"pnpm --filter @arena/client dev\"",
+    "dev:server": "concurrently -k -n awake,server -c green,cyan \"node scripts/keep-awake.mjs\" \"pnpm --filter @arena/server dev\"",
+    "dev:client": "concurrently -k -n awake,client -c green,magenta \"node scripts/keep-awake.mjs\" \"pnpm --filter @arena/client dev\"",
+    "keep-awake": "node scripts/keep-awake.mjs",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "node scripts/smoke-test.mjs",
@@ -26,7 +27,8 @@
     "test:skin": "tsx --tsconfig ./tsconfig.base.json scripts/skin.test.ts",
     "test:map": "tsx --tsconfig ./tsconfig.base.json scripts/map.test.ts",
     "test:world": "tsx --tsconfig ./tsconfig.base.json scripts/world.test.ts",
-    "test:terrain": "tsx --tsconfig ./tsconfig.base.json scripts/terrain.test.ts"
+    "test:terrain": "tsx --tsconfig ./tsconfig.base.json scripts/terrain.test.ts",
+    "test:openworld": "tsx --tsconfig ./tsconfig.base.json scripts/openworld.test.ts"
   },
   "devDependencies": {
     "colyseus.js": "^0.16.0",

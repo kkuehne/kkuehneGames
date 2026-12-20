@@ -698,10 +698,17 @@ export function describeMap(map: ArenaMap): string {
 export function buildMapPhysics(
   physics: PhysicsWorld,
   map: ArenaMap,
-  terrain: TerrainGenerator = TerrainGenerator.fromMap(map)
+  terrain: TerrainGenerator = TerrainGenerator.fromMap(map),
+  /**
+   * Landschaft als globales Heightfield eintragen.
+   *
+   * Der Server braucht es (eine Welt, alle Spieler). Der Client laesst es aus:
+   * dort baut `ChunkManager` pro geladenem Chunk ein eigenes Heightfield.
+   */
+  includeTerrain = true
 ): number {
-  physics.addTerrain(terrain);
-  let count = 1;
+  if (includeTerrain) physics.addTerrain(terrain);
+  let count = includeTerrain ? 1 : 0;
 
   for (const crate of map.crates) {
     physics.addCrate({ ...crate, y: crate.y + terrain.getHeightAt(crate.x, crate.z) });

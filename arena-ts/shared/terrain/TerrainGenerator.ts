@@ -29,6 +29,7 @@ import {
   type BuildPieceType,
 } from '../building/BuildingConfig';
 import type { ArenaMap, MapLane } from '../map/MapTemplates';
+import { fbm, lerp, smoothStep } from '../world/Noise';
 
 /** Stuetzpunkte je Kante: 64 Zellen = 65 x 65 Hoehen. */
 export const TERRAIN_RESOLUTION = 64;
@@ -55,16 +56,6 @@ export const TERRAIN = {
 
 const DEG = Math.PI / 180;
 
-/** Glatte Interpolation 0..1 (smoothstep). */
-function smoothStep(t: number): number {
-  const clamped = Math.min(1, Math.max(0, t));
-  return clamped * clamped * (3 - 2 * clamped);
-}
-
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
 /** Abstand eines Punktes zu einer Strecke in der XZ-Ebene. */
 function distanceToSegment(
   px: number,
@@ -81,46 +72,6 @@ function distanceToSegment(
   return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
 }
 
-/** 32-Bit-Hash fuer das Value-Noise - deterministisch und ohne Allokation. */
-function hashLattice(seed: number, ix: number, iz: number): number {
-  let hash = (seed ^ Math.imul(ix | 0, 0x27d4eb2d) ^ Math.imul(iz | 0, 0x165667b1)) >>> 0;
-  hash = Math.imul(hash ^ (hash >>> 15), 0x85ebca6b) >>> 0;
-  hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35) >>> 0;
-  return ((hash ^ (hash >>> 16)) >>> 0) / 4294967296;
-}
-
-/** Value-Noise in [-1, 1]. */
-function valueNoise(seed: number, x: number, z: number): number {
-  const ix = Math.floor(x);
-  const iz = Math.floor(z);
-  const fx = smoothStep(x - ix);
-  const fz = smoothStep(z - iz);
-
-  const a = hashLattice(seed, ix, iz);
-  const b = hashLattice(seed, ix + 1, iz);
-  const c = hashLattice(seed, ix, iz + 1);
-  const d = hashLattice(seed, ix + 1, iz + 1);
-
-  return lerp(lerp(a, b, fx), lerp(c, d, fx), fz) * 2 - 1;
-}
-
-/** Multi-Oktaven-Noise in [-1, 1]; jede Oktave ist halb so stark und doppelt so fein. */
-function fbm(seed: number, x: number, z: number, octaves = 4): number {
-  let total = 0;
-  let amplitude = 1;
-  let frequency = 1;
-  let norm = 0;
-
-  for (let octave = 0; octave < octaves; octave += 1) {
-    total += amplitude * valueNoise(seed + octave * 1013, x * frequency, z * frequency);
-    norm += amplitude;
-    amplitude *= 0.5;
-    frequency *= 2.07;
-  }
-
-  return norm > 0 ? total / norm : 0;
-}
-
 export interface TerrainOptions {
   halfSize?: number;
   resolution?: number;
@@ -128,6 +79,19 @@ export interface TerrainOptions {
   minHeight?: number;
   /** Felsruecken sofort erzeugen (aus = erst nach dem Einebnen) */
   cliffs?: boolean;
+  /**
+   * Eigene Hoehenfunktion (offene Welt).
+   *
+   * Ohne Angabe entsteht die sanfte Werkzeug-Landschaft der 120-m-Karte. Der
+   * Weltgenerator setzt hier sein Gebirgsmodell ein - Sampling, Einebnung,
+   * Steigungsmessung und Rapier-Reihenfolge bleiben dieselben.
+   */
+  shaper?: (x: number, z: number) => number;
+  /** Abstand zur Kante, ab dem auf `edgeHeight` ausgelaufen wird */
+  rimFadeStart?: number;
+  rimFadeEnd?: number;
+  /** Hoehe am Kartenrand (0 = Wasserspiegel) */
+  edgeHeight?: number;
 }
 
 /**
@@ -144,6 +108,11 @@ export class TerrainGenerator {
   public readonly cellSize: number;
   public readonly maxHeight: number;
   public readonly minHeight: number;
+  /** Eigene Hoehenfunktion der offenen Welt (null = Werkzeugkarte) */
+  private readonly shaper: ((x: number, z: number) => number) | null;
+  private readonly rimFadeStart: number;
+  private readonly rimFadeEnd: number;
+  private readonly edgeHeight: number;
 
   /** Stuetzwerte, Index = iz * samples + ix (ix entlang X, iz entlang Z) */
   private readonly heights: Float32Array;
@@ -160,6 +129,10 @@ export class TerrainGenerator {
     this.cellSize = (this.halfSize * 2) / this.resolution;
     this.maxHeight = options.maxHeight ?? TERRAIN.maxHeight;
     this.minHeight = options.minHeight ?? TERRAIN.minHeight;
+    this.shaper = options.shaper ?? null;
+    this.rimFadeStart = options.rimFadeStart ?? TERRAIN.rimFadeStart;
+    this.rimFadeEnd = options.rimFadeEnd ?? TERRAIN.rimFadeEnd;
+    this.edgeHeight = options.edgeHeight ?? 0;
 
     this.heights = new Float32Array(this.samples * this.samples);
     this.flattened = new Uint8Array(this.samples * this.samples);
@@ -175,6 +148,33 @@ export class TerrainGenerator {
    * zum Kartenrand hin auf 0 auslaeuft.
    */
   private bakeBaseHeight(): void {
+    // Offene Welt: die Hoehenfunktion des Weltgenerators liefert bereits Meter.
+    // Nur der Rand wird weich auf `edgeHeight` gezogen, damit die Karte nicht
+    // als Wand in der Luft endet.
+    if (this.shaper) {
+      const shaper = this.shaper;
+      const fadeSpan = Math.max(0.01, this.rimFadeEnd - this.rimFadeStart);
+
+      for (let iz = 0; iz < this.samples; iz += 1) {
+        const z = -this.halfSize + iz * this.cellSize;
+
+        for (let ix = 0; ix < this.samples; ix += 1) {
+          const x = -this.halfSize + ix * this.cellSize;
+          const edge = Math.min(this.halfSize - Math.abs(x), this.halfSize - Math.abs(z));
+          const rim = smoothStep((edge - this.rimFadeStart) / fadeSpan);
+
+          const height = shaper(x, z);
+          const faded = this.edgeHeight + (height - this.edgeHeight) * rim;
+
+          this.heights[iz * this.samples + ix] = Math.min(
+            this.maxHeight,
+            Math.max(this.minHeight, faded)
+          );
+        }
+      }
+      return;
+    }
+
     // Grundwellenlaenge: ~30 m. Vier Oktaven ergeben grosse Huegel plus
     // kleinere Kuppen - feiner als ~4 m waere auf dem 1,875-m-Raster nur Rauschen.
     const baseScale = 1 / 30;
@@ -204,7 +204,7 @@ export class TerrainGenerator {
         // Rand: Startring und Kartenkante bleiben flach
         const edge = Math.min(this.halfSize - Math.abs(x), this.halfSize - Math.abs(z));
         const rim = smoothStep(
-          (edge - TERRAIN.rimFadeStart) / (TERRAIN.rimFadeEnd - TERRAIN.rimFadeStart)
+          (edge - this.rimFadeStart) / Math.max(0.01, this.rimFadeEnd - this.rimFadeStart)
         );
 
         height *= rim;
@@ -425,7 +425,13 @@ export class TerrainGenerator {
    * Bauwerke, Truhen und Spawnpunkte stehen deshalb exakt so, wie sie gebaut
    * wurden.
    */
-  public flattenArea(x: number, z: number, radius: number, falloff: number = TERRAIN.flattenFalloff): number {
+  public flattenArea(
+    x: number,
+    z: number,
+    radius: number,
+    falloff: number = TERRAIN.flattenFalloff,
+    targetY = 0
+  ): number {
     const inner = Math.max(0.5, radius);
     const blend = Math.max(0.01, falloff);
     const outer = inner + blend;
@@ -447,11 +453,15 @@ export class TerrainGenerator {
 
         const weight = distance <= inner ? 1 : smoothStep((outer - distance) / blend);
         const index = iz * this.samples + ix;
-        this.heights[index] = lerp(this.heights[index]!, 0, weight);
+        this.heights[index] = lerp(this.heights[index]!, targetY, weight);
         if (weight >= 0.5) this.flattened[index] = 1;
         touched += 1;
       }
     }
+
+    // Die Einebnung selbst steht exakt auf der Zielhoehe - die Interpolation
+    // allein laesst an den Stuetzpunkten Rundungsreste stehen.
+    this.snapToTarget(x - inner, x + inner, z - inner, z + inner, targetY);
 
     return touched;
   }
@@ -462,7 +472,8 @@ export class TerrainGenerator {
     maxX: number,
     minZ: number,
     maxZ: number,
-    falloff: number = TERRAIN.flattenFalloff
+    falloff: number = TERRAIN.flattenFalloff,
+    targetY = 0
   ): number {
     const blend = Math.max(0.01, falloff);
 
@@ -485,13 +496,42 @@ export class TerrainGenerator {
 
         const weight = distance <= 0 ? 1 : smoothStep((blend - distance) / blend);
         const index = iz * this.samples + ix;
-        this.heights[index] = lerp(this.heights[index]!, 0, weight);
+        this.heights[index] = lerp(this.heights[index]!, targetY, weight);
         if (weight >= 0.5) this.flattened[index] = 1;
         touched += 1;
       }
     }
 
+    this.snapToTarget(minX, maxX, minZ, maxZ, targetY);
+
     return touched;
+  }
+
+  /** Stuetzpunkte innerhalb eines Rechtecks exakt auf eine Hoehe setzen. */
+  private snapToTarget(
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number,
+    targetY: number
+  ): void {
+    const startIx = this.indexFor(minX);
+    const endIx = this.indexFor(maxX);
+    const startIz = this.indexFor(minZ);
+    const endIz = this.indexFor(maxZ);
+
+    for (let iz = startIz; iz <= endIz; iz += 1) {
+      const pz = -this.halfSize + iz * this.cellSize;
+      if (pz < minZ || pz > maxZ) continue;
+
+      for (let ix = startIx; ix <= endIx; ix += 1) {
+        const px = -this.halfSize + ix * this.cellSize;
+        if (px < minX || px > maxX) continue;
+
+        this.heights[iz * this.samples + ix] = targetY;
+        this.flattened[iz * this.samples + ix] = 1;
+      }
+    }
   }
 
   // --- Intern ------------------------------------------------------------

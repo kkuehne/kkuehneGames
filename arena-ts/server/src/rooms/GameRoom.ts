@@ -2,6 +2,7 @@
 import { Room } from '@colyseus/core';
 
 import {
+  OPEN_WORLD,
   NETWORK,
   PLAYER,
   PLAYER_COLORS,
@@ -15,12 +16,15 @@ import { clamp, randomSpawnFrom } from '@arena/shared/utils/ArenaMath';
 import {
   buildMapChests,
   buildMapPhysics,
-  describeMap,
-  generateArenaMap,
   normalizeSeed,
   randomMapSeed,
 } from '@arena/shared/map/MapGenerator';
 import type { ArenaMap } from '@arena/shared/map/MapTemplates';
+import {
+  describeWorld,
+  generateOpenWorld,
+  type OpenWorld,
+} from '@arena/shared/world/WorldGenerator';
 import {
   TerrainGenerator,
   groundHeightAt,
@@ -105,6 +109,13 @@ export interface JoinOptions {
   unlockAll?: boolean;
   /** Fester Karten-Seed (Tests, Wiederholung einer Karte); sonst zufaellig */
   seed?: number;
+  /**
+   * Nur fuer Tests und Werkzeuge: alle Bots rechnen, auch weit weg vom
+   * Spieler (schaltet die Interessen-Zonen ab).
+   */
+  allBotsActive?: boolean;
+  /** Ohne Zeitlimit spielen: kein Rundentimer, die Karte bleibt stehen */
+  endless?: boolean;
   /** Charakter-Skin: 'ranger' | 'cyber' | 'heavy' | 'scout' */
   skinId?: string;
   /** Akzentfarbe: 'cyan' | 'yellow' | 'magenta' | 'lime' | 'orange' | 'violet' */
@@ -118,8 +129,34 @@ export interface SetDifficultyMessage {
   difficulty: string;
 }
 
+/** Nachricht zum Setzen der Bot-Zahl (0 .. 24). */
+export interface SetBotsMessage {
+  count: number;
+}
+
+/** Nachricht zum Ein-/Ausschalten des Endlosmodus. */
+export interface SetEndlessMessage {
+  endless: boolean;
+}
+
 const isFiniteNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
+
+/**
+ * Interessen-Zonen der offenen Welt.
+ *
+ * Innerhalb von `botRadius` um einen Menschen rechnet ein Bot alles (Sensorik,
+ * Zustandsautomat, Physik). Ausserhalb schlaeft er: kein Raycast, keine
+ * Wegfindung, kein Physikschritt. Bei 480 m Kantenlaenge ist das der
+ * Unterschied zwischen "laeuft" und "ruckelt".
+ */
+const WORLD_ACTIVITY = {
+  botRadius: 130,
+  /** So oft wird die Naehe neu bestimmt (ms) */
+  refreshMs: 100,
+  /** Statistik-Log alle ... ms */
+  statsMs: 10_000,
+} as const;
 
 /**
  * GameRoom - die Spielregeln.
@@ -135,11 +172,13 @@ export class GameRoom extends Room<GameState> {
   private readonly nav = new NavGrid(WORLD.halfSize);
   private readonly bots = new BotManager();
   /** Aktuelle Karte (Seed-generiert) - Server und Client bauen identisch daraus */
-  private map: ArenaMap = generateArenaMap(1);
+  private map!: ArenaMap;
+  /** Offene Welt der aktuellen Runde (Landschaft, Festungen, Sprungpads) */
+  private openWorld!: OpenWorld;
   /** Landschaft der aktuellen Karte (Heightfield, Hoehen, Plateaus) */
-  private terrain: TerrainGenerator = TerrainGenerator.fromMap(this.map);
+  private terrain!: TerrainGenerator;
   /** Baeume, Felsen und Gras derselben Karte */
-  private foliage: readonly FoliageInstance[] = generateFoliage(this.map, this.terrain);
+  private foliage: readonly FoliageInstance[] = [];
   private physics: PhysicsWorld | null = null;
   private loot!: LootManager;
   private readonly characterHandles = new Map<string, CharacterHandle>();
@@ -152,12 +191,22 @@ export class GameRoom extends Room<GameState> {
   private joinedCount = 0;
   /** Testmodus: alle Waffen frei (Join-Option `unlockAll`) */
   private unlockAll = false;
+  /** Testmodus: Interessen-Zonen der Bots aus (Join-Option `allBotsActive`) */
+  private allBotsActive = false;
+  /** Endlosmodus: kein Rundentimer (`roundEndsAt` bleibt 0) */
+  private endless = false;
   /** Eine neue Runde wurde angefordert - wird im naechsten Tick ausgefuehrt */
   private roundRequested = false;
+  /** Bots in der Naehe eines Spielers - nur die rechnen ihren Zustandsautomaten */
+  private readonly awakeBots = new Set<string>();
+  private lastActivityAt = 0;
+  private lastStatsAt = 0;
 
   public override async onCreate(options: JoinOptions = {}): Promise<void> {
     this.setState(new GameState());
     this.unlockAll = options.unlockAll === true;
+    this.allBotsActive = options.allBotsActive === true;
+    this.endless = options.endless === true;
     this.maxClients = ROOM.maxClients;
     this.setPatchRate(1000 / ROOM.patchRateHz);
     this.setSimulationInterval((deltaMs) => this.simulate(deltaMs / 1000), 1000 / ROOM.simulationHz);
@@ -183,10 +232,21 @@ export class GameRoom extends Room<GameState> {
     this.bots.setDifficulty(difficulty);
     this.state.difficulty = difficulty;
     this.bots.spawnAll(this.state, botCount, this.map.botSpawns);
+    this.state.bots = this.bots.count;
+
+    // Bots starten auf dem Gelaende, nicht auf Hoehe 0: die Welt hat Berge,
+    // ein Bot bei y = 0 wuerde in der Festung im Boden stecken.
+    this.state.players.forEach((player) => {
+      if (!player.isBot) return;
+      const groundY = groundHeightAt(this.terrain, player.x, player.z);
+      player.y = groundY;
+      this.bots.relocate(player.id, player.x, player.z, groundY);
+    });
 
     this.state.round = 1;
-    this.state.roundEndsAt = Date.now() + ROUND.lengthMs;
-    console.log(`[GameRoom] Runde 1 startet - ${describeMap(this.map)}`);
+    this.state.endless = this.endless;
+    this.state.roundEndsAt = this.endless ? 0 : Date.now() + ROUND.lengthMs;
+    console.log(`[GameRoom] Runde 1 startet - ${describeWorld(this.openWorld)}`);
 
     this.onMessage('state', (client: Client, message: PlayerStateMessage) => {
       this.handleState(client, message);
@@ -219,6 +279,18 @@ export class GameRoom extends Room<GameState> {
       this.handleSetDifficulty(client, message);
     });
 
+    // Bot-Zahl zur Laufzeit - damit `?bots=` auch beim Beitritt in einen
+    // bestehenden Raum wirkt.
+    this.onMessage('set-bots', (client: Client, message: SetBotsMessage) => {
+      this.handleSetBots(client, message);
+    });
+
+    // Zeitlimit an/aus - der Rundentimer ist die einzige Stelle, die die Karte
+    // von selbst neu wuerfelt.
+    this.onMessage('set-endless', (client: Client, message: SetEndlessMessage) => {
+      this.handleSetEndless(client, message);
+    });
+
     // E-Taste: Truhe in Reichweite oeffnen
     this.onMessage('interact', (client: Client) => {
       this.handleInteract(client);
@@ -240,12 +312,14 @@ export class GameRoom extends Room<GameState> {
    * werden verworfen - die Aufrufer erzeugen die Kapseln danach neu.
    */
   private rebuildWorld(seed: number): void {
-    this.map = generateArenaMap(seed);
+    // Eine Funktion fuer Server und Client: dieselbe Welt, dieselben Hoehen,
+    // dieselben Festungen. `generateOpenWorld` liefert Karte **und** Landschaft,
+    // weil die Plateaus aus der Hoehenkarte kommen muessen.
+    this.openWorld = generateOpenWorld(seed);
+    this.map = this.openWorld.map;
     this.state.mapSeed = this.map.seed;
 
-    // Landschaft und Vegetation gehoeren zur Karte. Beide entstehen aus dem
-    // Seed, damit der Client exakt dieselben Hoehen und Baeume baut.
-    this.terrain = TerrainGenerator.fromMap(this.map);
+    this.terrain = this.openWorld.terrain;
     this.foliage = generateFoliage(this.map, this.terrain);
     this.building.setTerrain(this.terrain);
 
@@ -262,15 +336,32 @@ export class GameRoom extends Room<GameState> {
     addFoliageColliders(physics, this.foliage);
     this.physics = physics;
 
-    // Navigationsraster: 2-m-Zellen, Boden + alle Decks, Rampen als Kanten,
-    // steile Gelaendekanten und Baumsstaemme als Sperren
-    this.nav.rebuild(this.map.crates, this.map.blockers, {
-      decks: this.map.decks,
-      ramps: this.map.ramps,
+    // Navigationsraster: 2-m-Zellen ueber die ganze 480-m-Welt, steile
+    // Gelaendekanten und Baumstaemme als Sperren.
+    //
+    // Die Decks und Rampen der vier Festungen werden bewusst **nicht** als
+    // Nav-Ebenen eingetragen: 4 Bauwerke mit eigenen Plateaus ergaeben ueber
+    // 20 Ebenen mit fast gleichen Hoehen, und `layerForY` wuerde Bots auf die
+    // falsche Festung setzen. Bots laufen deshalb im Hof und auf dem Gelaende;
+    // Mauern, Tuerme und Rampen sind fuer sie echte Collider.
+    // Rampenkoerper sind am Boden kein Standplatz. Ohne diesen Eintrag schickt
+    // A* Bots mitten durch die Schraege, wo die Physik sie festhaelt.
+    const rampBlockers = this.map.ramps.map((ramp) => ({
+      minX: Math.min(ramp.low.x, ramp.high.x) - ramp.width / 2,
+      maxX: Math.max(ramp.low.x, ramp.high.x) + ramp.width / 2,
+      minZ: Math.min(ramp.low.z, ramp.high.z) - ramp.width / 2,
+      maxZ: Math.max(ramp.low.z, ramp.high.z) + ramp.width / 2,
+    }));
+
+    this.nav.rebuild(this.map.crates, [...this.map.blockers, ...rampBlockers], {
+      decks: [],
+      ramps: [],
       terrain: this.terrain,
       foliage: this.foliage,
-      lanes: this.map.lanes,
+      lanes: [],
     });
+
+    this.awakeBots.clear();
   }
 
   /**
@@ -334,14 +425,15 @@ export class GameRoom extends Room<GameState> {
     });
 
     this.state.round += 1;
-    this.state.roundEndsAt = now + ROUND.lengthMs;
+    this.state.endless = this.endless;
+    this.state.roundEndsAt = this.endless ? 0 : now + ROUND.lengthMs;
 
     this.broadcast('round-started', {
       seed: this.state.mapSeed,
       round: this.state.round,
     });
 
-    console.log(`[GameRoom] Runde ${this.state.round} - ${describeMap(this.map)}`);
+    console.log(`[GameRoom] Runde ${this.state.round} - ${describeWorld(this.openWorld)}`);
   }
 
   public override onJoin(client: Client, options: JoinOptions = {}): void {
@@ -440,7 +532,9 @@ export class GameRoom extends Room<GameState> {
 
     if (isFiniteNumber(message.x)) player.x = clamp(message.x, -WORLD.halfSize, WORLD.halfSize);
     // Untergrenze: die Landschaft hat Senken bis etwa -1,4 m
-    if (isFiniteNumber(message.y)) player.y = clamp(message.y, -4, 24);
+    // Seegrund bis Gipfel: -18 .. 90 m. Die Welt ist 480 m gross und hat
+    // Berge ueber 50 m - die alte Klemmung haette dort abgeschnitten.
+    if (isFiniteNumber(message.y)) player.y = clamp(message.y, -18, 90);
     if (isFiniteNumber(message.z)) player.z = clamp(message.z, -WORLD.halfSize, WORLD.halfSize);
     if (isFiniteNumber(message.ry)) player.ry = message.ry;
 
@@ -541,6 +635,51 @@ export class GameRoom extends Room<GameState> {
       name: preset.name,
       byId: client.sessionId,
     });
+  }
+
+  /**
+   * Bot-Zahl setzen: fehlende kommen dazu, ueberzaehlige gehen.
+   *
+   * Im Heimnetz darf das jeder im Raum - die Zahl steht danach im Zustand und
+   * wird als Ereignis gemeldet, damit alle Clients sie anzeigen koennen.
+   */
+  private handleSetBots(client: Client, message: SetBotsMessage): void {
+    if (!this.state.players.has(client.sessionId)) return;
+    if (!message || !isFiniteNumber(message.count)) return;
+
+    const count = Math.max(0, Math.min(24, Math.floor(message.count)));
+    const actual = this.bots.setCount(this.state, count, this.map.botSpawns, this.physics);
+    if (actual === this.state.bots) return;
+
+    this.state.bots = actual;
+    this.broadcast('bots-changed', { count: actual, byId: client.sessionId });
+    console.log(`[GameRoom] Bot-Zahl auf ${actual} gesetzt (${client.sessionId})`);
+  }
+
+  /**
+   * Endlosmodus schalten.
+   *
+   * Aus heisst: die laufende Runde bekommt wieder ein Zeitlimit ab jetzt. An
+   * heisst: `roundEndsAt = 0` - der Timer ist aus, nichts wuerfelt die Karte
+   * von selbst neu. Eine neue Runde per `new-round` geht weiterhin.
+   */
+  private handleSetEndless(client: Client, message: SetEndlessMessage): void {
+    if (!this.state.players.has(client.sessionId)) return;
+    if (!message || typeof message.endless !== 'boolean') return;
+
+    this.endless = message.endless;
+    this.state.endless = message.endless;
+    this.state.roundEndsAt = message.endless ? 0 : Date.now() + ROUND.lengthMs;
+
+    this.broadcast('round-mode-changed', {
+      endless: message.endless,
+      roundEndsAt: this.state.roundEndsAt,
+      byId: client.sessionId,
+    });
+
+    console.log(
+      `[GameRoom] ${message.endless ? 'Endlosmodus an' : `Runde endet in ${ROUND.lengthMs / 1000} s`} (${client.sessionId})`
+    );
   }
 
   /** Baut ein Bauteil, wenn das Rasterfeld frei ist. */
@@ -808,18 +947,99 @@ export class GameRoom extends Room<GameState> {
       this.respawn(player);
     });
 
-    // KI-Gegner bewegen sich mit derselben Physik wie der Spieler
-    this.bots.update(now, deltaSeconds, {
-      state: this.state,
-      physics,
-      nav: this.nav,
-      ownedPieces: (botId) => this.pieceCountByOwner.get(botId) ?? 0,
-      spawnProjectile: (ownerId, owner, shot) => this.spawnProjectile(ownerId, owner, shot),
-      requestBuild: (botId, type, gridX, gridY, gridZ, rotationY) =>
-        this.placePiece(botId, { type, gridX, gridY, gridZ, rotationY }) === null,
+    // Interesse: nur Bots in der Naehe eines Menschen rechnen ihren
+    // Zustandsautomaten. Der Rest schlaeft, bis jemand vorbeikommt.
+    this.updateActivity(now);
+
+    if (this.awakeBots.size > 0) {
+      this.bots.update(now, deltaSeconds, {
+        state: this.state,
+        physics,
+        nav: this.nav,
+        ownedPieces: (botId) => this.pieceCountByOwner.get(botId) ?? 0,
+        spawnProjectile: (ownerId, owner, shot) => this.spawnProjectile(ownerId, owner, shot),
+        requestBuild: (botId, type, gridX, gridY, gridZ, rotationY) =>
+          this.placePiece(botId, { type, gridX, gridY, gridZ, rotationY }) === null,
+        awake: (botId) => this.awakeBots.has(botId),
+      });
+    }
+
+    // Physik nur, wenn es etwas zu rechnen gibt: ohne Menschen im Raum und
+    // ohne fliegende Projektile gibt es keinen Grund fuer einen Schritt.
+    if (physics && this.physicsNeeded()) physics.step(deltaSeconds);
+
+    this.logStats(now);
+  }
+
+  /**
+   * Interessen-Zonen der Bots.
+   *
+   * Ein Bot in der Naehe eines Menschen wird voll gerechnet. Weit entfernte
+   * Bots bleiben stehen - ihre Schema-Werte aendern sich nicht, der Client
+   * merkt keinen Unterschied, bis jemand in ihre Naehe kommt. Die Pruefung
+   * laeuft mit 10 Hz, das reicht fuer einen Radius von 130 m spielend.
+   */
+  private updateActivity(now: number): void {
+    if (now - this.lastActivityAt < WORLD_ACTIVITY.refreshMs) return;
+    this.lastActivityAt = now;
+
+    this.awakeBots.clear();
+
+    const humans: Player[] = [];
+    this.state.players.forEach((player) => {
+      if (!player.isBot && player.alive) humans.push(player);
     });
 
-    physics?.step(deltaSeconds);
+    if (humans.length === 0) return;
+
+    for (const bot of this.bots.controllers) {
+      const player = bot.player;
+      if (!player.alive) continue;
+
+      if (this.allBotsActive) {
+        this.awakeBots.add(player.id);
+        continue;
+      }
+
+      const near = humans.some(
+        (human) => Math.hypot(human.x - player.x, human.z - player.z) <= WORLD_ACTIVITY.botRadius
+      );
+      if (near) this.awakeBots.add(player.id);
+    }
+  }
+
+  /** Muss die Physik in diesem Tick laufen? */
+  private physicsNeeded(): boolean {
+    if (this.awakeBots.size > 0) return true;
+    if (this.state.projectiles.size > 0) return true;
+    if (this.state.buildings.size > 0) return true;
+
+    // Ohne Menschen ist eine Kapselbewegung nicht noetig - dann darf der
+    // Schritt ausfallen (leerer Raum, nur schlafende Bots).
+    let humans = 0;
+    this.state.players.forEach((player) => {
+      if (!player.isBot) humans += 1;
+    });
+    return humans > 0;
+  }
+
+  /** Alle 10 s ein kurzer Blick auf die Last - ohne Log-Spam. */
+  private logStats(now: number): void {
+    if (now - this.lastStatsAt < WORLD_ACTIVITY.statsMs) return;
+    this.lastStatsAt = now;
+
+    let humans = 0;
+    let bots = 0;
+    this.state.players.forEach((player) => {
+      if (player.isBot) bots += 1;
+      else humans += 1;
+    });
+
+    console.log(
+      `[GameRoom] ${ROOM.simulationHz} Hz · ${humans} Spieler · ` +
+        `${this.awakeBots.size}/${bots} Bots aktiv · ` +
+        `${this.state.projectiles.size} Projektile · ${this.physics?.colliderCount ?? 0} Collider`
+    );
   }
 
   /** Bauteil per ID beschaedigen (Treffer kam aus einem Raycast). */
@@ -927,7 +1147,9 @@ export class GameRoom extends Room<GameState> {
     return (
       Math.abs(projectile.x) > WORLD.halfSize ||
       Math.abs(projectile.z) > WORLD.halfSize ||
-      projectile.y < 0 ||
+      // Seen liegen unter 0 - ein Schuss ins Wasser darf nicht verschwinden,
+      // bevor er den Grund erreicht.
+      projectile.y < OPEN_WORLD.lakeDepth - 6 ||
       projectile.y > PROJECTILE.maxHeight
     );
   }

@@ -167,6 +167,18 @@ export class BotController {
   }
 
   /**
+   * Bot aus der laufenden Welt nehmen (Bot-Zahl zur Laufzeit senken).
+   *
+   * Anders als `resetWorld()` wird hier die Kapsel wirklich aus der Physik
+   * entfernt - sonst bliebe ein unsichtbarer Collider stehen, an dem Spieler
+   * und Schuesse haengen bleiben.
+   */
+  public detach(physics: PhysicsWorld | null): void {
+    if (this.character && physics) physics.removeCollider(this.character.collider);
+    this.resetWorld();
+  }
+
+  /**
    * Neue Physikwelt (Rundenwechsel): Kapsel **und** Sensorik verwerfen.
    * `BotPerception` haelt eine Referenz auf die alte Rapier-Welt.
    */

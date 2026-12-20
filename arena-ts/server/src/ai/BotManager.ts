@@ -54,6 +54,11 @@ export interface BotWorldUpdate {
     gridZ: number,
     rotationY: number
   ) => boolean;
+  /**
+   * Interessen-Zone: nur Bots, fuer die das `true` liefert, werden gerechnet.
+   * Ohne Angabe rechnen alle (Werkzeuge und Tests).
+   */
+  awake?: (botId: string) => boolean;
 }
 
 /**
@@ -66,6 +71,8 @@ export class BotManager {
   private readonly bots = new Map<string, BotController>();
   private readonly configs: readonly BotSpawnConfig[];
   private difficultyId: BotDifficultyId;
+  /** Wie viele Bots insgesamt erzeugt wurden - IDs werden nie wiederverwendet */
+  private spawned = 0;
 
   constructor(
     configs: readonly BotSpawnConfig[] = DEFAULT_BOTS,
@@ -107,32 +114,75 @@ export class BotManager {
     for (let index = 0; index < wanted; index += 1) {
       const id = `bot-${index + 1}`;
       if (this.bots.has(id)) continue;
-
-      const config = this.configs[index % this.configs.length]!;
-      const spawn = this.spawnFor(spawns, index);
-
-      const bot = new BotController({
-        id,
-        name: wanted > this.configs.length ? `${config.name} ${index + 1}` : config.name,
-        spawnX: spawn.x,
-        spawnZ: spawn.z,
-        weaponId: config.weaponId,
-        difficulty: this.difficultyId,
-        // Reihenfolge: Name zuerst, dann die Angaben der Bot-Liste
-        look: normalizeSkinConfig({ ...skinForBotName(config.name), ...config.look }),
-      });
-
-      this.bots.set(id, bot);
-      state.players.set(id, bot.player);
-
-      console.log(
-        `[BotManager] ${bot.player.name} betritt die Arena (${bot.weaponName}, Skin ${bot.player.skinId})`
-      );
+      this.spawnOne(state, index, spawns);
     }
+
+    this.spawned = Math.max(this.spawned, wanted);
+  }
+
+  /**
+   * Bot-Zahl zur Laufzeit setzen.
+   *
+   * Fehlende Bots kommen dazu (mit versetztem Startpunkt), ueberzaehlige
+   * verlassen den Raum inklusive Kapsel. Damit wirkt `?bots=` auch dann, wenn
+   * der Raum schon von jemand anderem erstellt wurde.
+   */
+  public setCount(
+    state: GameState,
+    count: number,
+    spawns: readonly SpawnPoint[],
+    physics: PhysicsWorld | null
+  ): number {
+    const wanted = Math.max(0, Math.min(24, Math.floor(count)));
+
+    // Ueberzaehlige zuerst - die zuletzt erzeugten fliegen raus
+    const ids = [...this.bots.keys()].sort((a, b) => numberSuffix(b) - numberSuffix(a));
+    while (this.bots.size > wanted && ids.length > 0) {
+      const id = ids.shift()!;
+      this.bots.get(id)?.detach(physics);
+      this.bots.delete(id);
+      state.players.delete(id);
+    }
+
+    while (this.bots.size < wanted) {
+      this.spawnOne(state, this.spawned, spawns);
+      this.spawned += 1;
+    }
+
+    return this.bots.size;
+  }
+
+  /** Einen einzelnen Bot erzeugen und in den Zustand eintragen. */
+  private spawnOne(state: GameState, index: number, spawns: readonly SpawnPoint[]): void {
+    const id = `bot-${index + 1}`;
+    if (this.bots.has(id)) return;
+
+    const config = this.configs[index % this.configs.length]!;
+    const spawn = this.spawnFor(spawns, index);
+
+    const bot = new BotController({
+      id,
+      name: index >= this.configs.length ? `${config.name} ${index + 1}` : config.name,
+      spawnX: spawn.x,
+      spawnZ: spawn.z,
+      weaponId: config.weaponId,
+      difficulty: this.difficultyId,
+      // Reihenfolge: Name zuerst, dann die Angaben der Bot-Liste
+      look: normalizeSkinConfig({ ...skinForBotName(config.name), ...config.look }),
+    });
+
+    this.bots.set(id, bot);
+    state.players.set(id, bot.player);
+
+    console.log(
+      `[BotManager] ${bot.player.name} betritt die Arena (${bot.weaponName}, Skin ${bot.player.skinId})`
+    );
   }
 
   public update(now: number, deltaSeconds: number, world: BotWorldUpdate): void {
     for (const bot of this.bots.values()) {
+      if (world.awake && !world.awake(bot.player.id)) continue;
+
       bot.update(now, deltaSeconds, {
         players: () => [...world.state.players.values()],
         physics: world.physics,
@@ -173,7 +223,22 @@ export class BotManager {
   /** Startpunkt aus der Karte; ohne Liste in der Mitte. */
   private spawnFor(spawns: readonly SpawnPoint[], index: number): SpawnPoint {
     if (spawns.length === 0) return { x: 0, z: 0 };
-    return spawns[(index * 3 + 1) % spawns.length] ?? spawns[0]!;
+
+    // Reihum: zwei Bots auf demselben Punkt wuerden sich gegenseitig
+    // blockieren (kinematische Kapseln schieben sich nicht weg).
+    const base = spawns[index % spawns.length] ?? spawns[0]!;
+    const round = Math.floor(index / spawns.length);
+    if (round === 0) return base;
+
+    // Mehr Bots als Startpunkte: den zweiten Kreis versetzt drumherum setzen.
+    // Goldener Winkel, damit sich die Ringe nicht ueberlagern.
+    const angle = round * 2.399963 + index * 0.7;
+    const distance = 2.6 * round;
+
+    return {
+      x: Math.round(base.x + Math.cos(angle) * distance),
+      z: Math.round(base.z + Math.sin(angle) * distance),
+    };
   }
 
   /** Aktueller Zustand eines Bots (fuer Tests und Diagnose). */
@@ -203,4 +268,10 @@ export class BotManager {
     for (const [id] of this.bots) state.players.delete(id);
     this.bots.clear();
   }
+}
+
+/** Zahl am Ende einer Bot-ID ("bot-7" -> 7) fuer die Reihenfolge. */
+function numberSuffix(id: string): number {
+  const value = Number(id.split('-').pop());
+  return Number.isFinite(value) ? value : 0;
 }

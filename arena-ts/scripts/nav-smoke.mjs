@@ -22,10 +22,10 @@ const MIN_DISTANCE = 12;
 /** So lange darf ein lebender Bot hoechstens stehen (ms). */
 const MAX_STALL_MS = 4000;
 /**
- * Kante der gespielten Welt: 120 x 120 m, also 60 m Halbbreite. Der Bot darf
- * den Rand nicht ueberschreiten (vorher 28 m - die feste Alt-Arena).
+ * Kante der gespielten Welt: 480 x 480 m, also 240 m Halbbreite. Der Bot darf
+ * den Rand nicht ueberschreiten (vorher 60 m - die 120-m-Karte).
  */
-const ARENA_LIMIT = 59.4;
+const ARENA_LIMIT = 239.4;
 
 const failures = [];
 
@@ -43,7 +43,14 @@ function check(label, condition, extra) {
 
 async function main() {
   const client = new Client(ENDPOINT);
-  const room = await client.create(ROOM, { name: 'Navigations-Pruefer', bots: 3, difficulty: 'normal' });
+  // `allBotsActive` schaltet die Interessen-Zonen ab: dieser Test prueft die
+  // Navigation aller drei Bots, nicht die Naehe-Regel (die deckt der Smoke-Test ab).
+  const room = await client.create(ROOM, {
+    name: 'Navigations-Pruefer',
+    bots: 3,
+    difficulty: 'normal',
+    allBotsActive: true,
+  });
 
   const startedAt = Date.now();
   while (Date.now() - startedAt < 8000) {

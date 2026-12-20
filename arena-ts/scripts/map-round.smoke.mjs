@@ -66,18 +66,18 @@ try {
   const self = state.players.get(room.sessionId);
   check('eigener Spieler existiert', Boolean(self));
   check(
-    'Startpunkt liegt in der 120-m-Arena',
-    Boolean(self) && Math.abs(self.x) <= 60 && Math.abs(self.z) <= 60,
+    'Startpunkt liegt in der 480-m-Welt',
+    Boolean(self) && Math.abs(self.x) <= 240 && Math.abs(self.z) <= 240,
     self ? `${self.x.toFixed(1)}/${self.z.toFixed(1)}` : ''
   );
 
-  // Goldene Truhe oben auf dem Turm
+  // Vier Festungen mit je vier goldenen Truhen
   const golden = [...state.chests.values()].filter((chest) => chest.tier === 'golden');
-  check('genau eine goldene Truhe', golden.length === 1, `${golden.length}`);
+  check('mehrere goldene Truhen', golden.length >= 8, `${golden.length}`);
   check(
-    'goldene Truhe steht auf der Turmspitze',
-    golden.length === 1 && Math.abs(golden[0].y - 8) < 0.01,
-    golden.length ? `${golden[0].y}` : ''
+    'goldene Truhen stehen auf den Festungen',
+    golden.every((chest) => chest.y > 2),
+    golden.map((chest) => chest.y.toFixed(1)).join(', ')
   );
 
   // Rundenwechsel erzwingen
@@ -106,7 +106,10 @@ try {
   check('Spieler lebt nach dem Wechsel', Boolean(after) && after.alive && after.hp === 100, after ? `hp ${after.hp}` : '');
   check(
     'Spieler steht am neuen Startpunkt',
-    Boolean(after) && Math.hypot(after.x, after.z) > 40 && Math.abs(after.x) <= 60 && Math.abs(after.z) <= 60,
+    Boolean(after) &&
+      Math.hypot(after.x, after.z) > 80 &&
+      Math.abs(after.x) <= 240 &&
+      Math.abs(after.z) <= 240,
     after ? `${after.x.toFixed(1)}/${after.z.toFixed(1)}` : ''
   );
 } catch (error) {

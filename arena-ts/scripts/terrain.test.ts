@@ -43,7 +43,11 @@ const other = TerrainGenerator.fromMap(generateArenaMap(SEED + 1));
 console.log('-- Hoehenkarte --');
 
 check('65 x 65 Stuetzpunkte', terrain.samples === TERRAIN_RESOLUTION + 1, `${terrain.samples}`);
-check('Stuetzweite passt zur Karte', Math.abs(terrain.cellSize * terrain.resolution - WORLD.size) < 1e-9, `${terrain.cellSize.toFixed(3)} m`);
+check(
+  'Stuetzweite passt zur Karte',
+  Math.abs(terrain.cellSize * terrain.resolution - map.halfSize * 2) < 1e-9,
+  `${terrain.cellSize.toFixed(3)} m`
+);
 
 check(
   'gleicher Seed liefert dieselben Hoehen',
@@ -211,8 +215,17 @@ check(
 
 // Der alte flache Boden lag auf 0. Ein Huegelpunkt muss deutlich darueber liegen.
 const flatWorld = new PhysicsWorld();
-flatWorld.addArenaFloor(WORLD.halfSize);
-const hillPoint = groundPoints.find(([x, z]) => Math.abs(terrain.getHeightAt(x, z)) > 0.5);
+flatWorld.addArenaFloor(map.halfSize);
+
+// Einen echten Huegel suchen (nicht auf die acht freien Punkte beschraenkt)
+let hillPoint = undefined;
+for (let x = -50; x <= 50 && !hillPoint; x += 3.5) {
+  for (let z = -50; z <= 50 && !hillPoint; z += 3.5) {
+    if (Math.abs(terrain.getHeightAt(x, z)) > 0.5 && terrain.getSlopeAt(x, z) <= 0.5) {
+      hillPoint = [x, z];
+    }
+  }
+}
 const flatHit = hillPoint
   ? flatWorld.raycast({ x: hillPoint[0], y: 25, z: hillPoint[1] }, { x: 0, y: -1, z: 0 }, 60)
   : null;
@@ -282,7 +295,7 @@ check('ein Stamm ist fest', trunkHit !== null && trunkHit.y > trees[0].y, trunkH
 console.log('');
 console.log('-- Bot-Navigation --');
 
-const nav = new NavGrid(WORLD.halfSize);
+const nav = new NavGrid(map.halfSize);
 nav.rebuild(map.crates, map.blockers, {
   decks: map.decks,
   ramps: map.ramps,
@@ -344,7 +357,7 @@ check(
   pathHeights.length ? `${Math.min(...pathHeights).toFixed(2)} .. ${Math.max(...pathHeights).toFixed(2)}` : 'leer'
 );
 
-const navFlat = new NavGrid(WORLD.halfSize);
+const navFlat = new NavGrid(map.halfSize);
 navFlat.rebuild(map.crates, map.blockers, { decks: map.decks, ramps: map.ramps });
 check(
   'ohne Gelaende bleibt das Raster wie vorher',

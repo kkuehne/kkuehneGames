@@ -22,7 +22,12 @@ import {
   generateArenaMap,
 } from '../shared/map/MapGenerator.ts';
 import { MAP_HEIGHTS, boxFootprint } from '../shared/map/MapTemplates.ts';
-import { GRID_SIZE, gridCenter, isGridInsideArena } from '../shared/building/BuildingConfig.ts';
+import {
+  GRID_CELLS_HALF,
+  GRID_SIZE,
+  gridCenter,
+  isGridInsideArena,
+} from '../shared/building/BuildingConfig.ts';
 import { PhysicsWorld } from '../shared/physics/PhysicsWorld.ts';
 import { NavGrid } from '../server/src/ai/NavGrid.ts';
 import { findPath } from '../server/src/ai/Pathfinder.ts';
@@ -94,7 +99,12 @@ console.log('');
 console.log('-- Aufbau der Karte --');
 
 check('Karte ist 120 x 120 m', map.halfSize * 2 === 120, `${map.halfSize * 2} m`);
-check('Weltkonstante passt zur Karte', WORLD.size === 120 && WORLD.halfSize === 60);
+// Die Werkzeugkarte bleibt bei 120 m; die gespielte offene Welt ist 480 m.
+check(
+  'Weltkonstante passt zur offenen Welt',
+  WORLD.size === 480 && WORLD.halfSize === 240 && map.halfSize * 2 === 120,
+  `${WORLD.size} m Welt, ${map.halfSize * 2} m Werkzeugkarte`
+);
 check('Bauwerke vorhanden', map.boxes.length >= 60, `${map.boxes.length} Boxen`);
 check('Deckung vorhanden', map.props.length >= 20, `${map.props.length} Props`);
 check('Decks fuer die Navigation', map.decks.length >= 4, `${map.decks.length} Ebenen`);
@@ -247,11 +257,11 @@ check(
 );
 check(
   'ausserhalb der Karte bleibt ausserhalb',
-  !isGridInsideArena(15, 0, 0) &&
-    !isGridInsideArena(0, 0, 15) &&
-    !isGridInsideArena(-16, 0, 0) &&
-    !isGridInsideArena(0, 0, -16),
-  'Feld 15 bzw. -16 liegt neben der Kante'
+  !isGridInsideArena(GRID_CELLS_HALF, 0, 0) &&
+    !isGridInsideArena(0, 0, GRID_CELLS_HALF) &&
+    !isGridInsideArena(-GRID_CELLS_HALF - 1, 0, 0) &&
+    !isGridInsideArena(0, 0, -GRID_CELLS_HALF - 1),
+  `Feld ${GRID_CELLS_HALF} bzw. -${GRID_CELLS_HALF + 1} liegt neben der Kante`
 );
 check('GRID_SIZE passt zur Weltkante', (WORLD.halfSize / GRID_SIZE) % 1 === 0, `${WORLD.halfSize / GRID_SIZE} Felder`);
 
@@ -269,10 +279,15 @@ check('GRID_SIZE passt zur Weltkante', (WORLD.halfSize / GRID_SIZE) % 1 === 0, `
 console.log('');
 console.log('-- Laufwege --');
 
-const nav = new NavGrid(WORLD.halfSize);
+const nav = new NavGrid(map.halfSize); // Werkzeugkarte, nicht die offene Welt
 nav.rebuild(map.crates, map.blockers, { decks: map.decks, ramps: map.ramps });
 
-check('Raster deckt die Karte ab', nav.cols === 60 && nav.rows === 60, `${nav.cols} x ${nav.rows}`);
+const toolCells = Math.ceil((map.halfSize * 2) / 2);
+check(
+  'Raster deckt die Karte ab',
+  nav.cols === toolCells && nav.rows === toolCells,
+  `${nav.cols} x ${nav.rows}`
+);
 check('mehrere Ebenen (Boden + Decks)', nav.layerCount >= 5, `${nav.layerCount}`);
 
 const blockedLaneSamples = [];

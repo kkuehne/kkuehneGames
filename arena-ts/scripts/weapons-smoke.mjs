@@ -60,6 +60,13 @@ async function main() {
   await waitFor('Zustand mit einem Spieler', () => room.state?.players?.size === 1);
   const me = room.state.players.get(room.sessionId);
 
+  // Die offene Welt hat Gelaende und Festungsmauern: fuer die Waffenpruefung
+  // steht der Schuetze im freien Himmel, damit die Projektile wirklich fliegen
+  // (Projektile entstehen an der Spielerposition, nicht am Schuss-Ursprung).
+  const spawn = { x: me.x, y: me.y, z: me.z };
+  room.send('state', { x: spawn.x, y: 80, z: spawn.z, ry: 0 });
+  await waitFor('Schuetze im Himmel', () => me.y > 70);
+
   // --- Sniper -----------------------------------------------------------
   room.send('switch-weapon', { weaponId: 'sniper' });
   await waitFor('Sniper aktiv', () => me.currentWeaponId === 'sniper');
@@ -162,10 +169,18 @@ async function main() {
   check('Raketenwerfer hat drei Schuss', me.ammo === 3, String(me.ammo));
 
   // Zwei Waende: eine im Radius, eine ausserhalb
-  room.send('state', { x: 0, y: 0, z: 0, ry: 0 });
-  await sleep(250);
-  room.send('build', { type: 'wall', gridX: 0, gridY: 0, gridZ: -1, rotationY: 90 });
-  room.send('build', { type: 'wall', gridX: 0, gridY: 0, gridZ: -5, rotationY: 90 });
+  room.send('state', { x: spawn.x, y: spawn.y, z: spawn.z, ry: 0 });
+  await waitFor('zurueck am Boden', () => Math.abs(me.y - spawn.y) < 1);
+
+  // Waende rechts vom Schuetzen (Richtung +X, freie Hofseite), duenne Seite
+  // zum Schuss hin (rotationY 0)
+  const gridX = Math.round(spawn.x / 4);
+  const gridZ = Math.round(spawn.z / 4);
+
+  // Nach innen zeigt der Bergfried - nach aussen (-X) ist bis zur Mauer frei.
+  room.send('build', { type: 'wall', gridX: gridX - 2, gridY: 0, gridZ, rotationY: 0 });
+  // Die zweite Wand liegt weit dahinter (im Bergfried) - sie soll nur stehen bleiben.
+  room.send('build', { type: 'wall', gridX: gridX + 6, gridY: 0, gridZ, rotationY: 0 });
 
   const wallIds = await waitFor(
     'zwei Waende stehen',
@@ -173,14 +188,14 @@ async function main() {
     3000
   );
 
-  const nearWall = wallIds.find((id) => room.state.buildings.get(id).gridZ === -1);
-  const farWall = wallIds.find((id) => room.state.buildings.get(id).gridZ === -5);
+  const nearWall = wallIds.find((id) => room.state.buildings.get(id).gridX === gridX - 2);
+  const farWall = wallIds.find((id) => room.state.buildings.get(id).gridX === gridX + 6);
 
   const destroyedIds = [];
   room.onMessage('build-destroyed', (message) => destroyedIds.push(message.id));
 
   // Rakete geradeaus in die nahe Wand
-  room.send('shoot', shot(me));
+  room.send('shoot', shot(me, { x: -1, y: 0, z: 0 }));
 
   const blast = await waitFor('Explosion', () => explosion, 3000).catch(() => null);
   check('Rakete meldet eine Explosion', blast !== null);

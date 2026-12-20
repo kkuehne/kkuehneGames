@@ -13,7 +13,7 @@
  */
 
 import { PLAYER } from '../config/GameConfig';
-import { MAP, boxFootprint, type ArenaMap } from '../map/MapTemplates';
+import { boxFootprint, type ArenaMap } from '../map/MapTemplates';
 import { SeededRandom } from '../map/MapGenerator';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 
@@ -43,11 +43,18 @@ export interface FoliageInstance {
   readonly height: number;
 }
 
-/** Wie viele Objekte je Art hoechstens entstehen. */
+/**
+ * Wie viele Objekte je Art hoechstens entstehen (Basis: 120-m-Karte).
+ *
+ * Die Zahlen werden mit der Kartenflaeche skaliert - die offene Welt (480 m)
+ * hat sechzehnmal so viel Platz. Gras ist reine Deko und waechst nur mit der
+ * halben Dichte mit, sonst kostet die grosse Welt mehr als sie zeigt.
+ */
 export const FOLIAGE = {
   trees: 78,
   rocks: 58,
   grass: 760,
+  grassDensity: 0.5,
   /** Hoechste Steigung, auf der noch ein Baum steht (tan) */
   treeSlope: 0.8,
   rockSlope: 1.4,
@@ -102,7 +109,8 @@ function occupy(grid: Occupancy, x: number, z: number): void {
 
 /** Freiraum gegen Karte, Laufwege, Bauwerke, Decks und Anker. */
 function isFreeSpot(map: ArenaMap, x: number, z: number, radius: number): boolean {
-  if (Math.abs(x) + radius > MAP.rim || Math.abs(z) + radius > MAP.rim) return false;
+  const rim = map.halfSize - 2;
+  if (Math.abs(x) + radius > rim || Math.abs(z) + radius > rim) return false;
 
   for (const lane of map.lanes) {
     if (
@@ -166,14 +174,44 @@ function isFreeSpot(map: ArenaMap, x: number, z: number, radius: number): boolea
 export function generateFoliage(map: ArenaMap, terrain: TerrainGenerator): FoliageInstance[] {
   const random = new SeededRandom((map.seed ^ 0x5eedf011) >>> 0);
   const spacing = createOccupancy(map.halfSize, 2);
-  const limit = MAP.rim - 2;
+  const limit = map.halfSize - 6;
+
+  // Dichte folgt der Flaeche: die 120-m-Karte ist der Bezugswert.
+  const areaScale = (map.halfSize * map.halfSize) / (60 * 60);
+  const wantedTrees = Math.max(FOLIAGE.trees, Math.round(FOLIAGE.trees * areaScale));
+  const wantedRocks = Math.max(FOLIAGE.rocks, Math.round(FOLIAGE.rocks * areaScale));
+  const wantedGrass = Math.max(FOLIAGE.grass, Math.round(FOLIAGE.grass * areaScale * FOLIAGE.grassDensity));
+
+  /**
+   * Waldklumpen: Baeume stehen selten allein, sondern in Gruppen. Ein paar
+   * Zentren pro Welt, 70 % aller Baeume wachsen in ihrer Naehe - der Rest
+   * bleibt einzeln. Felsen und Gras werden weiter gestreut.
+   */
+  const clusters: { x: number; z: number }[] = [];
+  for (let attempt = 0; attempt < 240 && clusters.length < 14; attempt += 1) {
+    const x = random.range(-limit, limit);
+    const z = random.range(-limit, limit);
+    if (terrain.getSlopeAt(x, z) > FOLIAGE.treeSlope) continue;
+    if (!isFreeSpot(map, x, z, 10)) continue;
+    clusters.push({ x, z });
+  }
 
   const foliage: FoliageInstance[] = [];
   let counter = 0;
 
   const spawn = (kind: FoliageKind, radius: number, slopeLimit: number): boolean => {
-    const x = random.range(-limit, limit);
-    const z = random.range(-limit, limit);
+    let x = random.range(-limit, limit);
+    let z = random.range(-limit, limit);
+
+    // Baeume klumpen sich zu Waeldern
+    if (kind === 'tree' && clusters.length > 0 && random.chance(0.7)) {
+      const cluster = random.pick(clusters);
+      const angle = random.range(0, Math.PI * 2);
+      const distance = random.range(2, 26);
+      x = cluster.x + Math.cos(angle) * distance;
+      z = cluster.z + Math.sin(angle) * distance;
+      if (Math.abs(x) > limit || Math.abs(z) > limit) return false;
+    }
 
     if (terrain.getSlopeAt(x, z) > slopeLimit) return false;
     if (!isFreeSpot(map, x, z, radius)) return false;
@@ -253,9 +291,9 @@ export function generateFoliage(map: ArenaMap, terrain: TerrainGenerator): Folia
     }
   };
 
-  fill('tree', FOLIAGE.trees, 1.6, FOLIAGE.treeSlope, 1800);
-  fill('rock', FOLIAGE.rocks, 1.4, FOLIAGE.rockSlope, 1500);
-  fill('grass', FOLIAGE.grass, 0.3, FOLIAGE.grassSlope, 12000);
+  fill('tree', wantedTrees, 1.6, FOLIAGE.treeSlope, wantedTrees * 24);
+  fill('rock', wantedRocks, 1.4, FOLIAGE.rockSlope, wantedRocks * 26);
+  fill('grass', wantedGrass, 0.3, FOLIAGE.grassSlope, wantedGrass * 16);
 
   return foliage;
 }

@@ -23,6 +23,14 @@ export interface PlacedPiece {
   readonly gridY: number;
   readonly gridZ: number;
   readonly rotationY: number;
+  /**
+   * Standhoehe des Gelaendes unter dem Feld (0 auf flachem Grund).
+   *
+   * In der offenen Welt steht fast jedes Bauteil auf einem Hang oder Plateau -
+   * ohne diesen Wert wuerden Treffer- und Explosionspruefungen 12 m zu tief
+   * rechnen.
+   */
+  readonly baseY?: number;
 }
 
 export interface PieceBounds {
@@ -97,7 +105,7 @@ export function pieceSurfaceHeight(
   const local = toLocal(piece, x, z);
   if (Math.abs(local.x) > HALF + padding || Math.abs(local.z) > HALF + padding) return null;
 
-  const base = gridBase(piece.gridY);
+  const base = gridBase(piece.gridY) + (piece.baseY ?? 0);
 
   if (piece.type === 'floor') return base + FLOOR_THICKNESS;
 
@@ -168,7 +176,7 @@ export function sampleBuildingSurface(
 export function pieceBounds(piece: PlacedPiece, config: BuildPieceConfig): PieceBounds {
   const cx = gridCenter(piece.gridX);
   const cz = gridCenter(piece.gridZ);
-  const base = gridBase(piece.gridY);
+  const base = gridBase(piece.gridY) + (piece.baseY ?? 0);
 
   const rotation = normalizeRotation(piece.rotationY);
   const swapped = rotation === 90 || rotation === 270;

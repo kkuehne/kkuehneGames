@@ -1,5 +1,5 @@
 import type { BuildPieceType } from '@arena/shared/building/BuildingConfig';
-import { PLAYER, type Vec3Like } from '@arena/shared/config/GameConfig';
+import { PLAYER, WORLD, type Vec3Like } from '@arena/shared/config/GameConfig';
 import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
 
 import type { Player } from '../schema/GameState.ts';
@@ -90,6 +90,15 @@ const PATROL_GOAL_MS = 4500;
 const STUCK_TIMEOUT_MS = 450;
 
 /**
+ * Grenze fuer Bot-Ziele.
+ *
+ * Frueher stand hier 26 (halbe 56-m-Arena). In der 480-m-Welt waeren alle
+ * Flank- und Patrol-Ziele ins Zentrum geklebt - ein Bot am Kartenrand haette
+ * 150 m weit laufen "wollen" und dabei nur an der naechsten Wand gestanden.
+ */
+const GOAL_LIMIT = WORLD.halfSize - 12;
+
+/**
  * BotBrain - Zustandsautomat der KI.
  *
  * PATROL   kein Ziel in Sichtweite: laeuft einen Wegpunkt ueber das NavGrid an
@@ -116,6 +125,10 @@ export class BotBrain {
 
   private patrolGoal: Vec3Like | null = null;
   private patrolGoalAt = 0;
+
+  /** Kurzer Seitenschritt, um aus einer Mauerecke herauszukommen */
+  private sidestepUntil = 0;
+  private sidestep = { x: 0, z: 0 };
 
   private path: Vec3Like[] | null = null;
   private pathGoal: Vec3Like | null = null;
@@ -208,6 +221,16 @@ export class BotBrain {
     }
 
     this.applyStuckDetection(context, intent);
+
+    // Seitenschritt: laeuft ein paar Zehntel quer, damit die Figur nicht in
+    // einer Mauerecke klemmt (Rapier schiebt nur entlang der Wand, nicht aus
+    // der Ecke heraus).
+    if (context.now < this.sidestepUntil) {
+      intent.moveX = this.sidestep.x;
+      intent.moveZ = this.sidestep.z;
+      intent.path = null;
+    }
+
     return intent;
   }
 
@@ -417,9 +440,9 @@ export class BotBrain {
         };
 
         const clamped = {
-          x: Math.max(-26, Math.min(26, candidate.x)),
+          x: Math.max(-GOAL_LIMIT, Math.min(GOAL_LIMIT, candidate.x)),
           y: candidate.y,
-          z: Math.max(-26, Math.min(26, candidate.z)),
+          z: Math.max(-GOAL_LIMIT, Math.min(GOAL_LIMIT, candidate.z)),
         };
 
         if (perception.hasClearLine(
@@ -615,15 +638,21 @@ export class BotBrain {
   }
 
   /**
-   * Feststecken: bleibt der Bot mit einem Pfad 450 ms am Fleck, wird der Pfad
-   * verworfen, der Bot springt einmal und rechnet im naechsten Tick neu.
+   * Feststecken: will der Bot laufen, kommt aber 450 ms nicht vom Fleck, wird
+   * der Pfad verworfen und er springt einmal.
+   *
+   * Ohne Pfad (Ziel unerreichbar) waehlt er zusaetzlich ein neues Patrol- bzw.
+   * Flankenziel. Sonst liefe er endlos gegen dieselbe Mauer - in der offenen
+   * Welt mit Festungsmauern und Rampen kommt das sonst staendig vor.
    */
   private applyStuckDetection(context: BrainContext, intent: BotIntent): void {
     const { now, bot } = context;
     const previous = this.lastPos;
     this.lastPos = { x: bot.x, z: bot.z };
 
-    if (!intent.path || intent.path.length === 0) {
+    // Wer stehen bleiben will (Zielen, Bauen, TURTLE), steckt nicht fest.
+    const wantsToMove = Math.hypot(intent.moveX, intent.moveZ) > 0.15;
+    if (!wantsToMove) {
       this.stuckSince = -1;
       return;
     }
@@ -642,6 +671,19 @@ export class BotBrain {
     this.stuckSince = -1;
     this.unstickCount += 1;
     this.invalidatePath();
+
+    // Quer zur gewuenschten Richtung ausweichen, Seite abwechselnd
+    const side = this.unstickCount % 2 === 0 ? 1 : -1;
+    this.sidestep = { x: -intent.moveZ * side, z: intent.moveX * side };
+    this.sidestepUntil = now + 700;
+
+    // Kein Pfad heisst: der direkte Weg ist zu. Neues Ziel, neue Richtung.
+    if (!intent.path || intent.path.length === 0) {
+      this.patrolGoal = null;
+      this.flankPoint = null;
+      this.patrolGoalAt = 0;
+    }
+
     intent.path = null;
     intent.jump = true;
   }
@@ -678,15 +720,15 @@ export class BotBrain {
 }
 
 // --- Hilfen --------------------------------------------------------------
-/** Zufaelliges Patrol-Ziel in der Arena (bleibt ein paar Sekunden stehen). */
+/** Zufaelliges Patrol-Ziel rund um den Bot (bleibt ein paar Sekunden stehen). */
 function pickPatrolGoal(bot: Player): Vec3Like {
   const angle = Math.random() * Math.PI * 2;
   const radius = 6 + Math.random() * 16;
 
   return {
-    x: Math.max(-26, Math.min(26, bot.x + Math.cos(angle) * radius)),
+    x: Math.max(-GOAL_LIMIT, Math.min(GOAL_LIMIT, bot.x + Math.cos(angle) * radius)),
     y: bot.y,
-    z: Math.max(-26, Math.min(26, bot.z + Math.sin(angle) * radius)),
+    z: Math.max(-GOAL_LIMIT, Math.min(GOAL_LIMIT, bot.z + Math.sin(angle) * radius)),
   };
 }
 

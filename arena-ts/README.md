@@ -30,6 +30,25 @@ Der Client verbindet sich automatisch mit `ws://<hostname>:2567` – also dersel
 Rechner, auf dem die Seite geladen wurde. Abweichender Server:
 `VITE_SERVER_URL=ws://192.168.0.50:2567 pnpm dev:client`.
 
+### Laptop bleibt wach
+
+`pnpm dev` startet zusätzlich `scripts/keep-awake.mjs`. Solange Server und Client
+laufen, blockiert es den Standby (`SetThreadExecutionState` mit
+`ES_SYSTEM_REQUIRED`), damit eine laufende Runde nicht mitten im Spiel einschläft.
+Der Bildschirm darf weiter ausgehen; mit `pnpm keep-awake -- --display` bleibt er an.
+
+- **Nichts wird dauerhaft umgestellt.** Kein `powercfg`, keine Änderung am
+  Energiesparplan: der Request hängt am Prozess und verschwindet mit ihm – auch
+  nach Strg+C oder einem Absturz, denn der Helfer prüft alle 20 s, ob sein
+  Elternprozess noch lebt.
+- `pnpm dev:server` und `pnpm dev:client` bringen den Helfer ebenfalls mit.
+- Nur wachhalten, solange bestimmte Prozesse leben (z. B. eine schon laufende
+  Instanz): `node scripts/keep-awake.mjs --watch 1234 --watch 5678`.
+- macOS nutzt `caffeinate`, Linux `systemd-inhibit`. Fehlt beides, läuft das Spiel
+  normal weiter – nur ohne Standby-Schutz.
+- Wer nachsehen will, was den Rechner gerade wachhält: `powercfg /requests`
+  (braucht eine Administrator-Eingabeaufforderung).
+
 ## Aufbau
 
 ```
@@ -177,7 +196,141 @@ nicht der ganze Himmel milchig aufleuchtet. Ein linearer Nebel (110 → 300 m)
 gibt der 120-m-Karte Tiefe. Die Sonnenrichtung aus dem Himmel steuert auch das
 Richtungslicht, Schatten und Glanz liegen also auf derselben Seite.
 
-## Karte: 120 × 120 m aus einem Seed
+## Offene Welt: 480 x 480 m aus einem Seed
+
+Die gespielte Welt ist keine 120-m-Arena mehr. `shared/world/WorldGenerator.ts`
+baut aus **einem** `mapSeed` eine offene Landschaft mit Seen, Huegeln, Bergen und
+vier Festungen. Server (Rapier) und Client (Three.js) rufen dieselbe Funktion
+auf - dieselbe Hoehe, dieselben Mauern, dieselben Truhen.
+
+```
+generateOpenWorld(seed)              shared/world/WorldGenerator.ts
+  sampleOpenHeight(x, z)             Multi-Oktaven-Noise (5 Oktaven + Ridged)
+  pickSites                          4 Bauplaetze, flachster Punkt im Umkreis
+  TerrainGenerator (shaper)          241 x 241 Stuetzpunkte, 2-m-Zellen
+  flattenArea(site, 30 m, 16 m)      Festungsplateaus auf Gelaendehoehe
+  buildFortress                      Mauern, Tuerme, Tor, Wehrgang, Bruecken,
+                                     Bergfried, Rampen, 4 goldene Truhen
+  buildJumpPads                      ein Pad je Festung + Bergpads
+```
+
+### Landschaft
+
+| Zone | Hoehe | Farbe im Client |
+| --- | --- | --- |
+| **See** | unter 0 (bis -14 m) | dunkler Sand/Schlamm, Wasserflaeche bei y = 0 |
+| **Sandstrand** | 0 - 1,8 m | heller Sand |
+| **Huegel** | 1,8 - 16 m | saftiges Gras, trockener auf den Kuppen |
+| **Fels** | 16 m und steile Haenge | grauer Fels |
+| **Schnee** | ab 36 m, nicht an Waenden | weiss |
+
+Zwei Masken verhindern, dass jede Kuppe ein Achttausender wird: Berge entstehen
+nur in "Ruecken" (grosse Maske) und nur oberhalb der mittleren Landhoehe. Ein
+Testlauf auf Seed 20261220 ergibt rund 11 % Wasser, 61 % Huegel und 28 % Berg -
+Seen, Wiesen und Gipfel in einem Bild.
+
+### Festungen
+
+Vier Bauplaetze liegen auf den Diagonalen. `pickSite` sucht je Festung den
+flachsten Punkt im Umkreis von 30 m und ebenet ihn auf die **Gelaendehoehe** ein
+- eine Bergfestung steht auf ihrem Plateau, nicht auf einem 40-m-Sockel.
+
+Jede Festung (56 x 56 m Grundflaeche):
+
+- **Mauern** 11 m hoch mit Brustwehr, im Sueden das **Tor** mit Torhaus-Tuermen
+- **vier Ecktuerme** 16 m, ueber je eine Rampe vom Wehrgang erreichbar
+- **Wehrgang** auf der Mauerkrone, zwei Rampen vom Hof hinauf (34 Grad)
+- **Bergfried** mit zwei Terrassen (8 m und 16 m) und Goldkanten
+- **zwei Bruecken**: Wehrgang-Bruecke zwischen den Nordtuermen und ein Viadukt
+  vom Bergfried-Gipfel dorthin
+- **vier goldene Truhen** (Gipfel, untere Terrasse, Bruecke, Turm) und drei
+  feste Waffen-Spawns (Sniper, Rakete, Minigun)
+
+### Chunks im Client
+
+`client/src/world/ChunkManager.ts` teilt die Welt in **64 x 64 m**-Chunks
+(480 / 64 = 7,5 - die Randchunks sind halb so breit, das Raster bleibt
+quadratisch). Geladen wird ein 5 x 5-Fenster um den Spieler:
+
+- je Chunk ein Gelaende-Mesh mit Biomfarben (`world/TerrainRenderer.ts`)
+- je Chunk ein **eigenes Rapier-Heightfield** (`PhysicsWorld.addTerrainRegion`)
+- beim Verlassen: Mesh aus der Szene, Collider aus der Physik
+
+Der Server baut stattdessen **ein** globales Heightfield - eine Welt, alle
+Spieler. Die Stuetzpunkte liegen auf demselben 2-m-Raster, deshalb treffen
+Server-Raycasts und Client-Chunks identisch (`pnpm test:openworld` vergleicht
+400 Strahlen).
+
+### Wasser, Schwimmen, Sprungpads
+
+- **Wasser**: eine Ebene bei y = 0 mit Wellen-Textur, glänzend (roughness 0,08,
+  metalness 0,35) und halbtransparent - Seen und Kueste sind von weitem zu sehen.
+- **Schwimmen**: steht die Figur unter Wasser, laeuft sie mit 52 % Tempo
+  (`shared/movement/MovementConfig.ts`). Auftrieb zieht sie an die Oberflaeche,
+  Leertaste hebt an, Sprint bringt im Wasser nichts.
+- **Sprungpads**: eines vor jeder Festung (zielt auf die naechste) plus bis zu
+  vier auf den hoechsten Gipfeln. Ein Absprung schiesst 32 m/s nach oben und
+  schiebt seitlich; waehrend des Flugs ist die Schwerkraft auf 42 % reduziert -
+  ein Sprung traegt rund 100 m weit.
+
+### Kompass
+
+`client/src/ui/CompassHUD.ts` zeichnet eine Leiste oben im HUD (120 Grad breit):
+
+- Himmelsrichtungen N/NO/O/SO/S/SW/W/NW mit Gradstrichen
+- **Mitspieler** als Punkte (Bots rot, Menschen in ihrer Farbe)
+- **Festungen** als goldene Rauten mit Entfernung; liegt eine ausserhalb des
+  sichtbaren Winkels, klemmt sie am Rand und zeigt mit einem Pfeil dorthin
+- Sprungpads als kleine cyanfarbene Punkte
+
+Norden ist -Z (wie auf der Minimap), die Leiste dreht mit der Blickrichtung.
+
+### Server: 30 Hz und Interessen-Zonen
+
+Die Welt ist sechzehnmal so gross wie die alte Arena. `GameRoom` laeuft deshalb
+mit **30 Hz** (`ROOM.simulationHz`) und rechnet Bots nur in der Naehe:
+
+- `updateActivity()` prueft 10 x pro Sekunde, welcher Bot innerhalb von **130 m**
+  um einen Menschen steht. Nur die rechnen Sensorik, Zustandsautomat und Physik.
+- Ferne Bots schlafen: keine Raycasts, keine Wegfindung, keine Bewegung. Ihr
+  Zustand bleibt stehen, der Client merkt nichts davon.
+- Die Physik laeuft nur, wenn es etwas zu rechnen gibt (aktive Bots, Projektile,
+  Bauteile oder Mitspieler). Ein Raum mit nur schlafenden Bots kostet nichts.
+- Alle 10 s steht eine Zeile im Log: `30 Hz - 1 Spieler - 2/3 Bots aktiv - ...`
+- Testmodus `allBotsActive: true` (Join-Option) schaltet die Zonen ab -
+  `pnpm test:nav` prueft damit die Navigation aller Bots.
+
+Bots patrouillieren ausserdem lokal (Ziel 6-22 m um die eigene Position, nicht
+mehr in die Kartenmitte geklemmt) und machen einen kurzen Seitenschritt, wenn sie
+in einer Mauerecke feststecken.
+
+### Endlos spielen und Bots live
+
+- **Kein Zeitlimit**: ?endless=1 (oder ?round=endless) beim Beitritt. Der
+  Server setzt oundEndsAt = 0, der Rundentimer ist damit aus und nichts
+  wuerfelt die Karte von selbst neu. Im HUD steht dann Runde 1 - Endlos.
+  Mit **T** laesst sich der Modus jederzeit umschalten; ein Timer an heisst
+  "vier Minuten ab jetzt".
+- **Mehr Bots**: ?bots=8 beim Beitritt. Der Wert wirkt jetzt auch, wenn der
+  Raum schon existiert - der Client schickt ihn nach dem Verbinden als
+  set-bots, der Server legt fehlende Bots nach (versetzt) oder nimmt
+  ueberzaehlige samt Kapsel heraus. Mit **+ / -** geht das auch mitten im Spiel
+  (0 bis 24). Die Zahl steht als ots im Zustand.
+- Eine neue Runde per 
+ew-round bleibt in beiden Faellen moeglich.
+### Was sich sonst geaendert hat
+
+- `WORLD.halfSize` ist 240 (vorher 60). Die 120-m-Werkzeugkarte hat ihre eigenen
+  Masse (`MAP.halfSize = 60`) und bleibt fuer `pnpm test:map` erhalten.
+- Projektile fliegen bis y = 120 (Berge) und sterben erst unter dem Seegrund.
+- Bauteile tragen ihre Standhoehe (`baseY`) jetzt auch in Treffer- und
+  Explosionspruefungen - sonst waere eine Rakete 12 m zu tief explodiert.
+- Das Schattenfenster der Sonne wandert mit dem Spieler (150 m statt 480 m
+  Kantenlaenge), der Nebel reicht bis 760 m.
+- Die Minimap zeigt Blips bis 200 m.
+
+
+## Werkzeugkarte: 120 × 120 m aus einem Seed
 
 Die gespielte Arena ist **120 × 120 m** groß und wird bei jeder Runde neu
 gewürfelt. Ein `mapSeed` (uint32) läuft durch einen **Mulberry32**-Generator;
@@ -331,6 +484,8 @@ oben — nur der Kegel dreht sich. Darunter steht die Runde mit Restzeit.
 | **B** / **Q** | Baumodus an/aus |
 | **Y / X / C** | Wand, Boden, Rampe direkt wählen |
 | **V** | Perspektive umschalten (First / Third Person) |
+| **T** | Endlosmodus an/aus (kein Rundentimer) |
+| **+ / -** | Bots live dazunehmen bzw. wegnehmen (0-24) |
 | **ESC** | Maus freigeben |
 
 ## Perspektive
@@ -1064,6 +1219,9 @@ pnpm test:world     # 50 Pruefungen: Determinismus, 120-m-Mass, Bauwerke, Spawns
 pnpm test:terrain   # 37 Pruefungen: Hoehenkarte, Plateaus, Heightfield = Karte,
                     #                   Vegetation, Felskanten, Bauen im Hang,
                     #                   Laufen auf dem Gelaende
+pnpm test:openworld # 38 Pruefungen: 480-m-Welt, Seen/Berge, 4 Festungen,
+                    #                   goldene Truhen, Sprungpads, Chunks, Tor + Mauerrampe,
+                    #                   Server-Heightfield = Chunk-Heightfield
 pnpm test:map       # 123 Pruefungen: Symmetrie, Startpunkte, Truhen auf Grund,
                     #                   Rampen/Tunnel/Bruecken begehbar,
                     #                   Server- und Client-Collider identisch
@@ -1098,6 +1256,8 @@ pnpm test:weapons   # Sniper-Tracer, Minigun-Anlauf, Rakete zerstoert Bauteile i
   Schema-Decorators als ES-Decorators übersetzen und Colyseus bricht beim Start ab.
 - **Firewall:** Beim ersten Start fragt Windows nach Netzzugriff – private
   Netzwerke erlauben, sonst erreichen andere Geräte Port 2567 nicht.
+- **Standby:** `pnpm dev` hält den Rechner wach (siehe *Laptop bleibt wach*);
+  einzeln geht das mit `pnpm keep-awake`.
 - **Nur fürs Heimnetz:** keine Anmeldung, kein Anti-Cheat. Wer im WLAN ist, spielt mit.
 - Three.js liegt im Client-Bundle, es braucht kein CDN und kein Internet.
 - Die große Karte kostet wenig: Bauwerke und Deckung laufen über

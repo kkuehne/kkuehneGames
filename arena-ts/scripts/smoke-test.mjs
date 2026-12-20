@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 /**
  * Rauchtest fuer den Colyseus-Server.
  *
@@ -31,9 +31,18 @@ const failures = [];
  */
 // Beide stehen auf dem eingeebneten Laufweg z = 24 (sandiger Pfad, kein Huegel
 // und keine Baeume) und schiessen entlang des Weges aufeinander.
-const SHOT_A = { x: 0, z: 24 };
-const SHOT_B = { x: -6, z: 24 };
-const SHOT_DIRECTION = { dx: -1, dy: 0, dz: 0 };
+/**
+ * Ort fuer die Treffer-Tests.
+ *
+ * Die offene Welt hat Berge bis 62 m - ein Schuss auf Augenhoehe am Boden
+ * wuerde sofort im Gelaende stecken. Die Duellanten stehen deshalb im freien
+ * Himmel (ueber allem Gelaende) und schiessen auf derselben Hoehe: die
+ * Trefferlogik ist davon unabhaengig, der Test bleibt stabil.
+ */
+const SKY_Y = 80;
+const SHOT_A = { x: 8, z: 0 };
+const SHOT_B = { x: 8, z: -6 };
+const SHOT_DIRECTION = { dx: 0, dy: 0, dz: -1 };
 
 // Notbremse: offene Socket-Verbindungen halten Node sonst am Leben,
 // wenn ein Fehler mitten im Test auftritt.
@@ -141,8 +150,11 @@ async function main() {
 
   // Aus dem freien Nordfeld schiessen: im Kern steht der Tunnel, dessen
   // niedrige Waende eine Kugel auf Augenhoehe sofort abfangen wuerden.
-  roomA.send('state', { x: 0, y: 0, z: 24, ry: 0 });
-  roomA.send('shoot', { x: 0, y: 1.15, z: 24, dx: 0, dy: 0, dz: -1 });
+  // Projektile entstehen an der Spielerposition (Schema), nicht am Schuss-
+  // Ursprung der Nachricht. Deshalb steht der Schuetze fuer die Waffenpruefung
+  // im freien Himmel ueber dem Gelaende.
+  roomA.send('state', { x: 0, y: SKY_Y, z: 24, ry: 0 });
+  roomA.send('shoot', { x: SHOT_A.x, y: SKY_Y + 1.15, z: 24, dx: 0, dy: 0, dz: -1 });
 
   await waitFor('Munition sinkt auf 11', () => roomA.state.players.get(roomA.sessionId).ammo === 11, 2000);
 
@@ -167,7 +179,7 @@ async function main() {
     String(roomA.state.players.get(roomA.sessionId).ammo));
 
   await sleep(300);
-  roomA.send('shoot', { x: 0, y: 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
+  roomA.send('shoot', { x: SHOT_A.x, y: SKY_Y + 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
   await waitFor(
     'Schrotflinte verschiest alle Kugeln',
     () => collectProjectiles(roomA.state).filter((shot) => shot.weaponId === 'shotgun').length >= 12,
@@ -206,9 +218,9 @@ async function main() {
   check('Blaster hat 24 Schuss', roomA.state.players.get(roomA.sessionId).ammo === 24,
     String(roomA.state.players.get(roomA.sessionId).ammo));
 
-  roomA.send('shoot', { x: 0, y: 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
-  roomA.send('shoot', { x: 0, y: 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
-  roomA.send('shoot', { x: 0, y: 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
+  roomA.send('shoot', { x: SHOT_A.x, y: SKY_Y + 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
+  roomA.send('shoot', { x: SHOT_A.x, y: SKY_Y + 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
+  roomA.send('shoot', { x: SHOT_A.x, y: SKY_Y + 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
   await sleep(150);
   check('Blaster bremst drei Klicks auf einen Schuss',
     roomA.state.players.get(roomA.sessionId).ammo === 23,
@@ -231,30 +243,32 @@ async function main() {
   roomA.send('state', { x: 0, y: 0, z: 0, ry: 0 });
   await sleep(250);
 
-  roomA.send('build', { type: 'wall', gridX: 0, gridY: 0, gridZ: -1, rotationY: 0 });
+  // Abseits des Obelisken im Startplatz: Feld 2/0/-1 liegt 8 m vor dem
+  // Schuetzen, das Feld 3/0/-1 daneben - beide auf flachem Grund.
+  roomA.send('build', { type: 'wall', gridX: 2, gridY: 0, gridZ: -1, rotationY: 0 });
   await waitFor('Wand erscheint', () => roomA.state.buildings.size === 1, 2500);
 
   const wallPiece = findWall(roomA.state);
   check('Wand hat 300 HP', wallPiece?.hp === 300 && wallPiece?.maxHp === 300,
     wallPiece ? `${wallPiece.hp}/${wallPiece.maxHp}` : 'fehlt');
   check('Bauteil kennt seinen Besitzer', wallPiece?.ownerId === roomA.sessionId, wallPiece?.ownerId);
-  check('Bauteil sitzt im richtigen Raster', wallPiece?.gridZ === -1 && wallPiece?.gridX === 0,
+  check('Bauteil sitzt im richtigen Raster', wallPiece?.gridZ === -1 && wallPiece?.gridX === 2,
     wallPiece ? `${wallPiece.gridX}/${wallPiece.gridY}/${wallPiece.gridZ}` : 'fehlt');
 
   // belegtes Feld
   const occupiedPromise = once(roomA, 'build-rejected', 2500).catch((error) => ({ error: error.message }));
-  roomA.send('build', { type: 'floor', gridX: 0, gridY: 0, gridZ: -1, rotationY: 0 });
+  roomA.send('build', { type: 'floor', gridX: 2, gridY: 0, gridZ: -1, rotationY: 0 });
   const occupied = await occupiedPromise;
   check('belegtes Feld wird abgelehnt', occupied.reason === 'belegt', JSON.stringify(occupied));
 
   // ausserhalb der Arena
   const outsidePromise = once(roomA, 'build-rejected', 2500).catch((error) => ({ error: error.message }));
-  roomA.send('build', { type: 'wall', gridX: 99, gridY: 0, gridZ: 0, rotationY: 0 });
+  roomA.send('build', { type: 'wall', gridX: 999, gridY: 0, gridZ: 0, rotationY: 0 });
   const outside = await outsidePromise;
   check('Feld ausserhalb der Arena wird abgelehnt', outside.reason === 'ausserhalb', JSON.stringify(outside));
 
   // Boden daneben
-  roomA.send('build', { type: 'floor', gridX: 1, gridY: 0, gridZ: -1, rotationY: 0 });
+  roomA.send('build', { type: 'floor', gridX: 3, gridY: 0, gridZ: -1, rotationY: 0 });
   await waitFor('Boden erscheint', () => collectBuildings(roomA.state).some((p) => p.type === 'floor'), 2500);
   const floorPiece = collectBuildings(roomA.state).find((p) => p.type === 'floor');
   check('Boden hat 240 HP', floorPiece?.hp === 240 && floorPiece?.maxHp === 240,
@@ -271,9 +285,15 @@ async function main() {
     const shooter = roomA.state.players.get(roomA.sessionId);
     if (shooter && shooter.ammo === 0) roomA.send('reload', {});
 
+    // Die Wand steht auf dem Gelaende (baseY); geschossen wird auf ihrer
+    // Hoehe, sonst fliegt die Kugel ueber sie hinweg oder in den Hang.
+    const wall = findWall(roomA.state);
+    const aimY = (wall?.baseY ?? 0) + 1.2;
+
     await sleep(260);
-    roomA.send('state', { x: 0, y: 0, z: 0, ry: 0 });
-    roomA.send('shoot', { x: 0, y: 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
+    // Projektil entsteht an der Spielerposition: Schuetze steht vor der Wand
+    roomA.send('state', { x: 8, y: wall?.baseY ?? 0, z: 0, ry: 0 });
+    roomA.send('shoot', { x: 8, y: aimY, z: 0, dx: 0, dy: 0, dz: -1 });
   }
 
   await waitFor('Wand verschwindet nach genug Treffern', () => !findWall(roomA.state), 6000);
@@ -310,11 +330,11 @@ async function main() {
   const hitPromise = once(roomA, 'player-hit');
 
   // A steht im Nordfeld, B sechs Einheiten davor - freie Sicht
-  roomA.send('state', { x: SHOT_A.x, y: 0, z: SHOT_A.z, ry: 0 });
-  roomB.send('state', { x: SHOT_B.x, y: 0, z: SHOT_B.z, ry: 0 });
+  roomA.send('state', { x: SHOT_A.x, y: SKY_Y, z: SHOT_A.z, ry: 0 });
+  roomB.send('state', { x: SHOT_B.x, y: SKY_Y, z: SHOT_B.z, ry: 0 });
   await sleep(250);
 
-  roomA.send('shoot', { x: SHOT_A.x, y: 1.15, z: SHOT_A.z, ...SHOT_DIRECTION });
+  roomA.send('shoot', { x: SHOT_A.x, y: SKY_Y + 1.15, z: SHOT_A.z, ...SHOT_DIRECTION });
 
   const hit = await hitPromise.catch((error) => ({ error: error.message }));
   check('Treffer wird gemeldet', !hit.error && hit.id === roomB.sessionId, JSON.stringify(hit));
@@ -334,8 +354,8 @@ async function main() {
 
   for (let shot = 0; shot < 7; shot += 1) {
     await sleep(260);
-    if (shot < 2) roomB.send('state', { x: SHOT_B.x, y: 0, z: SHOT_B.z, ry: 0 });
-    roomA.send('shoot', { x: SHOT_A.x, y: 1.15, z: SHOT_A.z, ...SHOT_DIRECTION });
+    if (shot < 2) roomB.send('state', { x: SHOT_B.x, y: SKY_Y, z: SHOT_B.z, ry: 0 });
+    roomA.send('shoot', { x: SHOT_A.x, y: SKY_Y + 1.15, z: SHOT_A.z, ...SHOT_DIRECTION });
   }
 
   const eliminated = await eliminatedPromise.catch((error) => ({ error: error.message }));
@@ -383,13 +403,16 @@ async function main() {
   console.log('');
   console.log('-- Kisten und Grenzen --');
 
-  roomA.send('state', { x: 0, y: 0, z: 0, ry: 0 });
+  // Die Welt selbst schluckt Schuesse: aus dem Himmel senkrecht nach unten
+  // trifft die Kugel das Gelaende (frueher war das die statische Kiste).
+  roomA.send('state', { x: 8, y: SKY_Y, z: 0, ry: 0 });
   await sleep(120);
-  roomA.send('shoot', { x: 0, y: 1.15, z: 0, dx: -0.7071, dy: 0, dz: -0.7071 });
-  await sleep(400);
+  roomA.send('shoot', { x: 8, y: SKY_Y + 1.15, z: 0, dx: 0, dy: -1, dz: 0 });
+  // Aus 80 m Hoehe braucht die Kugel gut eine Sekunde bis zum Gelaende
+  await sleep(1800);
 
   const crateBlocked = roomA.state.projectiles.size === 0;
-  check('Kiste schluckt das Projektil', crateBlocked, String(roomA.state.projectiles.size));
+  check('Gelaende schluckt das Projektil', crateBlocked, String(roomA.state.projectiles.size));
 
   // --- Verlassen ---
   console.log('');
@@ -445,20 +468,34 @@ async function main() {
   await waitFor('leicht im Zustand', () => botRoom.state.difficulty === 'easy', 2500).catch(() => null);
   check('auch leicht ist waehlbar', botRoom.state.difficulty === 'easy', botRoom.state.difficulty);
 
-  // Bewegen sie sich? Ueber 6 s gemessen - ein Bot, der gerade schiesst oder
-  // sich einbaut (TURTLE), steht auch mal zwei Sekunden still.
+  // Interessen-Zone: Bots rechnen nur in der Naehe eines Menschen. Der Client
+  // stellt sich neben den ersten Bot und misst dann, wer sich bewegt.
+  const anchor = allBots[0];
+  const farBots = allBots.filter(
+    (bot) => Math.hypot(bot.x - anchor.x, bot.z - anchor.z) > 150
+  );
+
+  botRoom.send('state', { x: anchor.x + 12, y: anchor.y, z: anchor.z + 12, ry: 0 });
+  await sleep(600);
+
+  // Ueber 6 s gemessen - ein Bot, der gerade schiesst oder sich einbaut
+  // (TURTLE), steht auch mal zwei Sekunden still.
   const startPositions = new Map();
   allBots.forEach((bot) => startPositions.set(bot.id, { x: bot.x, z: bot.z }));
   await sleep(6000);
 
   let moved = 0;
+  let farMoved = 0;
   botRoom.state.players.forEach((player) => {
     if (!player.isBot) return;
     const start = startPositions.get(player.id);
     if (!start) return;
-    if (Math.hypot(player.x - start.x, player.z - start.z) > 1) moved += 1;
+    const travelled = Math.hypot(player.x - start.x, player.z - start.z);
+    if (travelled > 1) moved += 1;
+    if (farBots.some((bot) => bot.id === player.id) && travelled > 1) farMoved += 1;
   });
-  check('Bots bewegen sich durch die Arena', moved >= 2, `${moved} von 3`);
+  check('Bots bewegen sich in Spielernaehe', moved >= 1, `${moved} von ${allBots.length}`);
+  check('weit entfernte Bots schlafen', farMoved === 0, `${farMoved} von ${farBots.length} bewegt`);
 
   // Einen Bot erlegen: Sniper-Schuss aus 18 m. Auf "leicht" schiessen Bots nur
   // bis 14 m weit - der Testclient steht ausserhalb ihrer Reichweite, der
@@ -493,14 +530,17 @@ async function main() {
     // Nah vor dem Bot aufstellen und mit Scope auf die Brust schiessen.
     // Aus der Naehe kann kein Huegel und kein Baum dazwischen liegen - die
     // Landschaft ist seit dem Terrain-Umbau nicht mehr ueberall flach.
-    botRoom.send('state', { x: target.x, y: 2.2, z: target.z + 4.5, ry: 0 });
+    // Die Welt ist nicht mehr flach: auf Augenhoehe des Ziels anvisieren,
+    // sonst fliegt der Schuss unter dem Bot in den Hang.
+    const aimY = target.y + 1.15;
+    botRoom.send('state', { x: target.x, y: target.y, z: target.z + 4.5, ry: 0 });
     await sleep(90);
     botRoom.send('shoot', {
       x: target.x,
-      y: 2.2,
+      y: aimY,
       z: target.z + 4.5,
       dx: 0,
-      dy: -0.4,
+      dy: 0,
       dz: -1,
       zoom: true,
     });
@@ -543,3 +583,5 @@ main().catch((error) => {
   clearTimeout(watchdog);
   process.exit(1);
 });
+
+

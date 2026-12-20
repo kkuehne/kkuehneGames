@@ -35,6 +35,10 @@ export interface InputHandlers {
   onToggleView: () => void;
   /** E: Loot-Truhe oeffnen */
   onInteract: () => void;
+  /** + / -: Bot-Zahl erhoehen bzw. senken */
+  onBotCount: (delta: number) => void;
+  /** T: Endlosmodus (kein Rundentimer) umschalten */
+  onToggleEndless: () => void;
 }
 
 /**
@@ -188,6 +192,11 @@ export class InputController {
       return;
     }
 
+    if (event.code === 'KeyT') {
+      this.handlers.onToggleEndless();
+      return;
+    }
+
     if (event.code === 'KeyV') {
       this.handlers.onToggleView();
       return;
@@ -195,6 +204,17 @@ export class InputController {
 
     if (event.code === 'KeyE') {
       this.handlers.onInteract();
+      return;
+    }
+
+    // Bot-Zahl live: - nimmt einen weg, + (Shift+Equal) legt einen nach
+    if (event.code === 'Minus' || event.code === 'NumpadSubtract') {
+      this.handlers.onBotCount(-1);
+      return;
+    }
+
+    if (event.code === 'Equal' || event.code === 'NumpadAdd') {
+      this.handlers.onBotCount(1);
     }
   };
 

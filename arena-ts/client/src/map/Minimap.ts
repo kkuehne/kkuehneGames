@@ -32,8 +32,8 @@ export interface MinimapInput {
 
 /** Lebzeit eines Pings in ms. */
 const PING_LIFETIME = 1400;
-/** Blips weiter weg als das werden nicht gezeichnet. */
-const BLIP_RANGE = 48;
+/** Blips weiter weg als das werden nicht gezeichnet (offene Welt: 480 m). */
+const BLIP_RANGE = 200;
 /** Wie oft die Karte neu gezeichnet wird (ms). */
 const DRAW_INTERVAL = 50;
 
@@ -91,6 +91,15 @@ export class Minimap {
 
   private drawMeta(input: MinimapInput): void {
     if (!this.meta) return;
+
+    // Ohne Zeitlimit gibt es keinen Countdown - dann steht "Endlos" da.
+    if (input.roundEndsAt <= 0) {
+      const endless = `Runde ${input.round} · Endlos`;
+      if (endless === this.lastMeta) return;
+      this.lastMeta = endless;
+      this.meta.textContent = endless;
+      return;
+    }
 
     const remaining = input.roundEndsAt > 0 ? Math.max(0, input.roundEndsAt - Date.now()) : 0;
     const minutes = Math.floor(remaining / 60000);

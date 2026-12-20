@@ -1,0 +1,376 @@
+#!/usr/bin/env node
+/**
+ * Prueft die offene Welt (`shared/world/WorldGenerator.ts`).
+ *
+ * Geprueft wird, was im Spiel sonst erst auffaellt:
+ * - Determinismus: gleicher Seed = gleiche Welt, anderer Seed = anderes Gelaende
+ * - 480 x 480 m, Seen unter 0, Huegel bis 16 m, Berge darueber
+ * - vier Festungen mit Mauern, Tuermen, Rampen, Bruecken und goldenen Truhen
+ * - Startpunkte frei und auf dem Boden, Truhen auf festem Grund
+ * - Sprungpads an den Festungen und auf den Gipfeln
+ * - Server (globales Heightfield) und Client (Chunk-Heightfields) treffen gleich
+ * - die Burg ist durch das Tor begehbar, die Mauerrampe fuehrbar
+ * - die Chunk-Rechnung deckt die 480 m lueckenlos ab
+ *
+ * Aufruf: pnpm test:openworld
+ */
+
+import { OPEN_WORLD, PLAYER, WORLD } from '../shared/config/GameConfig.ts';
+import { buildMapChests, buildMapPhysics } from '../shared/map/MapGenerator.ts';
+import { pointInsideBox } from '../shared/map/ArenaLayout.ts';
+import { PhysicsWorld } from '../shared/physics/PhysicsWorld.ts';
+import {
+  chunkCount,
+  chunkExtent,
+  generateOpenWorld,
+  sampleOpenHeight,
+} from '../shared/world/WorldGenerator.ts';
+
+const failures: string[] = [];
+
+function check(label: string, condition: boolean, extra?: string): void {
+  console.log(`[${condition ? 'OK  ' : 'FAIL'}] ${label}${extra === undefined ? '' : ` -> ${extra}`}`);
+  if (!condition) failures.push(label);
+}
+
+const DELTA = 1 / 60;
+const SEED = 20261220;
+
+await PhysicsWorld.initialize();
+
+// --- Determinismus -------------------------------------------------------
+console.log('');
+console.log('-- Determinismus --');
+
+const world = generateOpenWorld(SEED);
+const twin = generateOpenWorld(SEED);
+const other = generateOpenWorld(SEED + 1);
+
+const signature = (value: typeof world): string =>
+  JSON.stringify({
+    seed: value.seed,
+    sites: value.sites,
+    boxes: value.map.boxes.map((box) => [box.id, box.x, box.y, box.z, box.hx, box.hy, box.hz]),
+    chests: value.map.chests,
+    spawns: value.map.spawnPoints,
+    bots: value.map.botSpawns,
+    pads: value.jumpPads,
+  });
+
+check('gleicher Seed liefert dieselbe Welt', signature(world) === signature(twin));
+check(
+  'anderer Seed liefert anderes Gelaende',
+  Math.abs(
+    sampleOpenHeight(world.seed, 40, 40) - sampleOpenHeight(other.seed, 40, 40)
+  ) > 0.2
+);
+check('Weltkonstante ist 480 x 480 m', WORLD.size === 480 && WORLD.halfSize === 240, `${WORLD.size} m`);
+check('Karte traegt die Weltgroesse', world.map.halfSize * 2 === 480, `${world.map.halfSize * 2} m`);
+
+// --- Landschaft ----------------------------------------------------------
+console.log('');
+console.log('-- Landschaft --');
+
+const heights = world.terrain.heightSamples;
+let min = Infinity;
+let max = -Infinity;
+for (const value of heights) {
+  if (value < min) min = value;
+  if (value > max) max = value;
+}
+
+check('es gibt Seen unter dem Wasserspiegel', min < -2, `min ${min.toFixed(1)} m`);
+check('es gibt hohe Berge', max > OPEN_WORLD.hillHeight + 12, `max ${max.toFixed(1)} m`);
+check('Wasserspiegel liegt bei 0', OPEN_WORLD.waterLevel === 0, `${OPEN_WORLD.waterLevel}`);
+
+let water = 0;
+let hills = 0;
+let mountains = 0;
+let total = 0;
+for (let x = -WORLD.halfSize + 4; x < WORLD.halfSize - 4; x += 4) {
+  for (let z = -WORLD.halfSize + 4; z < WORLD.halfSize - 4; z += 4) {
+    const height = world.terrain.getHeightAt(x, z);
+    total += 1;
+    if (height < 0) water += 1;
+    else if (height <= OPEN_WORLD.hillHeight) hills += 1;
+    else mountains += 1;
+  }
+}
+
+const share = (value: number): number => value / total;
+check('Seen bedecken einen spuerbaren Teil', share(water) > 0.03, `${(share(water) * 100).toFixed(0)} %`);
+check('Huegel sind die haeufigste Landschaft', share(hills) > 0.35, `${(share(hills) * 100).toFixed(0)} %`);
+check('Berge gibt es, aber nicht ueberall', share(mountains) > 0.08 && share(mountains) < 0.5, `${(share(mountains) * 100).toFixed(0)} %`);
+
+// --- Festungen -----------------------------------------------------------
+console.log('');
+console.log('-- Festungen --');
+
+check('vier Festungen', world.map.landmarks.filter((l) => l.kind === 'fortress').length === 4);
+check('vier Bauplaetze im Generator', world.sites.length === 4);
+
+for (const site of world.sites) {
+  const prefix = `f${site.index + 1}-`;
+  const boxes = world.map.boxes.filter((box) => box.id.startsWith(prefix));
+  const walls = boxes.filter((box) => box.id.includes('wall'));
+  const towers = boxes.filter((box) => box.id.includes('tower-') && !box.id.includes('cap'));
+  const bridges = boxes.filter((box) => box.id.includes('bridge'));
+  const ramps = world.map.ramps.filter((ramp) => ramp.id.startsWith(prefix));
+  const chests = world.map.chests.filter((chest) => chest.id.includes(prefix));
+
+  check(
+    `${site.name}: Mauern, Tuerme, Bruecken, Rampen`,
+    walls.length >= 4 && towers.length >= 4 && bridges.length >= 1 && ramps.length >= 3,
+    `${walls.length} Mauern, ${towers.length} Tuerme, ${bridges.length} Bruecken, ${ramps.length} Rampen`
+  );
+  check(`${site.name}: mehrere goldene Truhen`, chests.filter((c) => c.tier === 'golden').length >= 2, `${chests.length} Truhen`);
+  check(
+    `${site.name}: Plateau ist eingeebnet`,
+    Math.abs(world.terrain.getHeightAt(site.x, site.z) - site.y) < 0.01 &&
+      Math.abs(world.terrain.getHeightAt(site.x + 12, site.z - 9) - site.y) < 0.01,
+    `${world.terrain.getHeightAt(site.x, site.z).toFixed(2)} / ${site.y.toFixed(2)}`
+  );
+}
+
+check(
+  'goldene Truhen stehen an den Festungen',
+  world.map.chests.every((chest) =>
+    world.sites.some((site) => Math.hypot(chest.x - site.x, chest.z - site.z) <= 40)
+  ),
+  `${world.map.chests.filter((c) => c.tier === 'golden').length} goldene Truhen`
+);
+
+// --- Startpunkte ---------------------------------------------------------
+console.log('');
+console.log('-- Startpunkte --');
+
+const physics = new PhysicsWorld();
+buildMapPhysics(physics, world.map, world.terrain);
+buildMapChests(physics, world.map);
+
+const spawns = [...world.map.spawnPoints, ...world.map.botSpawns];
+check('zwoelf Spieler-Startpunkte', world.map.spawnPoints.length === 12, `${world.map.spawnPoints.length}`);
+check('sechs Bot-Startpunkte', world.map.botSpawns.length === 6, `${world.map.botSpawns.length}`);
+
+const floating = spawns.filter((spawn) => {
+  const ground = world.terrain.getHeightAt(spawn.x, spawn.z);
+  const hit = physics.raycast(
+    { x: spawn.x + 0.31, y: ground + 12, z: spawn.z + 0.17 },
+    { x: 0, y: -1, z: 0 },
+    30
+  );
+  return !hit || Math.abs(hit.y - ground) > 0.25;
+});
+check('jeder Startpunkt steht auf dem Boden', floating.length === 0, floating.map((s) => `${s.x}/${s.z}`).join(', '));
+
+const blocked = spawns.filter((spawn) => {
+  const ground = world.terrain.getHeightAt(spawn.x, spawn.z);
+  return world.map.boxes.some((box) =>
+    pointInsideBox({ x: spawn.x, y: ground + 1, z: spawn.z }, box)
+  );
+});
+check('kein Startpunkt steckt in einem Bauwerk', blocked.length === 0, blocked.map((s) => `${s.x}/${s.z}`).join(', '));
+
+const inside = spawns.every(
+  (spawn) => Math.abs(spawn.x) < WORLD.halfSize - 5 && Math.abs(spawn.z) < WORLD.halfSize - 5
+);
+check('alle Startpunkte liegen in der Welt', inside);
+
+// --- Truhen --------------------------------------------------------------
+console.log('');
+console.log('-- Truhen --');
+
+const floatingChests = world.map.chests.filter((chest) => {
+  const hit = physics.raycast({ x: chest.x + 0.23, y: chest.y + 2.4, z: chest.z + 0.19 }, { x: 0, y: -1, z: 0 }, 4);
+  return !hit || Math.abs(hit.y - (chest.y + 0.9)) > 0.12;
+});
+check('jede Truhe steht auf festem Grund', floatingChests.length === 0, floatingChests.map((c) => c.id).join(', '));
+
+// --- Sprungpads ----------------------------------------------------------
+console.log('');
+console.log('-- Sprungpads --');
+
+const pads = world.jumpPads;
+const fortressPads = pads.filter((pad) => pad.kind === 'fortress');
+const peakPads = pads.filter((pad) => pad.kind === 'peak');
+
+check('jede Festung hat ein Sprungpad', fortressPads.length === 4, `${fortressPads.length}`);
+check('es gibt Bergpads', peakPads.length >= 1, `${peakPads.length}`);
+check(
+  'Pads stehen auf dem Gelaende',
+  pads.every((pad) => Math.abs(pad.y - world.terrain.getHeightAt(pad.x, pad.z)) < 0.6),
+  pads.map((pad) => `${pad.kind}@${pad.y.toFixed(1)}`).join(', ')
+);
+check(
+  'Festungspads zielen auf eine andere Festung',
+  fortressPads.every((pad) =>
+    world.sites.some(
+      (site) => Math.hypot(site.x - pad.targetX, site.z - pad.targetZ) < 1 &&
+        Math.hypot(site.x - pad.x, site.z - pad.z) > 40
+    )
+  )
+);
+check(
+  'Bergpads stehen hoch',
+  peakPads.every((pad) => pad.y > OPEN_WORLD.hillHeight + 5),
+  peakPads.map((pad) => pad.y.toFixed(1)).join(', ')
+);
+check(
+  'Pads haben Schub in Richtung Ziel',
+  pads.every((pad) => Math.hypot(pad.pushX, pad.pushZ) > 5)
+);
+
+// --- Physik: Server und Client ------------------------------------------
+console.log('');
+console.log('-- Server und Client --');
+
+const clientPhysics = new PhysicsWorld();
+const clientBodies = buildMapPhysics(clientPhysics, world.map, world.terrain, false);
+check(
+  'Client baut ohne globales Heightfield ein Teil weniger',
+  clientBodies === buildMapPhysics(new PhysicsWorld(), world.map, world.terrain) - 1,
+  `${clientBodies} Koerper`
+);
+
+const chunkPhysics = new PhysicsWorld();
+for (let ix = 0; ix < chunkCount(); ix += 1) {
+  const x = chunkExtent(ix);
+  for (let iz = 0; iz < chunkCount(); iz += 1) {
+    const z = chunkExtent(iz);
+    chunkPhysics.addTerrainRegion(world.terrain, x.min, x.max, z.min, z.max);
+  }
+}
+
+let mismatches = 0;
+let compared = 0;
+
+// Nur die Landschaft vergleichen - Bauwerke und Baeume stehen nur im
+// Server-Heightfield-Test nicht zur Debatte und wuerden die Strahlen abfangen.
+const terrainOnly = new PhysicsWorld();
+terrainOnly.addTerrain(world.terrain);
+
+for (let x = -220; x <= 220; x += 23) {
+  for (let z = -220; z <= 220; z += 23) {
+    const a = terrainOnly.raycast({ x: x + 0.37, y: 120, z: z + 0.61 }, { x: 0, y: -1, z: 0 }, 260);
+    const b = chunkPhysics.raycast({ x: x + 0.37, y: 120, z: z + 0.61 }, { x: 0, y: -1, z: 0 }, 260);
+    if (!a || !b) {
+      if (a !== b) mismatches += 1;
+      continue;
+    }
+    compared += 1;
+    if (Math.abs(a.y - b.y) > 0.05) mismatches += 1;
+  }
+}
+check('Server- und Chunk-Heightfield treffen gleich', mismatches === 0, `${mismatches} Abweichungen bei ${compared} Treffern`);
+check('die Strahlen treffen die Welt', compared > 300, `${compared} Treffer`);
+
+// --- Begehbarkeit --------------------------------------------------------
+console.log('');
+console.log('-- Begehbarkeit --');
+
+function stepCharacter(
+  target: PhysicsWorld,
+  handle: ReturnType<PhysicsWorld['createCharacter']>,
+  velocity: { y: number; grounded: boolean },
+  direction: { x: number; z: number }
+): { x: number; y: number; z: number; grounded: boolean } {
+  let vy = velocity.y;
+  if (velocity.grounded && vy <= 0) vy = 0;
+  else vy += PLAYER.gravity * DELTA;
+
+  const result = target.moveCharacter(handle, {
+    x: direction.x * PLAYER.moveSpeed * DELTA,
+    y: vy * DELTA,
+    z: direction.z * PLAYER.moveSpeed * DELTA,
+  });
+  target.step(DELTA);
+  velocity.y = result.grounded && vy <= 0 ? 0 : vy;
+  velocity.grounded = result.grounded;
+  return result;
+}
+
+{
+  const site = world.sites[0]!;
+
+  // Durch das Tor in den Hof
+  const walkers = new PhysicsWorld();
+  buildMapPhysics(walkers, world.map, world.terrain);
+
+  const startZ = site.z - 36;
+  const handle = walkers.createCharacter({ x: site.x, z: startZ, feetY: site.y + 0.1, ownerId: 'gate' });
+  const velocity = { y: 0, grounded: false };
+  let position = { x: site.x, y: site.y, z: startZ };
+
+  for (let step = 0; step < 460; step += 1) {
+    position = stepCharacter(walkers, handle, velocity, { x: 0, z: 1 });
+  }
+
+  check(
+    'die Festung ist durch das Tor begehbar',
+    position.z > site.z - 20,
+    `z ${position.z.toFixed(1)} (Tor bei ${(site.z - 28).toFixed(1)})`
+  );
+
+  // Mauerrampe hinauf
+  const ramp = world.map.ramps.find((entry) => entry.id === `f1-ramp-wall-w`);
+  check('Mauerrampe vorhanden', ramp !== undefined);
+
+  if (ramp) {
+    const dx = ramp.high.x - ramp.low.x;
+    const dz = ramp.high.z - ramp.low.z;
+    const length = Math.hypot(dx, dz);
+    const direction = { x: dx / length, z: dz / length };
+
+    const climber = walkers.createCharacter({
+      x: ramp.low.x - direction.x * 1.4,
+      z: ramp.low.z - direction.z * 1.4,
+      feetY: ramp.low.y + 0.1,
+      ownerId: 'ramp',
+    });
+    const climbVelocity = { y: 0, grounded: false };
+    let climbed = { x: ramp.low.x, y: ramp.low.y, z: ramp.low.z };
+
+    for (let step = 0; step < 420; step += 1) {
+      climbed = stepCharacter(walkers, climber, climbVelocity, direction);
+      if (climbed.y >= ramp.high.y - 0.25) break;
+    }
+
+    check(
+      'die Mauerrampe fuehrt auf den Wehrgang',
+      climbed.y >= ramp.high.y - 0.35,
+      `${climbed.y.toFixed(2)} von ${ramp.high.y.toFixed(2)} m`
+    );
+  }
+}
+
+// --- Chunks --------------------------------------------------------------
+console.log('');
+console.log('-- Chunks --');
+
+check('acht Chunks je Kante', chunkCount() === 8, `${chunkCount()}`);
+
+const first = chunkExtent(0);
+const last = chunkExtent(chunkCount() - 1);
+check('Chunks beginnen an der Weltkante', Math.abs(first.min + WORLD.halfSize) < 1e-9);
+check('Chunks enden an der Weltkante', Math.abs(last.max - WORLD.halfSize) < 1e-9);
+
+let gap = 0;
+let covered = 0;
+for (let index = 0; index < chunkCount(); index += 1) {
+  const current = chunkExtent(index);
+  covered += current.max - current.min;
+  if (index === 0) continue;
+  const previous = chunkExtent(index - 1);
+  if (Math.abs(previous.max - current.min) > 1e-9) gap += 1;
+}
+check('Chunks decken die Welt lueckenlos ab', gap === 0 && Math.abs(covered - WORLD.size) < 1e-9, `${covered} m`);
+
+// --- Ergebnis ------------------------------------------------------------
+console.log('');
+if (failures.length > 0) {
+  console.log(`${failures.length} Pruefung(en) fehlgeschlagen:`);
+  for (const failure of failures) console.log(` - ${failure}`);
+  process.exit(1);
+}
+
+console.log('Alle Pruefungen der offenen Welt bestanden.');

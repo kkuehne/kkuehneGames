@@ -156,6 +156,8 @@ export class GameState extends Schema {
   @type({ map: LootChestSchema }) chests = new MapSchema<LootChestSchema>();
   /** Schwierigkeit der KI-Gegner: 'easy' | 'normal' | 'hard' */
   @type('string') difficulty: string = 'normal';
+  /** Wie viele KI-Gegner gerade im Raum sind (aenderbar zur Laufzeit) */
+  @type('number') bots: number = 0;
   /**
    * Seed der aktuellen Karte. Aendert er sich, bauen alle Clients ihre Welt neu
    * auf (Rundenwechsel). Der Server ist die einzige Quelle dieses Werts.
@@ -165,4 +167,6 @@ export class GameState extends Schema {
   @type('number') round: number = 1;
   /** Zeitstempel (ms), zu dem die Runde endet; 0 = keine Runde aktiv */
   @type('number') roundEndsAt: number = 0;
+  /** true = Endlosmodus: kein Rundentimer, die Karte bleibt stehen */
+  @type('boolean') endless: boolean = false;
 }

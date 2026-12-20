@@ -86,6 +86,8 @@ export class NetworkManager {
     unlockAll?: boolean,
     /** Fester Karten-Seed (Tests, Wiederholung einer Karte) */
     seed?: number,
+    /** Ohne Zeitlimit spielen (kein Rundentimer) */
+    endless?: boolean,
     /** Aussehen der Figur (Skin, Akzentfarbe, Rucksack) */
     look?: { skinId: string; accentColor: string; backpackId: string }
   ): Promise<Room<GameState>> {
@@ -95,6 +97,7 @@ export class NetworkManager {
       bots,
       unlockAll,
       seed,
+      endless,
       skinId: look?.skinId,
       accentColor: look?.accentColor,
       backpackId: look?.backpackId,
@@ -164,6 +167,31 @@ export class NetworkManager {
   /** E-Taste: Truhe in Reichweite oeffnen. */
   public sendInteract(): void {
     this.room?.send('interact', {});
+  }
+
+  /** Bot-Zahl setzen (URL-Parameter `?bots=` oder Tasten +/-). */
+  public sendSetBots(count: number): void {
+    this.room?.send('set-bots', { count });
+  }
+
+  /** Bot-Zahl wurde geaendert (Server meldet es allen). */
+  public onBotsChanged(callback: (message: { count: number }) => void): void {
+    this.room?.onMessage<{ count: number }>('bots-changed', callback);
+  }
+
+  /** Endlosmodus schalten (kein Rundentimer). */
+  public sendSetEndless(endless: boolean): void {
+    this.room?.send('set-endless', { endless });
+  }
+
+  /** Rundentimer wurde ein- oder ausgeschaltet. */
+  public onRoundModeChanged(
+    callback: (message: { endless: boolean; roundEndsAt: number }) => void
+  ): void {
+    this.room?.onMessage<{ endless: boolean; roundEndsAt: number }>(
+      'round-mode-changed',
+      callback
+    );
   }
 
   /** Loot aufgehoben (Server meldet es allen). */

@@ -19,7 +19,7 @@
  * Alle Masse sind Meter. `y` ist immer der **Mittelpunkt** einer Box.
  */
 
-import { WORLD, type CrateDefinition, type SpawnPoint } from '../config/GameConfig';
+import { type CrateDefinition, type SpawnPoint } from '../config/GameConfig';
 import type {
   ArenaBox,
   ArenaChestAnchor,
@@ -35,13 +35,19 @@ import type { WeaponId } from '../weapons/WeaponTypes';
 // --- Eckdaten -------------------------------------------------------------
 
 export const MAP = {
-  /** Halbe Kantenlaenge der gespielten Welt (120 x 120 m) */
-  halfSize: WORLD.halfSize,
+  /**
+   * Halbe Kantenlaenge der 120-m-Werkzeugkarte.
+   *
+   * Bewusst eine eigene Zahl und nicht `WORLD.halfSize`: die gespielte offene
+   * Welt ist 480 x 480 m (`shared/world/WorldGenerator.ts`). Der Werkzeug-
+   * generator (`MapGenerator.ts`) und seine Tests bleiben bei 120 m.
+   */
+  halfSize: 60,
   get size(): number {
     return this.halfSize * 2;
   },
   /** Kantenlaenge eines Sektors (4 x 4 Sektoren) */
-  sector: WORLD.sector,
+  sector: 40,
   /** Breite der garantierten Laufwege (volle Breite in Metern) */
   laneWidth: 5,
   /** Bis hierher duerfen Props stehen - aussen bleibt ein Laufband frei */
@@ -92,7 +98,13 @@ export interface MapLane {
   readonly maxZ: number;
 }
 
-export type MapLandmarkKind = 'tower' | 'bridge' | 'tunnel' | 'bunker' | 'watchpost';
+export type MapLandmarkKind =
+  | 'tower'
+  | 'bridge'
+  | 'tunnel'
+  | 'bunker'
+  | 'watchpost'
+  | 'fortress';
 
 /** Markantes Bauwerk - fuer Minimap-Symbole und Doku. */
 export interface MapLandmark {
@@ -192,12 +204,28 @@ export function boxFootprint(item: ArenaBox): ArenaRect {
  * nicht ausserhalb der Arena, nicht in einem Laufweg, nicht in einem anderen
  * Bauwerk, nicht zu nah an einem Startpunkt.
  */
+export interface MapBounds {
+  /** Halbe Kantenlaenge der Karte in Metern */
+  halfSize: number;
+  /** Bis hierher duerfen Props stehen */
+  rim: number;
+  /** Mindestabstand zwischen Startpunkt und Hindernis */
+  spawnClearance: number;
+}
+
+const DEFAULT_BOUNDS: MapBounds = {
+  halfSize: MAP.halfSize,
+  rim: MAP.rim,
+  spawnClearance: MAP.spawnClearance,
+};
+
 export class MapDraft {
   public readonly boxes: ArenaBox[] = [];
   public readonly props: MapProp[] = [];
   public readonly landmarks: MapLandmark[] = [];
   public readonly chests: ArenaChestAnchor[] = [];
   public readonly lootSpawns: ArenaLootAnchor[] = [];
+  public readonly bounds: MapBounds;
 
   private readonly navRamps: ArenaNavRamp[] = [];
   private readonly deckRects = new Map<number, ArenaRect[]>();
@@ -205,7 +233,14 @@ export class MapDraft {
   private spawns: readonly SpawnPoint[] = [];
   private counter = 0;
 
-  constructor(public readonly seed: number) {}
+  constructor(public readonly seed: number, bounds: Partial<MapBounds> = {}) {
+    this.bounds = { ...DEFAULT_BOUNDS, ...bounds };
+  }
+
+  /** Startpunkte vorab reservieren (offene Welt: Plaetze stehen vorher fest). */
+  public reserveSpawns(points: readonly SpawnPoint[]): void {
+    this.spawns = points;
+  }
 
   public nextId(prefix: string): string {
     this.counter += 1;
@@ -322,8 +357,8 @@ export class MapDraft {
    * Laufwege, Bauwerke, andere Props und die Startpunkte.
    */
   public canPlace(x: number, z: number, ext: number): boolean {
-    if (Math.abs(x) + ext > MAP.rim) return false;
-    if (Math.abs(z) + ext > MAP.rim) return false;
+    if (Math.abs(x) + ext > this.bounds.rim) return false;
+    if (Math.abs(z) + ext > this.bounds.rim) return false;
 
     for (const lane of this.lanes) {
       if (nearRect(x, z, lane, ext + 0.4)) return false;
@@ -334,7 +369,7 @@ export class MapDraft {
     }
 
     for (const spawn of this.spawns) {
-      if (Math.hypot(x - spawn.x, z - spawn.z) < MAP.spawnClearance + ext) return false;
+      if (Math.hypot(x - spawn.x, z - spawn.z) < this.bounds.spawnClearance + ext) return false;
     }
 
     for (const prop of this.props) {
@@ -386,7 +421,7 @@ export class MapDraft {
     bots: SpawnPoint[];
   } {
     const candidates: SpawnPoint[] = [];
-    const radius = MAP.halfSize - 4.5;
+    const radius = this.bounds.halfSize - 4.5;
 
     for (let index = 0; index < 48; index += 1) {
       const angle = (index / 48) * Math.PI * 2 + random.range(-0.02, 0.02);
@@ -408,7 +443,12 @@ export class MapDraft {
   }
 
   private isSpawnClear(point: SpawnPoint): boolean {
-    if (Math.abs(point.x) > MAP.halfSize - 3 || Math.abs(point.z) > MAP.halfSize - 3) return false;
+    if (
+      Math.abs(point.x) > this.bounds.halfSize - 3 ||
+      Math.abs(point.z) > this.bounds.halfSize - 3
+    ) {
+      return false;
+    }
 
     for (const landmark of this.landmarks) {
       if (Math.hypot(point.x - landmark.x, point.z - landmark.z) < landmark.radius + 1.5) return false;
@@ -419,13 +459,15 @@ export class MapDraft {
       const top = item.y + item.hy;
       const bottom = item.y - item.hy;
       if (top <= 0.3 || bottom >= 1.9) continue;
-      if (nearRect(point.x, point.z, boxFootprint(item), MAP.spawnClearance)) return false;
+      if (nearRect(point.x, point.z, boxFootprint(item), this.bounds.spawnClearance)) return false;
     }
 
     for (const prop of this.props) {
       if (!prop.solid) continue;
       const ext = circumradius(prop.sx, prop.sz);
-      if (Math.hypot(point.x - prop.x, point.z - prop.z) < MAP.spawnClearance + ext) return false;
+      if (Math.hypot(point.x - prop.x, point.z - prop.z) < this.bounds.spawnClearance + ext) {
+        return false;
+      }
     }
 
     return true;
@@ -484,7 +526,7 @@ export class MapDraft {
 
     return {
       seed: this.seed,
-      halfSize: MAP.halfSize,
+      halfSize: this.bounds.halfSize,
       boxes: this.boxes,
       props: this.props,
       crates,

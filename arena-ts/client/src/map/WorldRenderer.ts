@@ -41,6 +41,8 @@ export class WorldRenderer {
   private readonly lights: THREE.PointLight[] = [];
 
   private map: ArenaMap | null = null;
+  /** Sonne - das Schattenfenster wandert mit dem Spieler */
+  private sun: THREE.DirectionalLight | null = null;
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -76,6 +78,28 @@ export class WorldRenderer {
     });
   }
 
+  /**
+   * Schattenfenster dem Spieler nachziehen.
+   *
+   * Eine 2048er-Schattenkarte ueber 480 m waere 25 cm pro Texel - Matsch. Das
+   * Fenster deckt deshalb nur die naechsten ~160 m ab und wandert mit; der
+   * Nebel verdeckt den Rest. Die Lichtrichtung bleibt gleich, nur Position und
+   * Ziel verschieben sich.
+   */
+  public setShadowFocus(x: number, z: number): void {
+    const sun = this.sun;
+    if (!sun) return;
+
+    const distance = 160;
+    sun.position.set(
+      x + this.sunDirection.x * distance,
+      this.sunDirection.y * distance,
+      z + this.sunDirection.z * distance
+    );
+    sun.target.position.set(x, 0, z);
+    sun.target.updateMatrixWorld();
+  }
+
   // --- Licht --------------------------------------------------------------
 
   private buildLights(map: ArenaMap): void {
@@ -89,8 +113,10 @@ export class WorldRenderer {
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
 
-    // Die 120-m-Karte braucht ein weiteres Schattenfenster als die alte 56-m-Arena
-    const extent = map.halfSize + 14;
+    // Schattenfenster: in der offenen Welt auf ~150 m begrenzt und vom
+    // `setShadowFocus()` dem Spieler nachgezogen - 480 m in einer 2048er-Karte
+    // waeren nur noch weiche Flecken.
+    const extent = Math.min(map.halfSize + 14, 155);
     const shadowCamera = sun.shadow.camera;
     shadowCamera.left = -extent;
     shadowCamera.right = extent;
@@ -106,6 +132,7 @@ export class WorldRenderer {
 
     this.lightGroup.add(sun);
     this.lightGroup.add(sun.target);
+    this.sun = sun;
 
     // Warme Lampen in den Tunneln - unten ist es sonst stockdunkel
     const tunnels = map.landmarks.filter((landmark) => landmark.kind === 'tunnel');
@@ -118,8 +145,10 @@ export class WorldRenderer {
       this.addLamp(x, MAP_HEIGHTS.tunnelRoof - 0.35, z, 0xffb066, 10, 13);
     }
 
-    // Kalter Spot auf die goldene Truhe
-    this.addLamp(0, MAP_HEIGHTS.towerSummit + 2.4, 0, 0xffd27a, 16, 15);
+    // Kalter Spot auf die goldene Truhe (Werkzeugkarte mit Turm)
+    if (map.landmarks.some((landmark) => landmark.kind === 'tower')) {
+      this.addLamp(0, MAP_HEIGHTS.towerSummit + 2.4, 0, 0xffd27a, 16, 15);
+    }
 
     // Zwei Farbakzente, damit die grosse Flaeche nicht monoton wirkt
     this.addLamp(-map.halfSize * 0.55, 9, -map.halfSize * 0.45, 0x22d3ee, 60, 55);
