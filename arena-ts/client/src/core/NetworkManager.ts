@@ -3,6 +3,7 @@ import { Client, type Room } from 'colyseus.js';
 import { NETWORK } from '@arena/shared/config/GameConfig';
 import type { BotDifficultyId } from '@arena/shared/ai/BotDifficulty';
 import type { BuildPieceType } from '@arena/shared/building/BuildingConfig';
+import type { BuildAim } from '@arena/shared/building/BuildSnapping';
 import type { GameState } from '@arena/shared/schema/GameState';
 import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
 
@@ -185,6 +186,8 @@ export class NetworkManager {
     gridY: number;
     gridZ: number;
     rotationY: number;
+    /** Blickdaten - der Server rechnet damit dasselbe Feld nach */
+    aim?: BuildAim;
   }): void {
     this.room?.send('build', request);
   }

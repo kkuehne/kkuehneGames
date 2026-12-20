@@ -7,6 +7,7 @@ import {
   normalizeRotation,
   type BuildPieceType,
 } from '@arena/shared/building/BuildingConfig';
+import { snapBuildTarget, normalizeBuildAim, type BuildAim } from '@arena/shared/building/BuildSnapping';
 import { pointInsidePiece } from '@arena/shared/building/BuildingMath';
 
 import { BuildingPiece } from './BuildingPiece.ts';
@@ -17,6 +18,12 @@ export interface BuildRequest {
   gridY: number;
   gridZ: number;
   rotationY?: number;
+  /**
+   * Blickdaten des Spielers. Sind sie da, rechnet der Server das Feld mit
+   * derselben Funktion wie der Client (shared/building/BuildSnapping) neu und
+   * ignoriert die mitgeschickten Rasterkoordinaten.
+   */
+  aim?: BuildAim;
 }
 
 export type BuildRejection =
@@ -70,12 +77,23 @@ export class BuildingSystem {
     if (!request || !isBuildPieceType(request.type)) return { ok: false, reason: 'unbekannter-typ' };
     if (this.pieces.size >= MAX_PIECES) return { ok: false, reason: 'limit' };
 
-    const gridX = Math.round(Number(request.gridX));
-    const gridY = Math.round(Number(request.gridY));
-    const gridZ = Math.round(Number(request.gridZ));
+    let gridX = Math.round(Number(request.gridX));
+    let gridY = Math.round(Number(request.gridY));
+    let gridZ = Math.round(Number(request.gridZ));
 
     if (!Number.isFinite(gridX) || !Number.isFinite(gridY) || !Number.isFinite(gridZ)) {
       return { ok: false, reason: 'ungueltig' };
+    }
+
+    // Mit Blickdaten rechnet der Server das Ziel selbst - exakt wie die Vorschau
+    // des Clients. Ohne (brauchbare) Blickdaten - Bots, alte Clients, Unsinn in
+    // der Nachricht - gilt das Feld aus der Nachricht.
+    const aim = normalizeBuildAim(request.aim);
+    if (aim) {
+      const snapped = snapBuildTarget(request.type, aim);
+      gridX = snapped.gridX;
+      gridY = snapped.gridY;
+      gridZ = snapped.gridZ;
     }
 
     if (!isGridInsideArena(gridX, gridY, gridZ)) return { ok: false, reason: 'ausserhalb' };

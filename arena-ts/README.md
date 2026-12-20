@@ -40,6 +40,7 @@ arena-ts/
 │   ├── weapons/WeaponTypes.ts  WeaponStats + WEAPONS (pistol, shotgun, blaster)
 │   ├── building/BuildingConfig.ts  Raster, Bauteil-Typen, Einrasten
 │   ├── building/BuildingMath.ts    begehbare Flaechen, Wandkollision, Treffer
+│   ├── building/BuildSnapping.ts   3D-Blickpunkt: welches Feld wird gebaut
 │   ├── ai/BotDifficulty.ts     Schwierigkeitsstufen der KI
 │   ├── physics/PhysicsWorld.ts Rapier-Kapsel: Collider, Charakter, Raycasts
 │   └── utils/ArenaMath.ts      Kollisionen, Kisten, Startpunkte, Streuung
@@ -386,9 +387,28 @@ zu verlassen — auch mit Sniper oder Minigun. Zielfernrohr und Vorwärmen liege
 Vorschau verworfen und nichts gebaut — kein Fehlklick beim Alt-Tab. Im Baumodus
 dreht Rechtsklick stattdessen; gebaut wird dort mit Linksklick.
 
-Das Zielfeld liegt 4,6 m vor der Figur, gerundet aufs Raster, auf der eigenen
-Fußhöhe. Der Blickwinkel nach oben/unten zählt bewusst nicht mit — sonst würde man
-beim Schrägschauen auf einmal in die Luft bauen.
+Das Zielfeld liegt 3,8 m vor dem **Auge**, entlang des ganzen Blickvektors –
+waagerecht also 3,8 m × cos(Neigung), in der Höhe kommt die Neigung dazu. Damit
+kann man sich über Rampen und Bodenplatten nach oben bauen. Die Rechnung steht in
+`shared/building/BuildSnapping.ts` und läuft **auf Client und Server identisch**:
+der Client schickt seine Blickdaten (`yaw`, `pitchUp`) mit, der Server rechnet
+dasselbe Feld nach, statt dem Client zu glauben.
+
+| Blick | Bodenplatte rastet ein |
+| --- | --- |
+| flach | nächstgelegene Etage: `Math.round(aimY / GRID_HEIGHT)` |
+| steil nach unten (< 35°) | auf der Etage **unter den Füßen** – Abfangen im Fall |
+| nach oben (> 25°) | mindestens **eine Etage höher** |
+
+Beim Hochlaufen einer Rampe liegt der Zielpunkt am oberen Ende schon auf der
+nächsten Etage – die Platte landet dort und nicht unten auf dem Boden. Wände und
+Rampen bleiben bewusst auf der eigenen Fußebene und eine Zelle voraus; dort zählt
+der Blickwinkel nicht mit, sonst würde man beim Schrägschauen in die eigene Zelle
+bauen.
+
+Wichtig für die Höhen: `pitchUp` in `shared/` zählt **positiv nach oben**.
+`InputController.pitch` zählt positiv nach unten und wird erst an der Grenze
+umgedreht (`BuildController.computeAim`).
 
 | Bauteil | HP | Form |
 | --- | --- | --- |
@@ -408,13 +428,16 @@ ausserhalb der Arena (`ausserhalb`) und mehr als 240 Teile (`limit`).
 
 `BuildingPiece` haelt Rasterposition, Drehung und HP. `BuildingSystem` verwaltet
 alle Teile: `place()` prueft das Feld, `damageAtPoint()` wendet Projektil-Schaden an
-und entfernt das Teil bei 0 HP. Die Client-Darstellung laeuft als
+und entfernt das Teil bei 0 HP. Traegt die Nachricht Blickdaten, rechnet `place()`
+das Feld mit `snapBuildTarget()` aus `shared/` neu – dieselbe Funktion wie die
+Vorschau des Clients. Die Client-Darstellung laeuft als
 `MapSchema<BuildingPieceSchema>` im `GameState` – neue und zerstoerte Teile kommen
 somit ohne Zusatznachricht bei allen an.
 
 ### Client
 
-- `BuildController` – Modus, Bauteil, Drehung, Zielfeld vor der Figur
+- `BuildController` – Modus, Bauteil, Drehung, Zielfeld vor der Figur (Blickdaten
+  für `snapBuildTarget()`)
 - `BuildPreview` – halbtransparentes Modell, grün wenn frei, rot wenn belegt
 - `BuildingView` – Modelle der platzierten Teile, faerbt sie nach HP ein
 - Physik: `sampleBuildingSurface()` liefert die begehbare Flaeche, `moveAlongSurfaces()`
@@ -692,6 +715,8 @@ Rampen-Mathematik ohne Server und Browser:
 
 ```bash
 pnpm test:ramp      # 20 Pruefungen: Steigung, Drehung, Stufen, Kleben
+pnpm test:building  # 49 Pruefungen: 3D-Blickpunkt, Etagenrundung, Blick hoch/runter,
+                    #                   Client = Server, Naht Rampe/obere Platte
 pnpm test:physics   # 38 Pruefungen: Rapier, Raycasts, Splash-Deckung, Durchschlag, Explosionsradius
 pnpm test:brain     # 33 Pruefungen: Sensorik, Zustaende, Waffenwahl, Pfade, Bau-Deckel, Schrot-Delay
 pnpm test:pathing   # 28 Pruefungen: NavGrid, A*, Umwege, zerstoerte Wand

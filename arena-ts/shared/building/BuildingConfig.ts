@@ -7,6 +7,13 @@
 
 export const GRID_SIZE = 4;
 
+/**
+ * Hoehe einer Etage. Senkrecht wird in derselben Rasterweite geschichtet:
+ * Etage 0 = 0 bis 4, Etage 1 = 4 bis 8. Eigener Name, weil beim Bauen ueber
+ * Rampen die Etage (nicht die waagerechte Zelle) gerundet wird.
+ */
+export const GRID_HEIGHT = GRID_SIZE;
+
 export type BuildPieceType = 'wall' | 'floor' | 'ramp';
 
 export interface BuildPieceConfig {
@@ -87,7 +94,7 @@ export function worldToGrid(value: number): number {
 
 /** Senkrecht wird in Stufen geschichtet: Feld 0 = 0 bis 4, Feld 1 = 4 bis 8 ... */
 export function worldToGridHeight(value: number): number {
-  return Math.floor(value / GRID_SIZE);
+  return Math.floor(value / GRID_HEIGHT);
 }
 
 /** Mittelpunkt eines Feldes in einer waagerechten Achse. */

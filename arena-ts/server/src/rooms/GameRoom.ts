@@ -15,6 +15,11 @@ import {
 } from '@arena/shared/config/GameConfig';
 import { clamp, isInsideCrate, randomSpawn } from '@arena/shared/utils/ArenaMath';
 import { pieceBounds } from '@arena/shared/building/BuildingMath';
+import {
+  alignBuildAim,
+  normalizeBuildAim,
+  type BuildAim,
+} from '@arena/shared/building/BuildSnapping';
 import { isWeaponId, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
 import {
   ALL_WEAPON_MASK,
@@ -387,11 +392,32 @@ export class GameRoom extends Room<GameState> {
     if (!player || !player.alive) return;
     if (!message) return;
 
-    const rejection = this.placePiece(client.sessionId, message);
+    const rejection = this.placePiece(client.sessionId, {
+      type: message.type,
+      gridX: message.gridX,
+      gridY: message.gridY,
+      gridZ: message.gridZ,
+      rotationY: message.rotationY,
+      aim: this.buildAimFor(player, message) ?? undefined,
+    });
     if (rejection === null) return;
 
     const socket = this.clients.getById(client.sessionId);
     socket?.send('build-rejected', { reason: rejection });
+  }
+
+  /**
+   * Blickdaten einer Baunachricht pruefen.
+   *
+   * Der Client rechnet mit seiner vorausberechneten Position; solange die nah an
+   * der Serversicht liegt, wird sie uebernommen - dann ist das gebaute Feld exakt
+   * das der Vorschau. Weicht sie weit ab, gilt die Serverposition.
+   */
+  private buildAimFor(player: Player, message: BuildRequest): BuildAim | null {
+    const aim = normalizeBuildAim(message.aim);
+    if (!aim) return null;
+
+    return alignBuildAim(aim, { x: player.x, y: player.y, z: player.z });
   }
 
   /**

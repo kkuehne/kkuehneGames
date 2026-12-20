@@ -1,16 +1,13 @@
 import * as THREE from 'three';
 
 import {
-  GRID_SIZE,
   getPieceConfig,
   gridBase,
   gridCenter,
-  isGridInsideArena,
   normalizeRotation,
-  worldToGrid,
-  worldToGridHeight,
   type BuildPieceType,
 } from '@arena/shared/building/BuildingConfig';
+import { snapBuildTarget, type BuildAim } from '@arena/shared/building/BuildSnapping';
 
 export interface BuildTarget {
   gridX: number;
@@ -26,14 +23,14 @@ export interface BuildTarget {
  * Kennt Modus, gewaehltes Bauteil und Drehung und rechnet aus Spielerposition und
  * Blickrichtung das Rasterfeld vor der Figur aus. Ob das Feld frei ist, entscheidet
  * der Aufrufer (GameApp kennt den Serverzustand).
+ *
+ * Das Einrasten selbst liegt in `shared/building/BuildSnapping.ts` - dieselbe
+ * Funktion benutzt der Server, damit Vorschau und Bauteil nicht auseinanderlaufen.
  */
 export class BuildController {
   public active = false;
   public pieceType: BuildPieceType = 'wall';
   public rotationY = 0;
-
-  /** Abstand vor dem Spieler, in dem gebaut wird. */
-  private static readonly REACH = GRID_SIZE * 1.15;
 
   public toggle(): boolean {
     this.active = !this.active;
@@ -62,24 +59,32 @@ export class BuildController {
     return getPieceConfig(this.pieceType).name;
   }
 
-  /** Rasterfeld vor der Figur, in das gebaut werden wuerde. */
-  public computeTarget(position: THREE.Vector3, yaw: number): BuildTarget {
-    const forwardX = -Math.sin(yaw);
-    const forwardZ = -Math.cos(yaw);
+  /**
+   * Blickdaten fuer das Snapping.
+   *
+   * `pitch` kommt aus dem InputController und zaehlt dort positiv nach unten;
+   * die gemeinsame Funktion rechnet positiv nach oben.
+   */
+  public computeAim(position: THREE.Vector3, yaw: number, pitch: number): BuildAim {
+    return {
+      feetX: position.x,
+      feetY: position.y,
+      feetZ: position.z,
+      yaw,
+      pitchUp: -pitch,
+    };
+  }
 
-    const targetX = position.x + forwardX * BuildController.REACH;
-    const targetZ = position.z + forwardZ * BuildController.REACH;
-
-    const gridX = worldToGrid(targetX);
-    const gridZ = worldToGrid(targetZ);
-    const gridY = worldToGridHeight(position.y);
+  /** Rasterfeld, in das gebaut werden wuerde (Vorschau und Bauteil). */
+  public computeTarget(position: THREE.Vector3, yaw: number, pitch = 0): BuildTarget {
+    const snapped = snapBuildTarget(this.pieceType, this.computeAim(position, yaw, pitch));
 
     return {
-      gridX,
-      gridY,
-      gridZ,
+      gridX: snapped.gridX,
+      gridY: snapped.gridY,
+      gridZ: snapped.gridZ,
       rotationY: this.rotationY,
-      insideArena: isGridInsideArena(gridX, gridY, gridZ),
+      insideArena: snapped.insideArena,
     };
   }
 

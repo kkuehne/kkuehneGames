@@ -893,7 +893,11 @@ export class GameApp {
       return;
     }
 
-    const target = this.buildController.computeTarget(this.position, this.input?.yaw ?? 0);
+    const target = this.buildController.computeTarget(
+      this.position,
+      this.input?.yaw ?? 0,
+      this.input?.pitch ?? 0
+    );
     const occupied = this.buildingView.isCellOccupied(target.gridX, target.gridY, target.gridZ);
     const valid = target.insideArena && !occupied;
 
@@ -942,7 +946,9 @@ export class GameApp {
     const me = network?.state?.players.get(network.sessionId ?? '');
     if (!network || !me || !me.alive) return false;
 
-    const target = this.buildController.computeTarget(this.position, this.input?.yaw ?? 0);
+    const yaw = this.input?.yaw ?? 0;
+    const pitch = this.input?.pitch ?? 0;
+    const target = this.buildController.computeTarget(this.position, yaw, pitch);
     if (!target.insideArena) {
       this.hud.setStatus('Bauen nicht moeglich: ausserhalb der Arena');
       return false;
@@ -954,6 +960,8 @@ export class GameApp {
       gridY: target.gridY,
       gridZ: target.gridZ,
       rotationY: this.buildController.rotationY,
+      // Der Server rechnet mit denselben Blickdaten dasselbe Feld nach.
+      aim: this.buildController.computeAim(this.position, yaw, pitch),
     });
 
     return true;

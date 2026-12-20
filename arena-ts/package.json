@@ -19,6 +19,7 @@
     "test:ballistics": "tsx --tsconfig ./tsconfig.base.json scripts/ballistics.test.ts",
     "test:weapons": "node scripts/weapons-smoke.mjs",
     "test:ramp": "tsx --tsconfig ./tsconfig.base.json scripts/ramp-math.test.ts",
+    "test:building": "tsx --tsconfig ./tsconfig.base.json scripts/build-snap.test.ts",
     "test:physics": "tsx --tsconfig ./tsconfig.base.json scripts/physics.test.ts",
     "test:brain": "tsx --tsconfig ./tsconfig.base.json scripts/bot-brain.test.ts"
   },

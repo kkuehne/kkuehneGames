@@ -1,0 +1,360 @@
+#!/usr/bin/env node
+/**
+ * Prueft das Bau-Snapping: 3D-Blickpunkt, Etagenrundung, die Sonderfaelle beim
+ * steilen Hoch-/Runterschauen, die Gleichheit von Client und Server und die
+ * Naht zwischen Rampe und oberer Bodenplatte in echter Physik.
+ *
+ * Aufruf: pnpm test:building
+ */
+
+import { FLOOR_THICKNESS, GRID_SIZE } from '../shared/building/BuildingConfig.ts';
+import {
+  BUILD_AIM_DISTANCE,
+  BUILD_AIM_TRUST_RADIUS,
+  FLOOR_LOOK_UP_DEG,
+  FLOOR_STEEP_DOWN_DEG,
+  alignBuildAim,
+  buildEyeHeight,
+  degreesToPitchUp,
+  floorLevelForAim,
+  normalizeBuildAim,
+  snapBuildTarget,
+  type BuildAim,
+} from '../shared/building/BuildSnapping.ts';
+import { PLAYER } from '../shared/config/GameConfig.ts';
+import { PhysicsWorld } from '../shared/physics/PhysicsWorld.ts';
+import { BuildingSystem } from '../server/src/building/BuildingSystem.ts';
+
+const failures = [];
+
+function check(label, condition, extra) {
+  console.log(`[${condition ? 'OK  ' : 'FAIL'}] ${label}${extra === undefined ? '' : ` -> ${extra}`}`);
+  if (!condition) failures.push(label);
+}
+
+function near(actual, expected, tolerance = 0.001) {
+  return Math.abs(actual - expected) <= tolerance;
+}
+
+const DEG = Math.PI / 180;
+
+/** Blickdaten wie sie der Client schickt (pitchUp positiv = nach oben). */
+function aim(feetY, pitchDeg, feetX = 0, feetZ = 0, yaw = 0): BuildAim {
+  return { feetX, feetY, feetZ, yaw, pitchUp: degreesToPitchUp(pitchDeg) };
+}
+
+const EYE = buildEyeHeight();
+
+console.log('Bau-Snapping: 3D-Blickpunkt');
+console.log('');
+
+check('Zielpunkt liegt 3,8 m vor dem Auge', near(BUILD_AIM_DISTANCE, 3.8), String(BUILD_AIM_DISTANCE));
+
+// Waagerechter Blick vom Boden: eine Zelle voraus, Etage 0
+const groundAhead = snapBuildTarget('floor', aim(0, 0));
+check('Boden vom Boden aus: eine Zelle voraus', groundAhead.gridZ === -1 && groundAhead.gridX === 0,
+  `${groundAhead.gridX}/${groundAhead.gridY}/${groundAhead.gridZ}`);
+check('Boden vom Boden aus: Etage 0', groundAhead.gridY === 0, String(groundAhead.gridY));
+check('Zielpunkt liegt auf Augenhoehe', near(groundAhead.aimY, EYE), groundAhead.aimY.toFixed(2));
+
+// Zielpunkt folgt der Neigung: 30 Grad nach oben
+const up30 = snapBuildTarget('floor', aim(0, 30));
+check('bei 30 Grad nach oben steigt der Zielpunkt',
+  near(up30.aimY, EYE + BUILD_AIM_DISTANCE * Math.sin(30 * DEG), 0.01),
+  up30.aimY.toFixed(2));
+check('bei 30 Grad nach oben rueckt das Ziel naeher (cos)',
+  near(up30.aimZ, -BUILD_AIM_DISTANCE * Math.cos(30 * DEG), 0.01),
+  up30.aimZ.toFixed(2));
+
+console.log('');
+console.log('Bau-Snapping: Rampe hochlaufen');
+console.log('');
+
+// Am oberen Ende der Rampe (Fusstonne 4,0) landet die Platte auf Etage 1
+for (const feetY of [3.9, 4.0, 4.1]) {
+  const top = snapBuildTarget('floor', aim(feetY, 0));
+  check(`am Rampenende (Fuss ${feetY}) rastet die Platte eine Etage hoeher`,
+    top.gridY === 1, String(top.gridY));
+}
+
+// Auf halber Rampe: naechstgelegene Etage gewinnt
+const midRamp = snapBuildTarget('floor', aim(2, 0));
+check('auf halber Rampe: naechstgelegene Etage (1)', midRamp.gridY === 1, String(midRamp.gridY));
+
+// Unterkante der Rampe: Etage 0
+const rampFoot = snapBuildTarget('floor', aim(0.2, 0));
+check('am Rampenfuss bleibt die Platte auf Etage 0', rampFoot.gridY === 0, String(rampFoot.gridY));
+
+// Etagenrundung ist die reine Math.round-Formel aus der Aufgabe
+const rounded = Math.round((2 + EYE) / GRID_SIZE);
+check('Rundung entspricht Math.round(aimY / GRID_HEIGHT)',
+  floorLevelForAim(0, 2 + EYE, 2) === rounded, String(rounded));
+
+console.log('');
+console.log('Bau-Snapping: steil hoch und runter');
+console.log('');
+
+// Steil nach unten: Ebene unter den Fuessen (Abfangen im Fall)
+const falling = snapBuildTarget('floor', aim(6.2, -60));
+check('Fall aus 6,2 m: Platte faengt auf Etage 1', falling.gridY === 1, String(falling.gridY));
+check('Fall: Platte landet unter der Figur (gleiche Zelle)',
+  falling.gridX === 0 && falling.gridZ === 0, `${falling.gridX}/${falling.gridZ}`);
+
+const underFeet = snapBuildTarget('floor', aim(7.9, -80));
+check('knapp unter der naechsten Etage: Etage 1', underFeet.gridY === 1, String(underFeet.gridY));
+
+// Grenze: 35 Grad abwaerts kippt die Regel
+const justFalling = snapBuildTarget('floor', aim(3, -34));
+const steepDown = snapBuildTarget('floor', aim(3, -36));
+check('bei -34 Grad gilt die Etagenrundung', justFalling.gridY === 1, String(justFalling.gridY));
+check('bei -36 Grad gilt "Ebene unter den Fuessen"', steepDown.gridY === 0, String(steepDown.gridY));
+check('Schwelle liegt bei 35 Grad abwaerts', near(FLOOR_STEEP_DOWN_DEG, 35), String(FLOOR_STEEP_DOWN_DEG));
+
+// Nach oben: eine Etage hoeher
+const up30Ground = snapBuildTarget('floor', aim(0, 30));
+check('30 Grad nach oben vom Boden: Etage 1', up30Ground.gridY === 1, String(up30Ground.gridY));
+
+const up30Floor = snapBuildTarget('floor', aim(GRID_SIZE + FLOOR_THICKNESS, 30));
+check('30 Grad nach oben auf Etage 1: Etage 2', up30Floor.gridY === 2, String(up30Floor.gridY));
+
+const up20 = snapBuildTarget('floor', aim(3, 20));
+check('20 Grad nach oben liegen noch unter der Schwelle', up20.gridY === 1, String(up20.gridY));
+check('Schwelle liegt bei 25 Grad aufwaerts', near(FLOOR_LOOK_UP_DEG, 25), String(FLOOR_LOOK_UP_DEG));
+
+// Nie tiefer als eine Etage ueber den Fuessen, wenn nach oben geschaut wird
+let minimumKept = true;
+for (let feet = 0; feet <= 12; feet += 0.25) {
+  for (let deg = FLOOR_LOOK_UP_DEG; deg <= 89; deg += 1) {
+    const level = snapBuildTarget('floor', aim(feet, deg)).gridY;
+    const feetLevel = Math.floor(feet / GRID_SIZE);
+    if (level < feetLevel + 1) minimumKept = false;
+  }
+}
+check('nach oben schaut die Platte immer mindestens eine Etage hoeher', minimumKept);
+
+// Waende und Rampen bleiben auf der eigenen Fussebene
+const wallDown = snapBuildTarget('wall', aim(3, -60));
+check('Wand bleibt auf der eigenen Etage', wallDown.gridY === 0, String(wallDown.gridY));
+check('Wand landet trotz steilem Blick eine Zelle voraus', wallDown.gridZ === -1, String(wallDown.gridZ));
+
+const rampUp = snapBuildTarget('ramp', aim(4.2, 40));
+check('Rampe bleibt auf der eigenen Etage', rampUp.gridY === 1, String(rampUp.gridY));
+
+console.log('');
+console.log('Bau-Snapping: Client und Server rechnen gleich');
+console.log('');
+
+// Der Client schickt Ziel + Blickdaten; der Server rechnet mit derselben Funktion.
+const cases = [
+  { feetY: 0, pitch: 0, label: 'Boden, flacher Blick' },
+  { feetY: 4.0, pitch: 0, label: 'Rampenende' },
+  { feetY: 6.2, pitch: -60, label: 'Fall, steil nach unten' },
+  { feetY: 0, pitch: 30, label: 'Boden, nach oben' },
+  { feetY: 4.3, pitch: 45, label: 'Etage 1, nach oben' },
+];
+
+for (const entry of cases) {
+  const system = new BuildingSystem();
+  const aimData = aim(entry.feetY, entry.pitch);
+  const clientTarget = snapBuildTarget('floor', aimData);
+
+  // Der Client schickt absichtlich ein falsches Feld mit - der Server ignoriert es
+  const result = system.place('tester', {
+    type: 'floor',
+    gridX: 99,
+    gridY: 99,
+    gridZ: 99,
+    rotationY: 0,
+    aim: aimData,
+  });
+
+  check(`${entry.label}: Server baut auf dem Feld der Vorschau`,
+    result.ok === true &&
+      result.piece?.gridX === clientTarget.gridX &&
+      result.piece?.gridY === clientTarget.gridY &&
+      result.piece?.gridZ === clientTarget.gridZ,
+    `${result.piece?.gridX}/${result.piece?.gridY}/${result.piece?.gridZ} vs ${clientTarget.gridX}/${clientTarget.gridY}/${clientTarget.gridZ}`);
+
+  system.clear();
+}
+
+// Ohne Blickdaten gilt weiter das Feld aus der Nachricht (Bots, alte Clients)
+{
+  const system = new BuildingSystem();
+  const result = system.place('bot', { type: 'wall', gridX: 2, gridY: 1, gridZ: -3, rotationY: 90 });
+  check('ohne Blickdaten gilt das gesendete Feld',
+    result.ok === true && result.piece?.gridX === 2 && result.piece?.gridY === 1 &&
+      result.piece?.gridZ === -3,
+    `${result.piece?.gridX}/${result.piece?.gridY}/${result.piece?.gridZ}`);
+  system.clear();
+}
+
+// Blickdaten mit Unsinn werden verworfen, nicht gebaut
+{
+  const system = new BuildingSystem();
+  const broken = system.place('cheater', {
+    type: 'floor',
+    gridX: 0,
+    gridY: 0,
+    gridZ: 0,
+    rotationY: 0,
+    aim: { feetX: Number.NaN, feetY: 0, feetZ: 0, yaw: 0, pitchUp: 0 },
+  });
+  check('unbrauchbare Blickdaten fallen auf das Feld aus der Nachricht zurueck',
+    broken.ok === true && broken.piece?.gridY === 0,
+    `${broken.reason ?? `${broken.piece?.gridX}/${broken.piece?.gridY}/${broken.piece?.gridZ}`}`);
+  system.clear();
+}
+
+// Blickdaten gegen die Serversicht abgleichen (Vorschau = Bauteil, aber kein Bauen aus der Ferne)
+{
+  const closeAim = alignBuildAim(aim(0, 0, 0.4, -0.4), { x: 0, y: 0, z: 0 });
+  check('fast gleiche Position: Clientblick bleibt massgeblich',
+    closeAim.feetX === 0.4 && closeAim.feetZ === -0.4, `${closeAim.feetX}/${closeAim.feetZ}`);
+
+  const far = alignBuildAim(aim(0, 0, 20, 20), { x: 0, y: 0, z: 0 });
+  check('Blickdaten aus der Ferne: Serverposition gewinnt',
+    far.feetX === 0 && far.feetZ === 0, `${far.feetX}/${far.feetZ}`);
+
+  const high = alignBuildAim(aim(9, 0), { x: 0, y: 0, z: 0 });
+  check('Blickdaten aus der Hoehe: Serverposition gewinnt',
+    high.feetY === 0, String(high.feetY));
+  check('Toleranz ist 2,5 m', near(BUILD_AIM_TRUST_RADIUS, 2.5), String(BUILD_AIM_TRUST_RADIUS));
+}
+
+// Blickdaten aus der Nachricht werden begradigt
+{
+  const aimData = normalizeBuildAim({ feetX: 1, feetY: 0, feetZ: 2, yaw: 7.5, pitchUp: 2 });
+  check('Gierwinkel wird umgerechnet (7,5 rad -> ~1,22 rad)',
+    aimData !== null && Math.abs(aimData.yaw) <= Math.PI, String(aimData?.yaw.toFixed(2)));
+  check('Neigung wird auf +/-90 Grad geklemmt',
+    aimData !== null && Math.abs(aimData.pitchUp - Math.PI / 2) < 1e-9, String(aimData?.pitchUp.toFixed(2)));
+  check('fehlende Blickdaten ergeben null', normalizeBuildAim({ feetX: 1 }) === null);
+}
+
+console.log('');
+console.log('Bau-Snapping: Naht zwischen Rampe und oberer Bodenplatte');
+console.log('');
+
+const DELTA = 1 / 60;
+
+/** Figur einen Schritt bewegen; Schwerkraft wie im Client (nur in der Luft). */
+function stepCharacter(physics, handle, velocity, input) {
+  const speed = PLAYER.moveSpeed;
+  let vy = velocity.y;
+
+  if (velocity.grounded && vy <= 0) {
+    vy = 0;
+  } else {
+    vy += PLAYER.gravity * DELTA;
+  }
+
+  const result = physics.moveCharacter(handle, {
+    x: input.x * speed * DELTA,
+    y: vy * DELTA,
+    z: input.z * speed * DELTA,
+  });
+
+  physics.step(DELTA);
+
+  velocity.y = result.grounded && vy <= 0 ? 0 : vy;
+  velocity.grounded = result.grounded;
+
+  return result;
+}
+
+await PhysicsWorld.initialize();
+
+{
+  const physics = new PhysicsWorld();
+  physics.addArenaFloor();
+
+  // Rampe in Zelle 0 (steigt nach -Z), Bodenplatte eine Etage hoeher in Zelle -1
+  physics.addBuildingPiece('ramp-1', { type: 'ramp', gridX: 0, gridY: 0, gridZ: 0, rotationY: 0 });
+  physics.addBuildingPiece('floor-top', { type: 'floor', gridX: 0, gridY: 1, gridZ: -1, rotationY: 0 });
+
+  const character = physics.createCharacter({ x: 0, z: 2.5, feetY: 0, ownerId: 'tester' });
+  const velocity = { y: 0, grounded: false };
+
+  let reachedZ = 2.5;
+  let highest = 0;
+  let stuckTicks = 0;
+  let lastZ = 2.5;
+  let crossed = false;
+
+  for (let tick = 0; tick < 300; tick += 1) {
+    // Nach der Naht anhalten (sonst laeuft sie ueber die Platte hinaus)
+    const input = reachedZ < -4 ? { x: 0, z: 0 } : { x: 0, z: -1 };
+    const result = stepCharacter(physics, character, velocity, input);
+    reachedZ = Math.min(reachedZ, result.z);
+    highest = Math.max(highest, result.y);
+    if (Math.abs(result.z - lastZ) < 1e-4 && tick > 30) stuckTicks += 1;
+    lastZ = result.z;
+    if (result.z < -3) crossed = true;
+    if (crossed && reachedZ < -4 && tick > 0 && velocity.grounded) break;
+  }
+
+  const final = physics.getCharacterPosition(character);
+
+  check('Figur laeuft die Rampe hoch und ueber die Naht', crossed, `z = ${reachedZ.toFixed(2)}`);
+  check('dabei steigt sie bis auf die Etage 1', highest > GRID_SIZE, `max y = ${highest.toFixed(2)}`);
+  check('am Ende steht sie auf der oberen Platte',
+    near(final.feetY, GRID_SIZE + FLOOR_THICKNESS, 0.15), final.feetY.toFixed(2));
+  check('kein Haengenbleiben an der Naht', stuckTicks < 10, `${stuckTicks} stehende Ticks`);
+  check('Figur ist am Ende am Boden', velocity.grounded === true);
+
+  physics.dispose();
+}
+
+{
+  // Die Naht darf kein Loch sein: ein Strahl von oben trifft ueberall im Umfeld
+  // der Zellgrenze ein Bauteil in Plattenhoehe - nicht den Arena-Boden.
+  const physics = new PhysicsWorld();
+  physics.addArenaFloor();
+  physics.addBuildingPiece('ramp-1', { type: 'ramp', gridX: 0, gridY: 0, gridZ: 0, rotationY: 0 });
+  physics.addBuildingPiece('floor-top', { type: 'floor', gridX: 0, gridY: 1, gridZ: -1, rotationY: 0 });
+
+  const probes = [
+    { z: -1.6, label: 'Rampe kurz vor der Naht' },
+    { z: -1.9, label: 'Rampenoberkante' },
+    { z: -2.0, label: 'Zellgrenze' },
+    { z: -2.1, label: 'Plattenkante' },
+    { z: -2.6, label: 'Platte' },
+    { z: -3.4, label: 'Platte innen' },
+  ];
+
+  const hits = new Map();
+  let solid = true;
+
+  for (const probe of probes) {
+    const hit = physics.raycast({ x: 0, y: 8, z: probe.z }, { x: 0, y: -1, z: 0 }, 12);
+    if (hit === null || hit.kind !== 'piece' || hit.y < GRID_SIZE - 0.4) solid = false;
+    hits.set(probe.z, hit === null ? null : hit.y);
+  }
+
+  check('Naht ist dicht (kein Loch auf den Arena-Boden)', solid,
+    probes.map((probe) => `${probe.z}: ${hits.get(probe.z)?.toFixed(2) ?? '-'}`).join(' / '));
+
+  const plateTop = hits.get(-3.4);
+  const rampTop = hits.get(-1.9);
+  const seam = hits.get(-2.0);
+
+  check('Platte liegt eine Etage hoeher',
+    plateTop !== null && near(plateTop, GRID_SIZE + FLOOR_THICKNESS, 0.05), plateTop?.toFixed(2));
+  check('Rampenoberkante reicht bis auf Plattenhoehe',
+    rampTop !== null && Math.abs(plateTop - rampTop) < 0.35,
+    `${rampTop?.toFixed(2)} vs ${plateTop?.toFixed(2)}`);
+  check('an der Zellgrenze ist die Naht geschlossen',
+    seam !== null && Math.abs(plateTop - seam) < 0.35, seam?.toFixed(2));
+
+  physics.dispose();
+}
+
+console.log('');
+if (failures.length > 0) {
+  console.log(`FEHLGESCHLAGEN (${failures.length}):`);
+  for (const failure of failures) console.log(`  - ${failure}`);
+  process.exit(1);
+} else {
+  console.log('Alle Bau-Snapping-Pruefungen bestanden.');
+}
