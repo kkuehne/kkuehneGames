@@ -571,9 +571,15 @@ umgedreht (`BuildController.computeAim`).
 
 | Bauteil | HP | Form |
 | --- | --- | --- |
-| **Wand** | 100 | 4 × 4, 0,3 dick, blockiert Bewegung |
-| **Boden** | 80 | 4 × 4, begehbar |
-| **Rampe** | 100 | 45°-Schräge über ein Feld, begehbar |
+| **Wand** | 300 | 4 × 4, 0,3 dick, blockiert Bewegung |
+| **Boden** | 240 | 4 × 4, begehbar |
+| **Rampe** | 300 | 45°-Schräge über ein Feld, begehbar |
+
+Die Haltbarkeit ist gegen die Waffen im Spiel gerechnet: Blaster 120 DPS,
+Schrotflinte 144 pro Salve, Pistole 82 DPS. Eine Wand hält damit 2,5 s
+Blasterfeuer, drei Schrot-Salven oder 17 Pistolentreffer aus - ein einzelner
+Treffer reißt keine Deckung mehr ein. Raketen löschen Bauteile im Radius
+weiterhin sofort (Druckwelle, siehe oben).
 
 ### Raster
 
@@ -884,7 +890,8 @@ komplette Waffen-Reset beim Respawn.
 
 Für das Bau-System: Platzieren von Wand und Boden mit den richtigen HP, Ablehnung
 belegter Felder und Feldern ausserhalb der Arena, Zerstörung einer Wand nach vier
-Treffern (4 × 25 Schaden) sowie der Nachweis, dass der Boden daneben stehen bleibt.
+Treffern (18 Schaden, Haltbarkeit aus der Bauteil-Config) sowie der Nachweis, dass
+der Boden daneben stehen bleibt.
 
 Für die KI: drei Bots mit roter Farbe, eigenen Namen, HP und Waffen, nachweisbare
 Bewegung, Schaden durch Spielertreffer, Eliminierung, Punkte und Wiederbelebung nach

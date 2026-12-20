@@ -35,10 +35,14 @@ export const WALL_THICKNESS = 0.3;
 export const FLOOR_THICKNESS = 0.3;
 
 export const BUILD_PIECES: Readonly<Record<BuildPieceType, BuildPieceConfig>> = {
+  // Haltbarkeit gegen die Waffen im Spiel:
+  // Blaster 120 DPS, Schrot 144 pro Salve, Pistole 82 DPS, Sniper 105 pro Schuss.
+  // 300 HP heissen: 2,5 s Blaster, 3 Schrot-Salven, 17 Pistolentreffer - ein
+  // einzelner Treffer reisst keine Wand mehr ein, Deckung ist wirklich Deckung.
   wall: {
     type: 'wall',
     name: 'Wand',
-    maxHp: 100,
+    maxHp: 300,
     width: WALL_THICKNESS,
     height: GRID_SIZE,
     depth: GRID_SIZE,
@@ -47,7 +51,7 @@ export const BUILD_PIECES: Readonly<Record<BuildPieceType, BuildPieceConfig>> = 
   floor: {
     type: 'floor',
     name: 'Boden',
-    maxHp: 80,
+    maxHp: 240,
     width: GRID_SIZE,
     height: FLOOR_THICKNESS,
     depth: GRID_SIZE,
@@ -56,7 +60,7 @@ export const BUILD_PIECES: Readonly<Record<BuildPieceType, BuildPieceConfig>> = 
   ramp: {
     type: 'ramp',
     name: 'Rampe',
-    maxHp: 100,
+    maxHp: 300,
     width: GRID_SIZE,
     height: GRID_SIZE,
     depth: GRID_SIZE,

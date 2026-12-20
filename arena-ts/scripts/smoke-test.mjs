@@ -232,7 +232,7 @@ async function main() {
   await waitFor('Wand erscheint', () => roomA.state.buildings.size === 1, 2500);
 
   const wallPiece = findWall(roomA.state);
-  check('Wand hat 100 HP', wallPiece?.hp === 100 && wallPiece?.maxHp === 100,
+  check('Wand hat 300 HP', wallPiece?.hp === 300 && wallPiece?.maxHp === 300,
     wallPiece ? `${wallPiece.hp}/${wallPiece.maxHp}` : 'fehlt');
   check('Bauteil kennt seinen Besitzer', wallPiece?.ownerId === roomA.sessionId, wallPiece?.ownerId);
   check('Bauteil sitzt im richtigen Raster', wallPiece?.gridZ === -1 && wallPiece?.gridX === 0,
@@ -254,21 +254,27 @@ async function main() {
   roomA.send('build', { type: 'floor', gridX: 1, gridY: 0, gridZ: -1, rotationY: 0 });
   await waitFor('Boden erscheint', () => collectBuildings(roomA.state).some((p) => p.type === 'floor'), 2500);
   const floorPiece = collectBuildings(roomA.state).find((p) => p.type === 'floor');
-  check('Boden hat 80 HP', floorPiece?.hp === 80 && floorPiece?.maxHp === 80,
+  check('Boden hat 240 HP', floorPiece?.hp === 240 && floorPiece?.maxHp === 240,
     floorPiece ? `${floorPiece.hp}/${floorPiece.maxHp}` : 'fehlt');
 
   // Beschuss der Wand: 6 x 18 Schaden zerstoeren sie (108 > 100)
   console.log('');
   console.log('-- ProjekTile beschaedigen Bauteile --');
 
-  for (let shot = 0; shot < 6; shot += 1) {
-    await sleep(240);
+  // 18 Schaden je Treffer; das Magazin laedt automatisch nach, deshalb
+  // zeitbasiert schiessen, bis die Wand faellt (hoechstens 10 s).
+  const wallDeadline = Date.now() + 10000;
+  while (findWall(roomA.state) && Date.now() < wallDeadline) {
+    const shooter = roomA.state.players.get(roomA.sessionId);
+    if (shooter && shooter.ammo === 0) roomA.send('reload', {});
+
+    await sleep(260);
     roomA.send('state', { x: 0, y: 0, z: 0, ry: 0 });
     roomA.send('shoot', { x: 0, y: 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
   }
 
-  await waitFor('Wand verschwindet nach sechs Treffern', () => !findWall(roomA.state), 4000);
-  check('Wand ist nach 100 Schaden zerstoert', !findWall(roomA.state));
+  await waitFor('Wand verschwindet nach genug Treffern', () => !findWall(roomA.state), 6000);
+  check('Wand ist nach genug Schaden zerstoert', !findWall(roomA.state));
   check('Boden bleibt stehen', collectBuildings(roomA.state).some((p) => p.type === 'floor'));
 
   // Bauen weit draussen: die Karte ist 120 m breit, das Raster reicht bis zum Rand.
