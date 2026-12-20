@@ -73,7 +73,8 @@ arena-ts/
 │   ├── teams/TeamConfig.ts    Spielmodi, Teamfarben, Freundschutz, faire Verteilung
 │   ├── physics/PhysicsWorld.ts Rapier-Kapsel: Collider, Charakter, Raycasts
 │   ├── physics/ExplosionImpulse.ts  Druckwelle: Wegstoss, Rocket-Jump, Falloff
-│   ├── world/WorldGenerator.ts 480-m-Welt: Landschaft, Festungen, Pads
+│   ├── world/WorldGenerator.ts 480-m-Welt: Landschaft, Festungen, Pads,
+│   │                           hohes Gras (Zonen + Tarn-Regel)
 │   ├── world/Landmarks.ts      Fels-Ring-Monument ueber dem Hauptsee
 │   ├── world/Barrels.ts        Explosiv-Faesser: Plaetze und Werte
 │   └── utils/ArenaMath.ts      Kollisionen, Kisten, Startpunkte, Streuung
@@ -104,7 +105,8 @@ arena-ts/
 │       ├── graphics/TextureFactory.ts   prozedurale PBR-Texturen inkl. Klippe/Rasen/Seil
 │       ├── graphics/EnvironmentBuilder.ts  Sky, PMREM-Environment, Wolken, Nebel
 │       ├── graphics/TerrainRenderer.ts  Gelaende-Mesh mit Vertex-Farben und Schatten
-│       ├── graphics/FoliageBuilder.ts   InstancedMesh fuer Baeume, Palmen, Felsen, Blumen
+│       ├── graphics/FoliageBuilder.ts   InstancedMesh fuer Baeume, Palmen, Felsen,
+│       │                                Blumen und hohes Gras (Wind-Shader)
 │       ├── map/WorldRenderer.ts   Meshes der Karte, InstancedMesh fuer Deckung
 │       ├── map/Minimap.ts         runde Minimap: Umrisse, Blips, Schuss-Pings
 │       ├── world/ArenaBuilder.ts   Alt-Name, reicht an WorldRenderer weiter
@@ -131,6 +133,8 @@ arena-ts/
 │       └── ui/Hud.ts           HP, Punkte, Waffe/Munition, Baumodus, Todes-Overlay
 ├── scripts/smoke-test.mjs      automatischer Test mit zwei echten Clients
 ├── scripts/world.test.ts       Generator, Spawns, Truhen, Laufwege, Collider
+├── scripts/stealth.test.ts     hohes Gras: Zonen, Tarnung, Bot-Sicht
+├── scripts/stealth-smoke.ts    Tarnung am echten Server (startet eigenen Server)
 ├── scripts/skin.test.ts        Skins, Akzentfarben, Rucksaecke, Bot-Zuordnung, Schema
 ├── scripts/backpack.test.ts    Rucksaecke, Munition, Fallschaden, Motor, Cooldowns
 ├── scripts/backpack-smoke.mjs  Rucksaecke am echten Server (startet eigenen Server)
@@ -412,6 +416,43 @@ Nordbruecke und die Bogenrampe laufen; `pnpm test:nav` prueft die Bots live.
   gibt es keinen Fallschaden; ein normaler Sturz dagegen schon (siehe
   *Rucksaecke und Fallschaden*).
 
+### Hohes Gras und Tarnung
+
+Auf den gruenen Huegeln waechst **dichtes, huftiefes Gras** (1,25 m), und es
+ist **kein Zierrat**: wer darin steht, ist fuer Gegner schwer zu sehen.
+
+- **Zonen** (`shared/world/WorldGenerator.ts`): `generateTallGrassZones()`
+  wuerfelt aus dem `worldSeed` bis zu 64 zusammenhaengende Flaechen
+  (Radius 8-17 m) auf Wiesen zwischen 1,2 m und 17 m Hoehe, nie auf steilen
+  Haengen, nie unter Wasser, mit Abstand zu Festungen, Felsbogen und der
+  Plateau-Arena. `TallGrassField.contains()` macht daraus eine Kreisabfrage
+  mit leicht ausgefranster Kante; **Server und Client rufen dieselbe Funktion
+  auf** und sind sich deshalb immer einig, wo das Gras steht.
+- **Optik** (`client/src/graphics/TextureFactory.ts` & `FoliageBuilder.ts`):
+  eine prozedurale Grasbueschel-Textur mit Alpha-Ausschnitt (dunkelgruen am
+  Boden, leuchtend saftig-gruen an den Spitzen) liegt auf zwei **gekreuzten
+  Ebenen**; jede Grasflaeche wird mit `THREE.InstancedMesh` gestreut (rund
+  15.000 Bueschel, **ein Draw-Call**). Ein kleiner Vertex-Shader
+  (`onBeforeCompile`) wiegt die Spitzen im Wind - die Phase kommt aus der
+  Instanzposition, damit die Wiese wellt statt im Gleichtakt zu zappeln.
+- **Tarnung** (`server/src/rooms/GameRoom.ts`): steht eine Figur (Spieler
+  **oder** Bot) in einer Zone und hat seit **2 Sekunden** nicht geschossen,
+  setzt der Server `concealed`. Der Client blendet daraufhin fuer Gegner
+  `Nameplate3D` und `HealthBar3D` aus; der Getarnte selbst sieht im HUD das
+  Badge **„Im hohen Gras getarnt"**. Ein Schuss reisst die Tarnung sofort
+  auf.
+- **Bots** (`server/src/ai/BotPerception.ts`): `canSpot()` deckelt die
+  Entdeckungsreichweite auf **unter 4 m**, solange das Ziel getarnt ist.
+  Auf mittlere Distanz gibt es kein Ziel zum Anvisieren - der Zustandsautomat
+  faellt auf `PATROL` zurueck, statt in die Wiese zu schiessen. Erst wer
+  schiesst, wird wieder auf volle Sichtweite erkannt.
+
+`pnpm test:stealth` prueft Determinismus, Wasser-/Fels-Ausschluss, die
+2-Sekunden-Regel und dass Bots getarnte Spieler auf 12 m nicht anvisieren,
+auf 3,5 m aber schon. `pnpm test:stealth-live` faehrt denselben Ablauf gegen
+einen echten Server: Figur in die Graszone setzen, `concealed` im Schema
+lesen, schiessen, Tarnung faellt, zwei Sekunden spaeter ist sie zurueck.
+
 ### Explosiv-Faesser, Druckwellen und Rocket-Jumps
 
 Rote Faesser sind **keine Deko**: `server/src/world/BarrelSystem.ts` legt je
@@ -677,7 +718,7 @@ Rand-Zonen statt frei positionierter Einzelboxen. Alle Zonen haben
 | **oben links** | Minimap, darunter FPS, Bot-Zahl mit `+`/`−`, Endlos- und Friendly-Fire-Schalter |
 | **oben Mitte** | Kompass (Labels weichen einander aus), darunter `BLAU : ROT` samt Kill-Limit |
 | **oben rechts** | Scoreboard (Top 5), darunter Kill-Feed (max. 3 Einträge) |
-| **unten links** | Buff-Badges, Rüstung, blauer Schild, grüner HP-Balken |
+| **unten links** | Tarn-Badge, Buff-Badges, Rüstung, blauer Schild, grüner HP-Balken |
 | **unten rechts** | Rucksack mit `[F]`-Balken, darunter Waffe und Slots 1-7 mit Munition |
 | **unten Mitte** | Baumodus, kontextabhängige Tastenleiste (max. 520 px), Verbindungsstatus |
 
@@ -1777,6 +1818,11 @@ pnpm test:openworld # 64 Pruefungen: 480-m-Welt, Seen/Berge, 4 Festungen,
                     #                   Server-Heightfield = Chunk-Heightfield
 pnpm test:impulse   # 18 Pruefungen: Druckwelle, Rocket-Jump-Formel, BFS-Einsturz,
                     #                   dynamische Faesser, Kettenreaktion, Wegstoss
+pnpm test:stealth   # 28 Pruefungen: Gras-Zonen aus dem Seed, kein Gras im Wasser
+                    #                   oder Fels, 2-s-Tarnung, Bot-Sicht unter 4 m
+pnpm test:stealth-live # 9 Pruefungen am echten Server: Graszone -> concealed,
+                    #                   Schuss hebt Tarnung auf, 2 s spaeter wieder
+                    #                   getarnt, im Wasser nie
 pnpm test:map       # 123 Pruefungen: Symmetrie, Startpunkte, Truhen auf Grund,
                     #                   Rampen/Tunnel/Bruecken begehbar,
                     #                   Server- und Client-Collider identisch

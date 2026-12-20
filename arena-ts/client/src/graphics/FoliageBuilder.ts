@@ -2,11 +2,15 @@ import * as THREE from 'three';
 
 import type { ArenaMap } from '@arena/shared/map/MapTemplates';
 import type { TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
+import { hashSeed, SeededRandom } from '@arena/shared/map/MapGenerator';
 import {
   addFoliageColliders,
   type FoliageInstance,
 } from '@arena/shared/terrain/FoliageGenerator';
 import type { PhysicsWorld } from '@arena/shared/physics/PhysicsWorld';
+import { TALL_GRASS, type TallGrassZone } from '@arena/shared/world/WorldGenerator';
+
+import { TextureFactory } from './TextureFactory.ts';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -31,6 +35,8 @@ export class FoliageBuilder {
   private readonly materials: THREE.Material[] = [];
   private readonly meshes: THREE.InstancedMesh[] = [];
   private colliderCount = 0;
+  /** Gemeinsame Wind-Zeit aller Gras-Materialien (Sekunden) */
+  private readonly windTime = { value: 0 };
 
   constructor(private readonly scene: THREE.Scene) {}
 
@@ -91,6 +97,104 @@ export class FoliageBuilder {
     if (physics) this.colliderCount = addFoliageColliders(physics, foliage);
   }
 
+  /**
+   * Hohes Gras: dichte, gekreuzte Bueschel in den Zonen der Welt.
+   *
+   * Die Zonen kommen aus `generateOpenWorld()` (shared) und sind damit auf
+   * Server und Client dieselben - das Gras, das man sieht, ist genau das
+   * Gras, in dem man getarnt ist. Verteilt werden die Bueschel mit einem
+   * `THREE.InstancedMesh`: ein Draw-Call fuer die ganze Welt.
+   *
+   * Jedes Bueschel ist rund 1,25 m hoch, besteht aus zwei gekreuzten Ebenen
+   * mit Alpha-Ausschnitt und wiegt sich im Vertex-Shader (`onBeforeCompile`).
+   * Kein Collider, kein Schatten - reine Optik und Versteck.
+   */
+  public buildTallGrass(
+    seed: number,
+    zones: readonly TallGrassZone[],
+    terrain: TerrainGenerator
+  ): void {
+    if (zones.length === 0) return;
+
+    const random = new SeededRandom(hashSeed(seed, 6123));
+    const items: { x: number; y: number; z: number; rotY: number; width: number; height: number }[] = [];
+
+    for (const zone of zones) {
+      const area = Math.PI * zone.radius * zone.radius;
+      const wanted = Math.max(
+        28,
+        Math.min(340, Math.round(area * TALL_GRASS.tuftsPerSquareMeter))
+      );
+
+      let placed = 0;
+      for (let attempt = 0; attempt < wanted * 3 && placed < wanted; attempt += 1) {
+        const angle = random.range(0, Math.PI * 2);
+        // sqrt verteilt die Bueschel gleichmaessig auf der Kreisflaeche;
+        // 0.88 haelt sie sicher innerhalb der getarnten Zone.
+        const distance = Math.sqrt(random.range(0, 1)) * zone.radius * 0.88;
+        const x = zone.x + Math.cos(angle) * distance;
+        const z = zone.z + Math.sin(angle) * distance;
+
+        const ground = terrain.getHeightAt(x, z);
+        if (ground < TALL_GRASS.minGroundHeight - 0.4) continue;
+        if (terrain.getSlopeAt(x, z) > TALL_GRASS.maxSlope + 0.25) continue;
+
+        items.push({
+          x,
+          y: ground,
+          z,
+          rotY: random.range(0, 360),
+          width: random.range(0.75, 1.35),
+          height: TALL_GRASS.height * random.range(0.84, 1.14),
+        });
+        placed += 1;
+      }
+    }
+
+    if (items.length === 0) return;
+
+    const mesh = new THREE.InstancedMesh(
+      this.crossedBladeGeometry(),
+      this.tallGrassMaterial(),
+      items.length
+    );
+    mesh.name = 'foliage-tall-grass';
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+
+    const matrix = new THREE.Matrix4();
+    const quaternion = new THREE.Quaternion();
+    const position = new THREE.Vector3();
+    const scale = new THREE.Vector3();
+    const color = new THREE.Color();
+
+    items.forEach((item, index) => {
+      quaternion.setFromAxisAngle(UP, THREE.MathUtils.degToRad(item.rotY));
+      position.set(item.x, item.y, item.z);
+      scale.set(item.width, item.height, item.width);
+      matrix.compose(position, quaternion, scale);
+      mesh.setMatrixAt(index, matrix);
+
+      // Leichte Farbstreuung: manche Bueschel sind saftiger, andere trockener.
+      const tint = 0.82 + ((index * 37) % 23) / 100;
+      color.setRGB(tint * 0.94, tint, tint * 0.86);
+      mesh.setColorAt(index, color);
+    });
+
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.computeBoundingSphere();
+
+    this.root.add(mesh);
+    this.meshes.push(mesh);
+    this.scene.add(this.root);
+  }
+
+  /** Wind weiterdrehen (Delta in Sekunden). */
+  public update(delta: number): void {
+    this.windTime.value += delta;
+  }
+
   public get colliders(): number {
     return this.colliderCount;
   }
@@ -100,6 +204,98 @@ export class FoliageBuilder {
   }
 
   // --- Intern ------------------------------------------------------------
+
+  /**
+   * Zwei gekreuzte Ebenen als ein Bueschel.
+   *
+   * Der Ursprung liegt am Boden (y = 0), die Spitze bei y = 1 - so skaliert
+   * die Instanz nur noch mit der gewuenschten Hoehe. Die Normalen zeigen nach
+   * oben, damit das Gras wie die Wiese darunter von der Sonne beleuchtet wird
+   * und nicht als dunkle Wand im Gegenlicht steht.
+   */
+  private crossedBladeGeometry(): THREE.BufferGeometry {
+    const geometry = new THREE.BufferGeometry();
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const normals: number[] = [];
+    const indices: number[] = [];
+    const half = 0.5;
+
+    for (const angle of [0, Math.PI / 2]) {
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      const base = positions.length / 3;
+
+      const corners: Array<[number, number]> = [
+        [-half, 0],
+        [half, 0],
+        [half, 1],
+        [-half, 1],
+      ];
+
+      for (const [x, y] of corners) {
+        positions.push(x * cos, y, x * sin);
+        normals.push(0, 1, 0);
+      }
+
+      uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.setIndex(indices);
+
+    return this.keep(geometry);
+  }
+
+  /**
+   * Material der Grasbueschel mit Wind im Vertex-Shader.
+   *
+   * `onBeforeCompile` haengt nur ein paar Zeilen in den Standard-Shader: die
+   * Spitze (`position.y`) schwingt mit zwei ueberlagerten Sinuswellen, deren
+   * Phase aus der Instanzposition kommt. Dadurch bewegt sich jede Wiese
+   * leicht versetzt, ohne dass pro Frame eine Matrix angefasst wird. Die
+   * Uniform `uWindTime` ist ein geteiltes Objekt und wird in `update()`
+   * weitergedreht.
+   */
+  private tallGrassMaterial(): THREE.MeshStandardMaterial {
+    const material = new THREE.MeshStandardMaterial({
+      map: TextureFactory.tallGrassMap(),
+      alphaTest: 0.42,
+      side: THREE.DoubleSide,
+      roughness: 0.92,
+      metalness: 0,
+      // Gras soll im Schatten der Baeume nicht schwarz werden
+      emissive: new THREE.Color(0x0d2410),
+      emissiveIntensity: 0.35,
+    });
+
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uWindTime = this.windTime;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uWindTime;')
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          #ifdef USE_INSTANCING
+            vec2 windRoot = vec2(instanceMatrix[3].x, instanceMatrix[3].z);
+          #else
+            vec2 windRoot = vec2(0.0);
+          #endif
+          float windHeight = clamp(position.y, 0.0, 1.0);
+          float windPhase = uWindTime * 1.35 + windRoot.x * 0.32 + windRoot.y * 0.24;
+          float windSway = sin(windPhase) * 0.55 + sin(windPhase * 1.73 + 1.1) * 0.22;
+          transformed.x += windSway * 0.16 * windHeight * windHeight;
+          transformed.z += cos(windPhase * 0.77) * 0.11 * windHeight * windHeight;`
+        );
+    };
+    material.customProgramCacheKey = () => 'arena-tall-grass-wind';
+
+    this.materials.push(material);
+    return material;
+  }
 
   /**
    * Gebogener Palmenstamm.

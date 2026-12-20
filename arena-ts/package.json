@@ -40,6 +40,8 @@
     "test:world": "tsx --tsconfig ./tsconfig.base.json scripts/world.test.ts",
     "test:terrain": "tsx --tsconfig ./tsconfig.base.json scripts/terrain.test.ts",
     "test:openworld": "tsx --tsconfig ./tsconfig.base.json scripts/openworld.test.ts",
+    "test:stealth": "tsx --tsconfig ./tsconfig.base.json scripts/stealth.test.ts",
+    "test:stealth-live": "tsx --tsconfig ./tsconfig.base.json scripts/stealth-smoke.ts",
     "test:impulse": "tsx --tsconfig ./tsconfig.base.json scripts/explosion.test.ts"
   },
   "devDependencies": {

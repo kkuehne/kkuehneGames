@@ -1,10 +1,11 @@
 import { PLAYER, type Vec3Like } from '@arena/shared/config/GameConfig';
 import type { PhysicsWorld } from '@arena/shared/physics/PhysicsWorld';
 import { isFriendly } from '@arena/shared/teams/TeamConfig';
+import { TALL_GRASS } from '@arena/shared/world/WorldGenerator';
 
 import type { Player } from '../schema/GameState.ts';
 
-export type SightBlock = 'none' | 'static' | 'build';
+export type SightBlock = 'none' | 'static' | 'build' | 'grass';
 
 export interface SightReport {
   /** Freie Sicht auf den Zielspieler? */
@@ -45,6 +46,20 @@ export class BotPerception {
     const delta = { x: aim.x - eye.x, y: aim.y - eye.y, z: aim.z - eye.z };
     const distance = Math.hypot(delta.x, delta.y, delta.z);
     const direction = normalize3(delta);
+
+    // Hohes Gras: ein getarnter Spieler ist nur auf naechster Naehe zu sehen.
+    // Das gilt fuer Augen **und** Waffen - der Bot hat kein Ziel, das er
+    // anvisieren koennte, solange der Spieler nicht schiesst.
+    if (target.concealed === true && distance > TALL_GRASS.sightRange) {
+      return {
+        visible: false,
+        block: 'grass',
+        pieceId: null,
+        hitPoint: null,
+        distance,
+        targetId: target.id,
+      };
+    }
 
     if (direction.x === 0 && direction.y === 0 && direction.z === 0) {
       return { visible: true, block: 'none', pieceId: null, hitPoint: null, distance, targetId: target.id };
@@ -109,4 +124,32 @@ function normalize3(vector: Vec3Like): Vec3Like {
 export function isHostileTarget(bot: Player, other: Player): boolean {
   if (other.id === bot.id || !other.alive) return false;
   return !isFriendly(bot.team, other.team);
+}
+
+/**
+ * Entdeckungsreichweite fuer ein bestimmtes Ziel.
+ *
+ * Normal gilt die Sichtweite der Schwierigkeitsstufe. Ein getarnter Spieler
+ * im hohen Gras ist dagegen nur auf unter vier Metern zu entdecken - dann
+ * steht man praktisch in derselben Lichtung.
+ */
+export function spottingRange(target: Player, sightRange: number): number {
+  return target.concealed === true ? Math.min(sightRange, TALL_GRASS.sightRange) : sightRange;
+}
+
+/**
+ * Kann dieser Bot das Ziel auf diese Entfernung ueberhaupt entdecken?
+ *
+ * Die eine Regel fuer Zielwahl (Controller) und Sensorik (Brain): kein
+ * Selbstbeschuss, keine Toten, keine Teamkameraden - und kein getarnter
+ * Spieler auf mittlere Distanz.
+ */
+export function canSpot(
+  bot: Player,
+  target: Player,
+  distance: number,
+  sightRange: number
+): boolean {
+  if (!isHostileTarget(bot, target)) return false;
+  return distance <= spottingRange(target, sightRange);
 }

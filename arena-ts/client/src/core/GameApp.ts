@@ -89,6 +89,7 @@ import {
 import { BUILD_AIM_DISTANCE } from '@arena/shared/building/BuildSnapping';
 import { findSupport, type SupportKind } from '@arena/shared/building/BuildSupport';
 import {
+  isFriendly,
   normalizeGameMode,
   normalizeTeamChoice,
   normalizeTeamId,
@@ -800,7 +801,11 @@ export class GameApp {
     this.ensureWorld(state.worldSeed || state.mapSeed);
 
     const ownId = this.network.sessionId;
+    const ownTeam = normalizeTeamId(state.players.get(ownId)?.team);
     const players: Player[] = [];
+
+    // Wind der hohen Grasbueschel weiterdrehen (ein gemeinsamer Uniform-Wert)
+    this.foliageBuilder?.update(delta);
 
     state.players.forEach((player, key) => {
       players.push(player);
@@ -837,6 +842,15 @@ export class GameApp {
       } else {
         entity.syncFromState(player);
         entity.interpolate(delta);
+      }
+
+      // Tarnung: im hohen Gras verschwinden Namensschild und Lebensbalken fuer
+      // Gegner. Teamkameraden sehen einander weiter - und die eigene Figur
+      // blendet sich ohnehin selbst aus.
+      if (!entity.isLocal) {
+        entity.setConcealed(
+          player.concealed === true && !isFriendly(ownTeam, normalizeTeamId(player.team))
+        );
       }
 
       // Animation aus der tatsaechlichen Bewegung; eigene Werte kommen direkt
@@ -883,7 +897,11 @@ export class GameApp {
       if (state.matchPhase !== 'ended' && this.matchOverlay.visible) this.matchOverlay.hide();
 
       const me = state.players.get(ownId);
-      if (me) this.updateBackpackHud(me);
+      if (me) {
+        this.updateBackpackHud(me);
+        // Eigenes Status-Badge: "Im hohen Gras getarnt"
+        this.hud.setStealth(me.concealed === true);
+      }
     }
     this.updateWeaponHud(hudDue);
     this.updateScope();
@@ -1020,6 +1038,8 @@ export class GameApp {
     // Vegetation: dieselbe Liste wie der Server, inklusive Stamm-/Fels-Collidern
     this.foliageBuilder = new FoliageBuilder(this.scene);
     this.foliageBuilder.build(map, this.terrain, generateFoliage(map, this.terrain), this.physics);
+    // Hohes Gras: dieselben Zonen wie auf dem Server - was man sieht, tarnt.
+    this.foliageBuilder.buildTallGrass(world.seed, world.tallGrass.zones, this.terrain);
 
     // Bauteile setzen auf der Landschaft auf - Vorschau und echtes Teil gleich
     this.buildController.terrain = this.terrain;

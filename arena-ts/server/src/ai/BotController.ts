@@ -18,7 +18,7 @@ import type { ShotSpec } from '../weapons/BaseWeapon.ts';
 import { WeaponInventory } from '../weapons/WeaponInventory.ts';
 import { backpackDefinition } from '@arena/shared/customization/BackpackConfig';
 import { BotBrain, type BotIntent } from './BotBrain.ts';
-import { BotPerception, isHostileTarget } from './BotPerception.ts';
+import { BotPerception, canSpot } from './BotPerception.ts';
 import type { NavGrid } from './NavGrid.ts';
 
 /** Was ein Bot von der Welt wissen muss. */
@@ -550,12 +550,11 @@ export class BotController {
     let nearestOtherDistance = Infinity;
 
     for (const player of world.players()) {
-      // Nur Gegner: Teamkameraden sind keine Ziele (Teamkiller-Filter sitzt in
-      // der Sensorik, damit dieselbe Regel auch fuer Deckung gilt)
-      if (!isHostileTarget(this.player, player)) continue;
-
       const distance = Math.hypot(player.x - this.player.x, player.z - this.player.z);
-      if (distance > this.difficulty.sightRange) continue;
+
+      // Nur Gegner, und getarnte Spieler im hohen Gras erst auf naechster
+      // Naehe: die Reichweite kommt aus derselben Regel wie die Sensorik.
+      if (!canSpot(this.player, player, distance, this.difficulty.sightRange)) continue;
 
       if (player.isBot) {
         if (distance < nearestOtherDistance) {

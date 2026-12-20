@@ -312,6 +312,8 @@ export class BotBrain {
     }
 
     if (!report || report.visible) return 'ENGAGE';
+    // Getarnter Spieler im hohen Gras: nicht verfolgen, nur weiterlaufen.
+    if (report.block === 'grass') return 'PATROL';
     // Deckung von Teamkameraden wird nicht zerschossen - dann umlaufen.
     if (report.block === 'build') return friendlyCover ? 'FLANK' : 'BREACH';
     return 'FLANK';

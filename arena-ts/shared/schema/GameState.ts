@@ -92,6 +92,18 @@ export class Player extends Schema {
   @type('boolean') isBot: boolean = false;
   /** Zeitstempel (ms), ab dem wiederbelebt wird; 0 = lebt */
   @type('number') respawnAt: number = 0;
+  /**
+   * Steht die Figur in hohem Gras? Der Server prueft das jeden Tick gegen die
+   * Gras-Zonen des `worldSeed` - dieselbe Antwort wie `isInTallGrass()` im
+   * Client.
+   */
+  @type('boolean') inTallGrass: boolean = false;
+  /**
+   * Getarnt: im hohen Gras und seit mindestens 2 s kein Schuss. Clients
+   * blenden Namensschild und Lebensbalken fuer Gegner aus, Bots sehen die
+   * Figur nur noch auf unter 4 m.
+   */
+  @type('boolean') concealed: boolean = false;
 
   // --- Aussehen ---------------------------------------------------------
   /** Charakter-Skin: 'ranger' | 'cyber' | 'heavy' | 'scout' */

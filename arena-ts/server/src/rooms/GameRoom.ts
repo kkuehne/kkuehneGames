@@ -23,6 +23,7 @@ import type { ArenaMap } from '@arena/shared/map/MapTemplates';
 import {
   describeWorld,
   generateOpenWorld,
+  isConcealed,
   type OpenWorld,
 } from '@arena/shared/world/WorldGenerator';
 import {
@@ -237,6 +238,8 @@ export class GameRoom extends Room<GameState> {
   private readonly lastBuildAt = new Map<string, number>();
   /** Letzter Schaden je Spieler (verzoegert die Sani-Selbstheilung) */
   private readonly lastDamageAt = new Map<string, number>();
+  /** Letzter Schuss je Spieler - zwei Sekunden ohne Schuss = getarnt im Gras */
+  private readonly lastShotAt = new Map<string, number>();
   /** Aufgelaufene Sani-Heilung (Bruchstuecke von HP pro Tick) */
   private readonly selfHealAccumulator = new Map<string, number>();
   /** Ausstehender Auto-Wechsel nach einem Trockenklick (450 ms) */
@@ -854,6 +857,7 @@ export class GameRoom extends Room<GameState> {
     this.motors.delete(client.sessionId);
     this.lastBuildAt.delete(client.sessionId);
     this.lastDamageAt.delete(client.sessionId);
+    this.lastShotAt.delete(client.sessionId);
     this.selfHealAccumulator.delete(client.sessionId);
     this.cancelAutoSwitch(client.sessionId);
     this.lastDryFireAt.delete(client.sessionId);
@@ -880,6 +884,7 @@ export class GameRoom extends Room<GameState> {
     this.motors.clear();
     this.lastBuildAt.clear();
     this.lastDamageAt.clear();
+    this.lastShotAt.clear();
     this.selfHealAccumulator.clear();
     for (const timer of this.autoSwitchTimers.values()) clearTimeout(timer);
     this.autoSwitchTimers.clear();
@@ -1698,6 +1703,10 @@ export class GameRoom extends Room<GameState> {
   }
 
   private spawnProjectile(ownerId: string, owner: Player, shot: ShotSpec): void {
+    // Ein Schuss reisst die Tarnung auf - auch bei Bots. `updateConcealment`
+    // entscheidet daraus, ob die Figur wieder sichtbar wird.
+    this.lastShotAt.set(ownerId, Date.now());
+
     const projectile = new Projectile();
     projectile.ownerId = ownerId;
     projectile.weaponId = owner.currentWeaponId;
@@ -1757,6 +1766,10 @@ export class GameRoom extends Room<GameState> {
 
     const physics = this.physics;
     const finished: string[] = [];
+
+    // Tarnung: steht die Figur im hohen Gras und hat sie zwei Sekunden nicht
+    // geschossen, verschwinden Namensschild und Lebensbalken fuer Gegner.
+    this.updateConcealment(now);
 
     this.state.projectiles.forEach((projectile, key) => {
       if (now - projectile.bornAt > PROJECTILE.lifetimeMs) {
@@ -1977,6 +1990,30 @@ export class GameRoom extends Room<GameState> {
       if (!player.isBot) humans += 1;
     });
     return humans > 0;
+  }
+
+  /**
+   * Tarn-Zustand aller Figuren fortschreiben.
+   *
+   * Die Zonen und die Regel selbst liegen in `shared/` (`TallGrassField` +
+   * `isConcealed`) - hier wird nur gelesen und ins Schema geschrieben. Damit
+   * sehen Client und Server dieselbe Antwort, und ein Schuss macht die Figur
+   * fuer zwei Sekunden wieder sichtbar.
+   */
+  private updateConcealment(now: number): void {
+    this.state.players.forEach((player) => {
+      if (!player.alive) {
+        player.inTallGrass = false;
+        player.concealed = false;
+        return;
+      }
+
+      // Bewusst ueber die eigene Welt statt ueber den Modul-Zustand: mehrere
+      // Raeume mit verschiedenen Seeds duerfen sich nicht ins Gehege kommen.
+      const inGrass = this.openWorld.tallGrass.contains(player.x, player.z);
+      player.inTallGrass = inGrass;
+      player.concealed = isConcealed(inGrass, now, this.lastShotAt.get(player.id) ?? 0);
+    });
   }
 
   /**

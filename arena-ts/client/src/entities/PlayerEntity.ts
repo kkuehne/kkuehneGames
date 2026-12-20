@@ -52,6 +52,8 @@ export class PlayerEntity {
   public weaponId: WeaponId = DEFAULT_WEAPON_ID;
   /** Team im Teammodus ('none' = FFA) */
   public team: TeamId = 'none';
+  /** Getarnt im hohen Gras: Namensschild und Lebensbalken verschwinden */
+  public concealed = false;
   /** Aktuell dargestellter Look */
   public look: SkinConfig;
 
@@ -59,6 +61,9 @@ export class PlayerEntity {
   private animator: CharacterAnimator;
 
   private color = 0xffffff;
+  /** Sichtbarkeit der eigenen Anzeigen, unabhaengig von der Tarnung */
+  private nameplateWanted = true;
+  private healthWanted = false;
   private readonly targetPosition = new THREE.Vector3();
   private targetRotationY = 0;
 
@@ -102,7 +107,8 @@ export class PlayerEntity {
       offsetY: 2.02,
       initialValue: player.hp,
     });
-    this.healthBar.setVisible(!isLocal);
+    this.healthWanted = !isLocal;
+    this.applyIndicators();
     this.group.add(this.healthBar.sprite);
 
     this.setName(player.name);
@@ -122,7 +128,22 @@ export class PlayerEntity {
 
   /** Namensschild ein-/ausblenden (eigenes in der Egoansicht aus). */
   public setNameplateVisible(visible: boolean): void {
-    this.nameplate.setVisible(visible);
+    this.nameplateWanted = visible;
+    this.applyIndicators();
+  }
+
+  /**
+   * Tarnung im hohen Gras.
+   *
+   * Ein getarnter Spieler verliert fuer Gegner Namensschild **und**
+   * Lebensbalken - man sieht nur noch die Figur zwischen den Halmen. Der
+   * Ruf kommt aus dem Serverzustand (`player.concealed`), damit Server und
+   * Client nie unterschiedlich entscheiden.
+   */
+  public setConcealed(concealed: boolean): void {
+    if (concealed === this.concealed) return;
+    this.concealed = concealed;
+    this.applyIndicators();
   }
 
   public setColor(color: number): void {
@@ -182,8 +203,15 @@ export class PlayerEntity {
     if (alive === this.alive) return;
     this.alive = alive;
     this.group.visible = alive;
-    this.healthBar.setVisible(alive && !this.isLocal);
+    this.healthWanted = alive && !this.isLocal;
+    this.applyIndicators();
     if (alive) this.animator.reset();
+  }
+
+  /** Namensschild und Lebensbalken nach allen Regeln zusammenschalten. */
+  private applyIndicators(): void {
+    this.nameplate.setVisible(this.nameplateWanted && !this.concealed);
+    this.healthBar.setVisible(this.healthWanted && this.alive && !this.concealed);
   }
 
   /** Kurzes Zucken beim Treffer (Oberkoerper, Visier-Gluehen). */

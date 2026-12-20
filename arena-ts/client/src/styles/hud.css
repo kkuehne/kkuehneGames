@@ -438,6 +438,39 @@
   white-space: nowrap;
 }
 
+/**
+ * Tarn-Badge: "Im hohen Gras getarnt".
+ *
+ * Sitzt ueber den Buff-Badges in der unteren linken Zone und traegt dieselbe
+ * Pillenform - nur in Grasgruen mit einem kleinen Leuchtpunkt davor. Es ist
+ * bewusst klein: eine Information, kein Warnhinweis.
+ */
+.stealth-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(134, 239, 172, 0.55);
+  background: rgba(14, 46, 24, 0.82);
+  color: #b6f7a8;
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  box-shadow: 0 0 14px rgba(74, 222, 128, 0.28);
+}
+
+.stealth-badge::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #6ee7a0;
+  box-shadow: 0 0 8px #6ee7a0;
+}
+
 #healthPanel {
   width: 100%;
   display: flex;
@@ -1168,6 +1201,7 @@
 #interactHint.hidden,
 #pickupToast.hidden,
 #buffRow.hidden,
+#stealthBadge.hidden,
 #ammoWarning.hidden,
 #scope.hidden {
   display: none;

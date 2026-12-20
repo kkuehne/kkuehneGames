@@ -115,6 +115,7 @@ export class Hud {
   private readonly backpackFill: HTMLElement;
   private readonly backpackKey: HTMLElement;
   private readonly buffRow: HTMLElement;
+  private readonly stealthBadge: HTMLElement;
   private readonly armorPips: HTMLElement;
   private readonly armorValue: HTMLElement;
   private readonly armorPipElements: HTMLElement[] = [];
@@ -147,6 +148,7 @@ export class Hud {
   private lastDebugSignature = '';
   private lastSlotsSignature = '';
   private lastBuffsSignature = '';
+  private lastStealth = false;
 
   constructor() {
     this.healthPanel = Hud.require('healthPanel');
@@ -197,6 +199,7 @@ export class Hud {
     this.backpackFill = Hud.require('backpackFill');
     this.backpackKey = Hud.require('backpackKey');
     this.buffRow = Hud.require('buffRow');
+    this.stealthBadge = Hud.require('stealthBadge');
     this.armorPips = Hud.require('armorPips');
     this.armorValue = Hud.require('armorValue');
     this.weaponSlots = Hud.require('weaponSlots');
@@ -282,6 +285,19 @@ export class Hud {
         return chip;
       })
     );
+  }
+
+  /**
+   * Status-Badge "Im hohen Gras getarnt".
+   *
+   * Erscheint nur fuer den getarnten Spieler selbst - er sieht, dass Gegner
+   * sein Namensschild gerade nicht lesen koennen. Nach einem Schuss
+   * verschwindet es fuer zwei Sekunden (`TALL_GRASS.concealDelayMs`).
+   */
+  public setStealth(active: boolean): void {
+    if (active === this.lastStealth) return;
+    this.lastStealth = active;
+    this.stealthBadge.classList.toggle('hidden', !active);
   }
 
   /**

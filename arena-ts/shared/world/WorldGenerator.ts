@@ -101,6 +101,169 @@ export function sampleOpenHeight(seed: number, x: number, z: number): number {
   return hills + mountains;
 }
 
+// --- Hohes Gras -----------------------------------------------------------
+
+/** Eine zusammenhaengende Flaeche hohen Grases (Kreis in der XZ-Ebene). */
+export interface TallGrassZone {
+  readonly x: number;
+  readonly z: number;
+  readonly radius: number;
+}
+
+/**
+ * Kennzahlen des hohen Grases.
+ *
+ * Das Gras ist nicht nur Optik: `TallGrassField.contains()` beantwortet auf
+ * Server und Client dieselbe Frage ("steht die Figur in hohem Gras?") aus
+ * demselben Seed. Deshalb liegen die Werte hier in `shared/`.
+ */
+export const TALL_GRASS = {
+  /** Hoehe eines Bueschels in Metern - hüfthoch (1,25 m) */
+  height: 1.25,
+  /** Nur zwischen diesen Gelaendehoehen waechst hohes Gras */
+  minGroundHeight: 1.2,
+  maxGroundHeight: OPEN_WORLD.hillHeight + 1,
+  /** Steilere Haenge bleiben kahl (tan der Steigung) */
+  maxSlope: 0.85,
+  /** Hoechstzahl zusammenhaengender Zonen */
+  maxZones: 64,
+  minRadius: 8,
+  maxRadius: 17,
+  /** Abstand zwischen zwei Zonen (m), damit sie nicht zu einem Feld verschmelzen */
+  spacing: 4,
+  /** Die Zonenkante atmet mit dem Rauschen um +-7 % */
+  edgeWobble: 0.07,
+  /** Bueschel je Quadratmeter - der Client streut danach */
+  tuftsPerSquareMeter: 0.5,
+  /** Entdeckungsreichweite von Bots auf eine getarnte Figur (m) */
+  sightRange: 4,
+  /** Nach einem Schuss so lange nicht getarnt (ms) */
+  concealDelayMs: 2000,
+  /** Mindestabstand zur Plateau-Arena (m) */
+  arenaClearance: 66,
+} as const;
+
+/**
+ * Steigung des Gelaendes an einer Stelle, aus zwei Proben je Achse.
+ * Bewusst ohne `TerrainGenerator`: die Zonen haengen nur vom Seed ab, damit
+ * Server und Client sie auch ohne fertige Hoehenkarte gleich berechnen.
+ */
+function openWorldSlope(seed: number, x: number, z: number): number {
+  const step = 2.5;
+  const center = sampleOpenHeight(seed, x, z);
+  const dx = Math.abs(sampleOpenHeight(seed, x + step, z) - center);
+  const dz = Math.abs(sampleOpenHeight(seed, x, z + step) - center);
+  return Math.max(dx, dz) / step;
+}
+
+/** Wiese? Nicht unter Wasser, nicht im Fels, nicht zu steil. */
+function isMeadow(seed: number, x: number, z: number): boolean {
+  const height = sampleOpenHeight(seed, x, z);
+  if (height < TALL_GRASS.minGroundHeight) return false;
+  if (height > TALL_GRASS.maxGroundHeight) return false;
+  return openWorldSlope(seed, x, z) <= TALL_GRASS.maxSlope;
+}
+
+/**
+ * Sucht zusammenhaengende Grasflaechen auf den gruenen Huegeln.
+ *
+ * Rein deterministisch aus dem Seed: gleicher Seed = dieselben Zonen. Die
+ * Flaechen meiden Wasser, Fels, steile Haenge, die Plateau-Arena und alles,
+ * was der Aufrufer als gesperrt uebergibt (Festungen, Felsbogen).
+ */
+export function generateTallGrassZones(
+  seed: number,
+  exclude: readonly { readonly x: number; readonly z: number; readonly r: number }[] = []
+): TallGrassZone[] {
+  const random = new SeededRandom(hashSeed(seed, 7331));
+  const limit = WORLD.halfSize - 18;
+  const blocked = [{ x: 0, z: 0, r: TALL_GRASS.arenaClearance }, ...exclude];
+  const zones: TallGrassZone[] = [];
+
+  for (let attempt = 0; attempt < 1600 && zones.length < TALL_GRASS.maxZones; attempt += 1) {
+    const x = round(random.range(-limit, limit), 1);
+    const z = round(random.range(-limit, limit), 1);
+    const radius = round(random.range(TALL_GRASS.minRadius, TALL_GRASS.maxRadius), 1);
+
+    if (!isMeadow(seed, x, z)) continue;
+    if (blocked.some((area) => Math.hypot(area.x - x, area.z - z) < area.r + radius)) continue;
+    if (
+      zones.some(
+        (zone) => Math.hypot(zone.x - x, zone.z - z) < zone.radius + radius + TALL_GRASS.spacing
+      )
+    ) {
+      continue;
+    }
+
+    zones.push({ x, z, radius });
+  }
+
+  return zones;
+}
+
+/**
+ * Die hohen Grasflaechen einer Welt.
+ *
+ * Eine Zone ist ein Kreis mit leicht ausgefranster Kante - die Wobble kommt
+ * aus demselben Value-Noise wie die Landschaft, deshalb ist die Grenze auf
+ * Server und Client identisch und wirkt trotzdem nicht wie ein Zirkel.
+ */
+export class TallGrassField {
+  constructor(
+    public readonly zones: readonly TallGrassZone[],
+    private readonly seed: number
+  ) {}
+
+  /** Steht diese Position in hohem Gras? */
+  public contains(x: number, z: number): boolean {
+    for (const zone of this.zones) {
+      const dx = x - zone.x;
+      const dz = z - zone.z;
+      if (dx * dx + dz * dz > zone.radius * zone.radius * 1.21) continue;
+
+      // Kante: 0.93 .. 1.07 des Radius
+      const wobble = (fbm(this.seed ^ 0x1a5f3, x * 0.28, z * 0.28, 2) * 0.5 + 0.5) * 2 - 1;
+      const edge = zone.radius * (1 + wobble * TALL_GRASS.edgeWobble);
+      if (dx * dx + dz * dz > edge * edge) continue;
+
+      // Auch innerhalb der Zone gilt: kein Gras im Wasser, keins am Fels.
+      // So tarnt sich niemand in einer Pfuetze am Zonenrand.
+      if (isMeadow(this.seed, x, z)) return true;
+    }
+
+    return false;
+  }
+}
+
+/** Die Grasflaechen der zuletzt generierten Welt. */
+let activeTallGrass: TallGrassField | null = null;
+
+/**
+ * Steht diese Position in hohem Gras?
+ *
+ * Gemeinsame Abfrage fuer Server (Tarnung, Bot-Sicht) und Client. Die Antwort
+ * kommt aus dem `worldSeed`: `generateOpenWorld()` setzt die aktiven Flaechen,
+ * deshalb liefern beide Seiten fuer dieselbe Welt dieselbe Antwort.
+ */
+export function isInTallGrass(x: number, z: number): boolean {
+  return activeTallGrass?.contains(x, z) ?? false;
+}
+
+/** Grasflaechen der aktiven Welt (der Client streut daraus seine Bueschel). */
+export function activeTallGrassZones(): readonly TallGrassZone[] {
+  return activeTallGrass?.zones ?? [];
+}
+
+/**
+ * Getarnt = im hohen Gras und seit `concealDelayMs` kein Schuss.
+ *
+ * `lastShotAt === 0` heisst "noch nie geschossen" und ist damit getarnt.
+ */
+export function isConcealed(inTallGrass: boolean, now: number, lastShotAt: number): boolean {
+  if (!inTallGrass) return false;
+  return now - lastShotAt >= TALL_GRASS.concealDelayMs;
+}
+
 // --- Bauplaetze -----------------------------------------------------------
 
 export interface WorldSite {
@@ -447,6 +610,8 @@ export interface OpenWorld {
   readonly seed: number;
   readonly map: ArenaMap;
   readonly terrain: TerrainGenerator;
+  /** Hohes Gras: Zonen fuer Optik und Tarn-Gameplay */
+  readonly tallGrass: TallGrassField;
   readonly sites: readonly WorldSite[];
   readonly jumpPads: readonly JumpPad[];
   /** Fels-Ring-Monument ueber dem Hauptsee */
@@ -525,6 +690,18 @@ export function generateOpenWorld(worldSeed: number): OpenWorld {
   // Die 120 x 120 m Arena steht auf einer eingeebneten Basis. Der Rasen der
   // Plateaus liegt darueber; der Boden darunter bleibt begehbar (Tunnel).
   terrain.flattenArea(0, 0, 62, 18, plazaY);
+
+  // 3c. Hohes Gras auf den gruenen Huegeln. Erst nach dem Einebnen: die Zonen
+  // meiden die Festungsplateaus und die Arena, damit kein Halm in einer Mauer
+  // oder unter einer Klippe steht. Server und Client lesen dieselbe Liste.
+  const tallGrass = new TallGrassField(
+    generateTallGrassZones(seed, [
+      ...sites.map((site) => ({ x: site.x, z: site.z, r: OPEN_WORLD.siteRadius + 12 })),
+      { x: landmarkSite.x, z: landmarkSite.z, r: 30 },
+    ]),
+    seed
+  );
+  activeTallGrass = tallGrass;
 
   // 4. Karte bauen
   const draft = new MapDraft(seed, {
@@ -638,6 +815,7 @@ export function generateOpenWorld(worldSeed: number): OpenWorld {
     seed,
     map,
     terrain,
+    tallGrass,
     sites,
     jumpPads,
     landmark,
@@ -677,7 +855,8 @@ export function describeWorld(world: OpenWorld): string {
     `Hoehen ${min.toFixed(1)} .. ${max.toFixed(1)} m (${waterShare}% Wasser), ` +
     `${world.sites.length} Festungen, ${map.boxes.length} Bauwerk-Boxen, ` +
     `${map.props.length} Props, ${golden} goldene Truhen, ${world.jumpPads.length} Sprungpads, ` +
-    `${world.barrels.length} Explosiv-Faesser, Felsbogen auf ${world.landmark.y.toFixed(1)} m`
+    `${world.barrels.length} Explosiv-Faesser, Felsbogen auf ${world.landmark.y.toFixed(1)} m, ` +
+    `${world.tallGrass.zones.length} Graszonen`
   );
 }
 

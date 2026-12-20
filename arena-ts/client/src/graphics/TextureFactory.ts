@@ -669,6 +669,76 @@ function rope(): SurfaceCanvases {
   return { color, height, roughness };
 }
 
+/**
+ * Grasbueschel mit Alpha-Ausschnitt.
+ *
+ * Anders als die Rasen-Textur der Plateaus ist das hier **kein** flaechiges
+ * Material, sondern eine Silhouette: transparenter Hintergrund, viele einzelne
+ * Halme, die von dunkelgruen am Boden (y = 0 der Karte) nach leuchtend
+ * saftig-gruen an den Spitzen verlaufen. Der Client setzt sie als Textur auf
+ * gekreuzte Ebenen und schneidet alles unter `alphaTest` weg - dadurch sieht
+ * ein Bueschel aus jeder Richtung nach Gras aus, ohne Transparenz-Sortierung.
+ */
+function grassTuft(): HTMLCanvasElement {
+  const rng = mulberry32(0x6a551);
+  const size = 256;
+  const element = canvas(size, size);
+  const ctx = context(element);
+
+  ctx.clearRect(0, 0, size, size);
+
+  // Wurzelkissen: ein paar kurze, sehr dunkle Halme am unteren Rand. Es gibt
+  // dem Bueschel Stand und verhindert, dass die Kanten "schweben".
+  for (let blade = 0; blade < 40; blade += 1) {
+    const x = size * (0.12 + rng() * 0.76);
+    const bottom = size * (0.985 + rng() * 0.015);
+    const top = size * (0.72 + rng() * 0.2);
+    ctx.strokeStyle = `rgba(${28 + Math.round(rng() * 26)},${64 + Math.round(rng() * 30)},${22 + Math.round(rng() * 18)},1)`;
+    ctx.lineWidth = 2.5 + rng() * 2.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x, bottom);
+    ctx.quadraticCurveTo(x + (rng() - 0.5) * 10, (bottom + top) / 2, x + (rng() - 0.5) * 16, top);
+    ctx.stroke();
+  }
+
+  // Hauptblätter: Farbverlauf von dunkel am Boden zu leuchtend an der Spitze.
+  for (let blade = 0; blade < 130; blade += 1) {
+    const x = size * (0.08 + rng() * 0.84);
+    const bottom = size * (0.97 + rng() * 0.03);
+    const height = size * (0.42 + rng() * 0.55);
+    const top = bottom - height;
+    const lean = (rng() - 0.5) * size * (0.1 + rng() * 0.22);
+    const bend = (rng() - 0.5) * size * 0.12;
+
+    const gradient = ctx.createLinearGradient(0, bottom, 0, top);
+    gradient.addColorStop(0, '#173c12');
+    gradient.addColorStop(0.35, '#2f7422');
+    gradient.addColorStop(0.72, '#5bad34');
+    gradient.addColorStop(1, '#b6f26a');
+
+    ctx.strokeStyle = gradient;
+    ctx.lineWidth = 2.2 + rng() * 3.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x, bottom);
+    ctx.quadraticCurveTo(x + bend, bottom - height * 0.55, x + lean, top);
+    ctx.stroke();
+
+    // Spitze aufhellen - die Halme glühen im Gegenlicht der Sonne
+    if (rng() > 0.55) {
+      ctx.strokeStyle = 'rgba(198, 255, 138, 0.85)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(x + lean * 0.75, top + height * 0.22);
+      ctx.lineTo(x + lean, top);
+      ctx.stroke();
+    }
+  }
+
+  return element;
+}
+
 const BUILDERS: Record<ArenaSurface, () => SurfaceCanvases> = {
   concrete,
   metal,
@@ -705,6 +775,30 @@ export class TextureFactory {
   private static readonly materials = new Map<ArenaSurface, THREE.MeshStandardMaterial>();
   private static readonly textures: THREE.Texture[] = [];
   private static readonly canvases: HTMLCanvasElement[] = [];
+  private static tuftMap: THREE.CanvasTexture | null = null;
+
+  /**
+   * Textur eines hohen Grasbueschels (Alpha-Ausschnitt, gekreuzte Ebenen).
+   *
+   * Wird nur einmal gezeichnet und von allen Gras-Instanzen geteilt. Die
+   * Kanten bleiben hart (`ClampToEdge`, `alphaTest`), damit die Halme auch in
+   * der Ferne als Silhouette stehen und nicht zu einem grünen Schleier
+   * verschmieren.
+   */
+  public static tallGrassMap(): THREE.CanvasTexture {
+    if (TextureFactory.tuftMap) return TextureFactory.tuftMap;
+
+    const map = new THREE.CanvasTexture(grassTuft());
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.wrapS = THREE.ClampToEdgeWrapping;
+    map.wrapT = THREE.ClampToEdgeWrapping;
+    map.anisotropy = 4;
+    map.needsUpdate = true;
+
+    TextureFactory.textures.push(map);
+    TextureFactory.tuftMap = map;
+    return map;
+  }
 
   /** Material einer Flaeche - beim ersten Aufruf gebaut, danach geteilt. */
   public static material(surface: ArenaSurface): THREE.MeshStandardMaterial {
@@ -757,6 +851,7 @@ export class TextureFactory {
   public static dispose(): void {
     for (const material of TextureFactory.materials.values()) material.dispose();
     for (const map of TextureFactory.textures) map.dispose();
+    TextureFactory.tuftMap = null;
     TextureFactory.materials.clear();
     TextureFactory.textures.length = 0;
     TextureFactory.canvases.length = 0;
