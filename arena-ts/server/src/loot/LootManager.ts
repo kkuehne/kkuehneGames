@@ -3,11 +3,13 @@ import { LootChestSchema as LootChestSchemaClass, LootItemSchema as LootItemSche
 import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
 import type { ArenaMap } from '@arena/shared/map/MapTemplates';
 import {
+  AMMO_CRATE,
   CHEST_WEAPONS,
   LOOT,
   WEAPON_RARITY,
   type LootRarity,
 } from '@arena/shared/loot/LootTypes';
+import type { TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
 import type { WeaponInventory } from '../weapons/WeaponInventory.ts';
 
 import {
@@ -18,6 +20,7 @@ import {
   type LootPickupContext,
 } from './BaseLootItem.ts';
 import { LootChest } from './LootChest.ts';
+import { AmmoLoot, ammoCrateSites } from './AmmoLoot.ts';
 
 /** Ein fester Loot-Platz (hochgelegen, kommt nach einer Weile wieder). */
 interface FixedSpawn {
@@ -27,6 +30,14 @@ interface FixedSpawn {
   weaponId: WeaponId;
   rarity: LootRarity;
   /** Zeitstempel, ab dem hier wieder etwas liegen darf */
+  nextAt: number;
+}
+
+/** Ein fester Platz fuer eine Munitionskiste (kommt nach einer Weile wieder). */
+interface AmmoSite {
+  x: number;
+  y: number;
+  z: number;
   nextAt: number;
 }
 
@@ -44,17 +55,21 @@ export class LootManager {
   private readonly items = new Map<string, BaseLootItem>();
   private readonly chests = new Map<string, LootChest>();
   private readonly fixedSpawns: FixedSpawn[] = [];
+  private readonly ammoSites: AmmoSite[] = [];
+  private terrain: TerrainGenerator | null = null;
   private nextId = 1;
 
   constructor(
     private readonly state: GameState,
-    map: ArenaMap
+    map: ArenaMap,
+    terrain: TerrainGenerator | null = null
   ) {
+    this.terrain = terrain;
     this.loadMap(map);
   }
 
   /** Neue Karte: alle Items und Truhen weg, dann an den neuen Plaetzen aufbauen. */
-  public reset(map: ArenaMap): void {
+  public reset(map: ArenaMap, terrain: TerrainGenerator | null = null): void {
     for (const id of [...this.items.keys()]) this.remove(id);
     for (const id of [...this.chests.keys()]) {
       this.chests.delete(id);
@@ -62,12 +77,15 @@ export class LootManager {
     }
 
     this.fixedSpawns.length = 0;
+    this.ammoSites.length = 0;
+    this.terrain = terrain;
     this.loadMap(map);
   }
 
   private loadMap(map: ArenaMap): void {
     this.createChests(map);
     this.createFixedSpawns(map);
+    this.createAmmoSites(map);
   }
 
   // --- Truhen -------------------------------------------------------------
@@ -137,6 +155,21 @@ export class LootManager {
     this.state.loot.set(item.id, schema);
   }
 
+  /** Munitionskiste an einer Stelle ablegen (Truhen-Beute). */
+  public spawnAmmoCrate(x: number, y: number, z: number, now: number): AmmoLoot {
+    const crate = new AmmoLoot(
+      this.allocateId('ammo'),
+      x,
+      y,
+      z,
+      AMMO_CRATE.baseAmount,
+      now + LOOT.itemLifetimeMs,
+      now + 700
+    );
+    this.spawn(crate);
+    return crate;
+  }
+
   public remove(id: string): void {
     this.items.delete(id);
     this.state.loot.delete(id);
@@ -171,6 +204,26 @@ export class LootManager {
       );
     }
 
+    // Feste Munitionskisten: liegen dauerhaft, kommen nach dem Aufheben wieder
+    for (const site of this.ammoSites) {
+      if (now < site.nextAt) continue;
+
+      // Liegt dort noch eine Kiste (nicht aufgehoben), nicht doppelt legen
+      const occupied = [...this.items.values()].some(
+        (item) => Math.hypot(item.x - site.x, item.z - site.z) < 1
+      );
+      if (occupied) {
+        site.nextAt = now + 2000;
+        continue;
+      }
+
+      site.nextAt = now + AMMO_CRATE.respawnMs;
+
+      this.spawn(
+        new AmmoLoot(this.allocateId('ammo-crate'), site.x, site.y, site.z, AMMO_CRATE.baseAmount)
+      );
+    }
+
     const playerList = [...players];
 
     for (const [id, item] of [...this.items]) {
@@ -179,13 +232,22 @@ export class LootManager {
         continue;
       }
 
-      const taker = playerList.find(
-        (player) =>
-          player.alive &&
-          now >= item.armedAt &&
-          item.canPickup(player) &&
-          Math.hypot(player.x - item.x, player.y - item.y, player.z - item.z) <= LOOT.pickupRadius
-      );
+      const taker = playerList.find((player) => {
+        if (!player.alive) return false;
+        if (now < item.armedAt) return false;
+        if (!item.canPickup(player)) return false;
+        if (Math.hypot(player.x - item.x, player.y - item.y, player.z - item.z) > item.pickupRadius) {
+          return false;
+        }
+
+        // Volle Magazine sollen keine Kiste verbrauchen
+        if (item.kind === 'ammo') {
+          const inventory = inventories.get(player.id);
+          if (inventory && !inventory.hasAmmoRoom(player.weaponMask)) return false;
+        }
+
+        return true;
+      });
 
       if (!taker) continue;
 
@@ -235,6 +297,13 @@ export class LootManager {
     }
   }
 
+  /** Plaetze der festen Munitionskisten (Startpunkte und Holzkisten). */
+  private createAmmoSites(map: ArenaMap): void {
+    for (const site of ammoCrateSites(map, this.terrain)) {
+      this.ammoSites.push({ x: site.x, y: site.y, z: site.z, nextAt: 0 });
+    }
+  }
+
   /**
    * Zwei bis drei Drops vor der Truhe - die goldene Truhe auf dem Turm spuckt
    * immer drei aus und enthaelt garantiert eine Waffe der oberen Klasse.
@@ -252,6 +321,14 @@ export class LootManager {
     // Immer ein Schildtrank, dazu Waffen (und selten etwas Gesundheit)
     this.spawn(
       new ShieldLoot(this.allocateId('shield'), base.x, base.y, base.z, 'rare', expiresAt, armedAt)
+    );
+
+    // Jede Truhe wirft zusaetzlich eine Munitionskiste - Nachschub ist knapp
+    this.spawnAmmoCrate(
+      base.x - Math.sin(chest.ry) * 0.9,
+      base.y,
+      base.z - Math.cos(chest.ry) * 0.9,
+      now
     );
 
     for (let index = 1; index < dropCount; index += 1) {

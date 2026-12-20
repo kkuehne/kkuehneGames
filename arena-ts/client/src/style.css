@@ -582,6 +582,75 @@ canvas {
   color: #7d90ad;
 }
 
+/* --- Rucksack: Pack, Passiv-Bonus und [F]-Countdown --------------------- */
+#backpackPanel {
+  right: 16px;
+  bottom: 132px;
+  min-width: 190px;
+  --pack-color: #ffb347;
+}
+
+#backpackName {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+#backpackPanel #backpackPassive {
+  margin: 2px 0 6px;
+}
+
+#backpackCooldown {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.78rem;
+  color: #c7d5ea;
+  font-variant-numeric: tabular-nums;
+}
+
+#backpackCooldown kbd {
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #0b1220;
+  background: linear-gradient(180deg, #e7f0ff, #b6cbea);
+  border-radius: 5px;
+  padding: 1px 6px;
+}
+
+#backpackPanel.ready #backpackCooldown kbd {
+  background: linear-gradient(180deg, #d8ffe8, var(--pack-color));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--pack-color) 70%, transparent);
+}
+
+#backpackPanel.cooldown #backpackCooldownLabel {
+  color: #facc15;
+}
+
+#backpackPanel.passive #backpackCooldownLabel {
+  color: #8ea6c9;
+}
+
+#backpackBar {
+  margin-top: 6px;
+  height: 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+}
+
+#backpackFill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, var(--pack-color), #e8f4ff);
+  transition: width 0.12s linear;
+}
+
+#backpackPanel.cooldown #backpackFill {
+  background: linear-gradient(90deg, #475569, var(--pack-color));
+}
+
 /* --- Baumodus ----------------------------------------------------------- */
 #buildPanel {
   left: 16px;

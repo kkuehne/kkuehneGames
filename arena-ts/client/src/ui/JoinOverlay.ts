@@ -47,6 +47,14 @@ const NAME_KEY = 'arena-ts.player-name';
 const LOOK_KEY = 'arena-ts.player-look';
 const MODE_KEY = 'arena-ts.player-mode';
 
+/** Kurzzeile unter dem Rucksack-Chip. */
+const BACKPACK_ABILITY_HINTS: Readonly<Record<string, string>> = {
+  drop_ammo: 'Team-Paket',
+  drop_build: 'Baupaket',
+  heal: 'Heilung',
+  passive_glider: 'Gleitschirm',
+};
+
 /** Gemerkter Name aus localStorage (oder leer). */
 export function loadSavedName(): string {
   try {
@@ -111,7 +119,7 @@ function saveMode(gameMode: GameModeId, team: TeamChoice): void {
  * JoinOverlay - Startbildschirm mit Name und Charakter-Auswahl.
  *
  * Unter dem Namensfeld stehen drei kompakte Reihen: Skin (4), Akzentfarbe (6)
- * und Rucksack (3). Name und Look landen in localStorage, damit der eigene
+ * und Rucksack (4). Name und Look landen in localStorage, damit der eigene
  * Charakter beim naechsten Start schon eingestellt ist. `waitForSelection()`
  * loest erst beim Klick aus - der Colyseus-Join passiert also erst danach.
  */
@@ -291,13 +299,15 @@ export class JoinOverlay {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'look-chip compact';
-      button.title = backpack.hint;
+      button.title = `${backpack.name} · ${backpack.hint}`;
       button.dataset.backpack = id;
 
       const name = document.createElement('strong');
-      name.textContent = backpack.name;
+      name.textContent = backpack.short;
+      const role = document.createElement('span');
+      role.textContent = BACKPACK_ABILITY_HINTS[backpack.ability.kind];
 
-      button.append(name);
+      button.append(name, role);
       button.addEventListener('click', () => {
         this.backpackId = id;
         this.refresh();

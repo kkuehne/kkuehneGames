@@ -62,6 +62,13 @@ export class Hud {
   private readonly teamScoreValue: HTMLElement;
   private readonly teamScoreRed: HTMLElement;
   private readonly teamScoreGoal: HTMLElement;
+  private readonly backpackPanel: HTMLElement;
+  private readonly backpackName: HTMLElement;
+  private readonly backpackPassive: HTMLElement;
+  private readonly backpackCooldown: HTMLElement;
+  private readonly backpackCooldownLabel: HTMLElement;
+  private readonly backpackFill: HTMLElement;
+  private readonly backpackKey: HTMLElement;
   private lastTeamScore = '';
   private lastFpsText = '';
   private pickupTimer = 0;
@@ -78,6 +85,7 @@ export class Hud {
   private lastWeaponSignature = '';
   private scopeActive = false;
   private lastActionSignature = '';
+  private lastBackpackSignature = '';
 
   constructor() {
     this.healthPanel = Hud.require('healthPanel');
@@ -118,6 +126,65 @@ export class Hud {
     this.teamScoreValue = Hud.require('teamScoreValue');
     this.teamScoreRed = Hud.require('teamScoreRed');
     this.teamScoreGoal = Hud.require('teamScoreGoal');
+    this.backpackPanel = Hud.require('backpackPanel');
+    this.backpackName = Hud.require('backpackName');
+    this.backpackPassive = Hud.require('backpackPassive');
+    this.backpackCooldown = Hud.require('backpackCooldown');
+    this.backpackCooldownLabel = Hud.require('backpackCooldownLabel');
+    this.backpackFill = Hud.require('backpackFill');
+    this.backpackKey = Hud.require('backpackKey');
+  }
+
+  /**
+   * Rucksack-Panel: gewaehlter Rucksack, Passiv-Bonus und [F]-Countdown.
+   *
+   * Der Balken zeigt den Fortschritt **zur Bereitschaft** - leer direkt nach
+   * dem Einsatz, voll wenn [F] wieder wirkt. So ist die Anzeige ein Ladebalken
+   * und kein schrumpfender Rest.
+   */
+  public setBackpack(info: {
+    name: string;
+    color: string;
+    passive: string;
+    hasAbility: boolean;
+    cooldownRemainingMs: number;
+    cooldownMs: number;
+    teamGliderBuff: boolean;
+  }): void {
+    const remaining = Math.max(0, Math.round(info.cooldownRemainingMs / 100) / 10);
+    const ready = remaining <= 0;
+    const signature = `${info.name}|${info.passive}|${info.hasAbility}|${ready ? 0 : Math.ceil(remaining)}|${info.teamGliderBuff}`;
+    if (signature === this.lastBackpackSignature) return;
+    this.lastBackpackSignature = signature;
+
+    this.backpackPanel.style.setProperty('--pack-color', info.color);
+    this.backpackName.textContent = info.name;
+    this.backpackName.style.color = info.color;
+    this.backpackPassive.textContent = info.teamGliderBuff
+      ? `${info.passive} · Team-Gleiter aktiv`
+      : info.passive;
+
+    this.backpackPanel.classList.toggle('ready', ready && info.hasAbility);
+    this.backpackPanel.classList.toggle('cooldown', !ready);
+    this.backpackPanel.classList.toggle('passive', !info.hasAbility);
+
+    this.backpackKey.textContent = 'F';
+    if (!info.hasAbility) {
+      this.backpackCooldownLabel.textContent = 'passiv';
+      this.backpackFill.style.width = '100%';
+      return;
+    }
+
+    if (ready) {
+      this.backpackCooldownLabel.textContent = 'bereit';
+      this.backpackFill.style.width = '100%';
+      return;
+    }
+
+    const total = Math.max(1, info.cooldownMs);
+    const progress = 1 - Math.max(0, info.cooldownRemainingMs) / total;
+    this.backpackCooldownLabel.textContent = `${remaining.toFixed(1)} s`;
+    this.backpackFill.style.width = `${Math.round(Math.min(1, Math.max(0, progress)) * 100)}%`;
   }
 
   /**

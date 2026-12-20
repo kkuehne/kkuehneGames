@@ -46,6 +46,14 @@ interface Blast {
   radius: number;
 }
 
+/** Eine abgeworfene Team-Kiste (Munition oder Bau) auf dem Boden. */
+interface TeamPackView {
+  group: THREE.Group;
+  material: THREE.MeshStandardMaterial;
+  ringMaterial: THREE.MeshBasicMaterial;
+  phase: number;
+}
+
 /**
  * Ein Lichtblitz aus dem festen Pool.
  *
@@ -72,6 +80,8 @@ export class VfxManager {
   private readonly blasts: Blast[] = [];
   private readonly beams = new Set<RibbonTrail>();
   private readonly flashLights: FlashLight[] = [];
+  private readonly teamPacks = new Map<string, TeamPackView>();
+  private packTime = 0;
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -298,6 +308,176 @@ export class VfxManager {
     }
   }
 
+  // --- Team-Pakete -------------------------------------------------------
+  /**
+   * Abgeworfene Munitions-/Baupakete als leuchtende Team-Kisten.
+   *
+   * Der Server liefert nur Position und Art; Optik, Pulsieren und Aufraeumen
+   * passieren hier. Die Kisten sind bewusst hell (HDR) - sie sollen im Bloom
+   * leuchten und aus der Ferne sichtbar sein.
+   */
+  public syncTeamPacks(
+    packs: Iterable<{ id: string; kind: string; x: number; y: number; z: number }>,
+    delta: number
+  ): void {
+    this.packTime += delta;
+    const seen = new Set<string>();
+
+    for (const pack of packs) {
+      seen.add(pack.id);
+
+      let view = this.teamPacks.get(pack.id);
+      if (!view) {
+        view = this.createTeamPack(pack.kind);
+        this.scene.add(view.group);
+        this.teamPacks.set(pack.id, view);
+      }
+
+      view.group.position.set(pack.x, pack.y + 0.34, pack.z);
+      view.group.rotation.y += delta * 0.7;
+
+      const pulse = 1 + Math.sin(this.packTime * 4 + view.phase) * 0.05;
+      view.group.scale.setScalar(pulse);
+      view.material.emissiveIntensity = 1.25 + Math.sin(this.packTime * 6 + view.phase) * 0.45;
+      view.ringMaterial.opacity = 0.4 + Math.sin(this.packTime * 4 + view.phase) * 0.15;
+    }
+
+    for (const [id, view] of [...this.teamPacks]) {
+      if (seen.has(id)) continue;
+      this.disposeGroup(view.group);
+      this.teamPacks.delete(id);
+    }
+  }
+
+  private createTeamPack(kind: string): TeamPackView {
+    const ammo = kind === 'ammo';
+    const color = ammo ? 0xffb347 : 0x7dff9a;
+
+    const group = new THREE.Group();
+
+    const material = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(color).multiplyScalar(0.8),
+      emissive: new THREE.Color(color).multiplyScalar(1.4),
+      emissiveIntensity: 1.3,
+      roughness: 0.35,
+      metalness: 0.45,
+    });
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.42, 0.52), material);
+    body.position.y = 0.21;
+    group.add(body);
+
+    const lidMaterial = new THREE.MeshStandardMaterial({
+      color: 0x1b2432,
+      roughness: 0.5,
+      metalness: 0.6,
+    });
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.08, 0.56), lidMaterial);
+    lid.position.y = 0.44;
+    group.add(lid);
+
+    // Symbol auf dem Deckel: Streifen fuer Munition, Kreuz fuer Bau
+    const markMaterial = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color).multiplyScalar(2),
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    if (ammo) {
+      for (const offset of [-0.16, 0, 0.16]) {
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.01, 0.36), markMaterial);
+        stripe.position.set(offset, 0.485, 0);
+        group.add(stripe);
+      }
+    } else {
+      const barA = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.01, 0.06), markMaterial);
+      barA.position.set(0, 0.485, 0);
+      group.add(barA);
+      const barB = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.01, 0.34), markMaterial);
+      barB.position.set(0, 0.485, 0);
+      group.add(barB);
+    }
+
+    // Leuchtender Bodenring macht die Kiste auch im Gras sichtbar
+    const ringMaterial = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color).multiplyScalar(1.6),
+      transparent: true,
+      opacity: 0.5,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.56, 24), ringMaterial);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.02;
+    group.add(ring);
+
+    return {
+      group,
+      material,
+      ringMaterial,
+      phase: Math.random() * Math.PI * 2,
+    };
+  }
+
+  // --- Heilung -----------------------------------------------------------
+  /** Gruener Heil-Strahl vom Sani zum Teamkameraden. */
+  public medicBeam(from: THREE.Vector3, to: THREE.Vector3): void {
+    const direction = to.clone().sub(from);
+    if (direction.lengthSq() < 0.25) return;
+    direction.normalize();
+
+    const start = from.clone().addScaledVector(direction, 0.5);
+    const layers: Array<{ color: number; width: number; opacity: number }> = [
+      { color: 0x3dff9a, width: 0.34, opacity: 0.32 },
+      { color: 0xd8ffe8, width: 0.09, opacity: 0.95 },
+    ];
+
+    for (const layer of layers) {
+      const trail = new RibbonTrail(this.scene, this.camera, {
+        color: layer.color,
+        width: layer.width,
+        life: 0.7,
+        opacity: layer.opacity,
+        taper: 0.7,
+        maxPoints: 4,
+      });
+      trail.push(start);
+      trail.push(to);
+      trail.release();
+      this.beams.add(trail);
+    }
+  }
+
+  /** Gruener Impulsring am geheilten Ziel. */
+  public healPulse(point: THREE.Vector3): void {
+    const material = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0x5dffa8).multiplyScalar(1.9),
+      transparent: true,
+      opacity: 0.8,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.55, 24), material);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.copy(point);
+    ring.position.y += 0.08;
+    this.scene.add(ring);
+
+    this.puffs.push({
+      mesh: ring,
+      material,
+      velocity: new THREE.Vector3(0, 0.5, 0),
+      life: 0,
+      maxLife: 0.55,
+      grow: 2.4,
+      baseOpacity: 0.8,
+    });
+  }
+
   public dispose(): void {
     for (const decal of this.decals) this.disposeGroup(decal.group);
     for (const piece of this.debris) this.disposeMesh(piece.mesh);
@@ -306,6 +486,8 @@ export class VfxManager {
       this.disposeMesh(blast.fireball);
       this.disposeMesh(blast.ring);
     }
+    for (const pack of this.teamPacks.values()) this.disposeGroup(pack.group);
+    this.teamPacks.clear();
 
     this.decals.length = 0;
     this.debris.length = 0;

@@ -91,10 +91,20 @@ export class Player extends Schema {
   @type('string') skinId: string = 'ranger';
   /** Akzentfarbe fuer Visier und Leisten: 'cyan' | 'yellow' | ... */
   @type('string') accentColor: string = 'cyan';
-  /** Rucksack: 'jetpack' | 'ammo_pack' | 'none' */
+  /** Rucksack: 'ammo_pack' | 'builder_pack' | 'medic_pack' | 'glider_pack' */
   @type('string') backpackId: string = 'ammo_pack';
   /** Team im Teammodus: 'blue' | 'red' | 'none' (FFA) */
   @type('string') team: TeamId = 'none';
+
+  // --- Rucksack-Faehigkeit ---------------------------------------------
+  /** Zeitstempel (ms), ab dem [F] wieder bereit ist; 0 = sofort bereit */
+  @type('number') abilityCooldownEndsAt: number = 0;
+  /** Volle Abklingzeit des aktuellen Rucksacks (fuer den HUD-Balken) */
+  @type('number') abilityCooldownMs: number = 22_000;
+  /** Gleitschirm offen? (nur Optik und Fallschutz) */
+  @type('boolean') isGliding: boolean = false;
+  /** Zeitstempel (ms), bis zu dem der Baupaket-Buff laeuft; 0 = kein Buff */
+  @type('number') buildBuffEndsAt: number = 0;
 
   // --- Waffen -----------------------------------------------------------
   /** Aktive Waffe ('pistol' | 'shotgun' | 'blaster') */
@@ -134,6 +144,32 @@ export class LootItemSchema extends Schema {
   @type('number') color: number = 0;
   /** Ablaufzeitpunkt (ms); 0 = bleibt liegen */
   @type('number') expiresAt: number = 0;
+  /** Menge (nur Munitionskisten: Schuss je Waffe) */
+  @type('number') amount: number = 0;
+}
+
+/**
+ * Ein abgeworfenes Team-Paket (Munition oder Bau).
+ *
+ * Der Server legt es ab, Verbündete laufen darueber und bekommen ihre Wirkung.
+ * Clients zeichnen daraus eine leuchtende Team-Kiste in der Farbe des Werfers.
+ */
+export class TeamPack extends Schema {
+  @type('string') id: string = '';
+  /** 'ammo' | 'build' */
+  @type('string') kind: string = 'ammo';
+  @type('string') ownerId: string = '';
+  /** 'blue' | 'red' | 'none' */
+  @type('string') team: TeamId = 'none';
+  @type('number') x: number = 0;
+  @type('number') y: number = 0;
+  @type('number') z: number = 0;
+  /** Aufsammel-Radius in Metern */
+  @type('number') radius: number = 1.9;
+  /** Zeitstempel (ms), ab dem das Paket verschwindet */
+  @type('number') expiresAt: number = 0;
+  /** Zeitstempel (ms), ab dem es aufgehoben werden darf (kurze Sperre) */
+  @type('number') armedAt: number = 0;
 }
 
 /** Eine interaktive Truhe. */
@@ -177,6 +213,8 @@ export class GameState extends Schema {
   @type({ map: BuildingPieceSchema }) buildings = new MapSchema<BuildingPieceSchema>();
   @type({ map: LootItemSchema }) loot = new MapSchema<LootItemSchema>();
   @type({ map: LootChestSchema }) chests = new MapSchema<LootChestSchema>();
+  /** Abgeworfene Team-Pakete (Munition/Bau) der aktuellen Runde */
+  @type({ map: TeamPack }) teamPacks = new MapSchema<TeamPack>();
   /** Schwierigkeit der KI-Gegner: 'easy' | 'normal' | 'hard' */
   @type('string') difficulty: string = 'normal';
   /** Wie viele KI-Gegner gerade im Raum sind (aenderbar zur Laufzeit) */

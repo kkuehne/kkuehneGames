@@ -39,6 +39,8 @@ export interface InputHandlers {
   onBotCount: (delta: number) => void;
   /** T: Endlosmodus (kein Rundentimer) umschalten */
   onToggleEndless: () => void;
+  /** F: aktive Rucksack-Faehigkeit (Halten bleibt Zielfernrohr/Vorwaermen) */
+  onAbility: () => void;
 }
 
 /**
@@ -204,6 +206,13 @@ export class InputController {
 
     if (event.code === 'KeyE') {
       this.handlers.onInteract();
+      return;
+    }
+
+    // F loest die Rucksack-Faehigkeit aus. Gehalten bleibt F weiterhin
+    // Zielfernrohr (Sniper) bzw. Vorwaermen (Minigun).
+    if (event.code === 'KeyF') {
+      this.handlers.onAbility();
       return;
     }
 

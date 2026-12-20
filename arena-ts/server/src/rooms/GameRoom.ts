@@ -37,9 +37,11 @@ import {
 import { pieceBounds } from '@arena/shared/building/BuildingMath';
 import {
   alignBuildAim,
+  BUILD_AIM_DISTANCE,
   normalizeBuildAim,
   type BuildAim,
 } from '@arena/shared/building/BuildSnapping';
+import { gridBase, gridCenter } from '@arena/shared/building/BuildingConfig';
 import { isWeaponId, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
 import {
   ALL_WEAPON_MASK,
@@ -52,6 +54,14 @@ import {
   isBotDifficultyId,
 } from '@arena/shared/ai/BotDifficulty';
 import { normalizeSkinConfig } from '@arena/shared/customization/SkinConfig';
+import {
+  PACK_DROP,
+  MEDIC_HEAL,
+  backpackDefinition,
+  buildHpMultiplier,
+  buildIntervalMs,
+} from '@arena/shared/customization/BackpackConfig';
+import { resolveFallLanding, teamHasGliderCarrier } from '@arena/shared/customization/FallDamage';
 import {
   TEAMS,
   TEAM_KILLS_TO_WIN,
@@ -69,8 +79,9 @@ import {
   type TeamId,
 } from '@arena/shared/teams/TeamConfig';
 
-import { BuildingPieceSchema, GameState, Player, Projectile } from '../schema/GameState.ts';
+import { BuildingPieceSchema, GameState, Player, Projectile, TeamPack } from '../schema/GameState.ts';
 import { BuildingSystem, type BuildRejection, type BuildRequest } from '../building/BuildingSystem.ts';
+import { CharacterMotor, type FallEvent } from './CharacterMotor.ts';
 import { BotManager } from '../ai/BotManager.ts';
 import { NavGrid } from '../ai/NavGrid.ts';
 import {
@@ -95,6 +106,10 @@ export interface PlayerStateMessage {
   y: number;
   z: number;
   ry: number;
+  /** Gleitschirm offen? (nur Paragleiter; schuetzt vor Fallschaden) */
+  gliding?: boolean;
+  /** true = gerade von einem Sprungpad abgesprungen (Fallschaden-Ausnahme) */
+  pad?: boolean;
 }
 
 /** Schuss: Ursprung und Richtung (Richtung wird normiert). */
@@ -138,7 +153,7 @@ export interface JoinOptions {
   skinId?: string;
   /** Akzentfarbe: 'cyan' | 'yellow' | 'magenta' | 'lime' | 'orange' | 'violet' */
   accentColor?: string;
-  /** Rucksack: 'jetpack' | 'ammo_pack' | 'none' */
+  /** Rucksack: 'ammo_pack' | 'builder_pack' | 'medic_pack' | 'glider_pack' */
   backpackId?: string;
   /** Spielmodus: 'ffa' (Standard) oder 'team' */
   gameMode?: string;
@@ -209,12 +224,21 @@ export class GameRoom extends Room<GameState> {
   private barrels: BarrelSystem | null = null;
   private loot!: LootManager;
   private readonly characterHandles = new Map<string, CharacterHandle>();
+  /** Fall-Zustand je Spieler (hoechster Punkt, Gleiter, Sprungpad, Bodenplatte) */
+  private readonly motors = new Map<string, CharacterMotor>();
+  /** Letzter Bauvorgang je Spieler (Bau-Takt, vom Baupaket verkuerzt) */
+  private readonly lastBuildAt = new Map<string, number>();
+  /** Letzter Schaden je Spieler (verzoegert die Sani-Selbstheilung) */
+  private readonly lastDamageAt = new Map<string, number>();
+  /** Aufgelaufene Sani-Heilung (Bruchstuecke von HP pro Tick) */
+  private readonly selfHealAccumulator = new Map<string, number>();
   private readonly pieceColliders = new Map<string, ReturnType<PhysicsWorld['addBuildingPiece']>>();
   /** Wie viele Bauteile jeder Besitzer gerade in der Welt hat (Bot-Bau-Deckel) */
   private readonly pieceCountByOwner = new Map<string, number>();
   /** Letzter Impact-Broadcast je Schuetze (Schrot erzeugt sonst 12 Decals) */
   private readonly lastImpactAt = new Map<string, number>();
   private nextProjectileId = 1;
+  private nextPackId = 1;
   private joinedCount = 0;
   /** Testmodus: alle Waffen frei (Join-Option `unlockAll`) */
   private unlockAll = false;
@@ -259,7 +283,7 @@ export class GameRoom extends Room<GameState> {
     this.rebuildWorld(seed);
 
     // Truhen und Loot (Schema fuellt sich dabei selbst)
-    this.loot = new LootManager(this.state, this.map);
+    this.loot = new LootManager(this.state, this.map, this.terrain);
     this.loot.onChestOpened((chest) => {
       this.broadcast('chest-opened', chest);
     });
@@ -305,6 +329,11 @@ export class GameRoom extends Room<GameState> {
 
     this.onMessage('reload', (client: Client) => {
       this.handleReload(client);
+    });
+
+    // F-Taste: aktive Rucksack-Faehigkeit
+    this.onMessage('ability', (client: Client) => {
+      this.handleAbility(client);
     });
 
     // Minigun vorwaermen (Rechtsklick), ohne einen Schuss auszuloesen
@@ -511,7 +540,13 @@ export class GameRoom extends Room<GameState> {
     for (const id of [...this.state.projectiles.keys()]) this.state.projectiles.delete(id);
 
     // Truhen und Loot an die neuen Positionen
-    this.loot.reset(this.map);
+    this.loot.reset(this.map, this.terrain);
+
+    // Abgeworfene Pakete, Cooldowns und Fall-Zustaende gehoeren zur alten Welt
+    for (const id of [...this.state.teamPacks.keys()]) this.state.teamPacks.delete(id);
+    this.lastBuildAt.clear();
+    this.lastDamageAt.clear();
+    this.selfHealAccumulator.clear();
 
     this.state.players.forEach((player) => {
       if (resetScores) player.score = 0;
@@ -529,6 +564,11 @@ export class GameRoom extends Room<GameState> {
       player.alive = true;
       player.respawnAt = 0;
       player.weaponMask = this.unlockAll ? ALL_WEAPON_MASK : STARTER_WEAPON_MASK;
+      player.abilityCooldownEndsAt = 0;
+      player.abilityCooldownMs = backpackDefinition(player.backpackId).ability.cooldownMs;
+      player.isGliding = false;
+      player.buildBuffEndsAt = 0;
+      this.motors.set(player.id, new CharacterMotor(spawnY));
 
       if (player.isBot) {
         this.bots.relocate(player.id, spawn.x, spawn.z, spawnY);
@@ -597,6 +637,8 @@ export class GameRoom extends Room<GameState> {
     player.skinId = look.skinId;
     player.accentColor = look.accentColor;
     player.backpackId = look.backpackId;
+    player.abilityCooldownMs = backpackDefinition(look.backpackId).ability.cooldownMs;
+    player.abilityCooldownEndsAt = 0;
     // Plateau-Startpunkte tragen ihre Deckhoehe; Gelaende-Spawns nicht.
     const spawnY = spawn.y ?? groundHeightAt(this.terrain, spawn.x, spawn.z);
     player.x = spawn.x;
@@ -628,8 +670,11 @@ export class GameRoom extends Room<GameState> {
     );
 
     const inventory = new WeaponInventory();
+    // Munitions-Rucksack: 175 % Magazin ab dem ersten Schuss
+    inventory.setAmmoMultiplier(backpackDefinition(look.backpackId).maxAmmoMultiplier);
     this.inventories.set(client.sessionId, inventory);
     this.syncWeaponState(player, inventory);
+    this.motors.set(client.sessionId, new CharacterMotor(spawnY));
 
     // Neuer Mensch im Team: Bots der Gegenseite nachziehen, damit es fair bleibt
     this.bots.applyTeams(this.state, this.gameMode);
@@ -649,6 +694,10 @@ export class GameRoom extends Room<GameState> {
     const handle = this.characterHandles.get(client.sessionId);
     if (handle && this.physics) this.physics.removeCollider(handle.collider);
     this.characterHandles.delete(client.sessionId);
+    this.motors.delete(client.sessionId);
+    this.lastBuildAt.delete(client.sessionId);
+    this.lastDamageAt.delete(client.sessionId);
+    this.selfHealAccumulator.delete(client.sessionId);
 
     // Projektile des Spielers entfernen
     const orphaned: string[] = [];
@@ -669,6 +718,10 @@ export class GameRoom extends Room<GameState> {
     this.bots.removeAll(this.state);
     this.characterHandles.clear();
     this.pieceColliders.clear();
+    this.motors.clear();
+    this.lastBuildAt.clear();
+    this.lastDamageAt.clear();
+    this.selfHealAccumulator.clear();
     this.nav.clear();
     this.pieceCountByOwner.clear();
     this.physics?.dispose();
@@ -689,6 +742,22 @@ export class GameRoom extends Room<GameState> {
     if (isFiniteNumber(message.y)) player.y = clamp(message.y, -18, 90);
     if (isFiniteNumber(message.z)) player.z = clamp(message.z, -WORLD.halfSize, WORLD.halfSize);
     if (isFiniteNumber(message.ry)) player.ry = message.ry;
+
+    // Gleitschirm und Sprungpad sind Client-Wissen (er rechnet die Bewegung);
+    // der Server merkt sie sich fuer die Fallregeln.
+    if (!player.isBot) {
+      const motor = this.motors.get(player.id);
+      if (motor) {
+        const now = Date.now();
+        motor.setGliding(message.gliding === true);
+        if (message.pad === true) motor.markJumpPad(now);
+
+        player.isGliding = message.gliding === true;
+
+        const landing = motor.update(player.y, now, this.isOnGround(player));
+        if (landing) this.applyFallDamage(player, landing);
+      }
+    }
 
     // Der Server folgt der Clientposition mit einer echten Kapsel, damit
     // Projektil-Rayscasts und Kollisionen stimmen.
@@ -773,6 +842,286 @@ export class GameRoom extends Room<GameState> {
     this.loot.openNearbyChest({ x: player.x, y: player.y, z: player.z }, Date.now());
   }
 
+  // --- Rucksack-Faehigkeiten ----------------------------------------------
+
+  /**
+   * F-Taste: aktive Faehigkeit des gewaehlten Rucksacks.
+   *
+   * Der Server ist die Wahrheit fuer Abklingzeiten und Wirkung - der Client
+   * zeigt nur den Countdown an. Der Paragleiter hat keine aktive Faehigkeit;
+   * seine Leertaste liegt komplett in der Bewegung des Clients, der Server
+   * bekommt nur das `gliding`-Flag fuer den Fallschutz.
+   */
+  private handleAbility(client: Client): void {
+    const player = this.state.players.get(client.sessionId);
+    if (!player || !player.alive) return;
+
+    const now = Date.now();
+    const definition = backpackDefinition(player.backpackId);
+    const ability = definition.ability;
+    player.abilityCooldownMs = ability.cooldownMs;
+
+    if (ability.passiveOnly) {
+      this.clients.getById(client.sessionId)?.send('ability-denied', {
+        reason: 'passiv',
+        label: ability.label,
+      });
+      return;
+    }
+
+    if (now < player.abilityCooldownEndsAt) {
+      this.clients.getById(client.sessionId)?.send('ability-denied', {
+        reason: 'cooldown',
+        remainingMs: player.abilityCooldownEndsAt - now,
+      });
+      return;
+    }
+
+    switch (ability.kind) {
+      case 'drop_ammo':
+        this.dropTeamPack(player, 'ammo', now);
+        player.abilityCooldownEndsAt = now + ability.cooldownMs;
+        break;
+
+      case 'drop_build':
+        this.dropTeamPack(player, 'build', now);
+        player.abilityCooldownEndsAt = now + ability.cooldownMs;
+        break;
+
+      case 'heal': {
+        const ally = this.findHealTarget(player);
+        if (ally) {
+          const amount = MEDIC_HEAL.allyAmount;
+          ally.hp = Math.min(PLAYER.maxHp, ally.hp + amount);
+          player.abilityCooldownEndsAt = now + ability.cooldownMs;
+
+          this.broadcast('player-heal', {
+            id: ally.id,
+            hp: ally.hp,
+            amount,
+            byId: player.id,
+            byName: player.name,
+          });
+          this.broadcast('medic-heal', {
+            fromId: player.id,
+            toId: ally.id,
+            x: player.x,
+            y: player.y + 1,
+            z: player.z,
+            amount,
+          });
+        } else {
+          // Niemand in Reichweite: kleiner Selbst-Heilimpuls, kuerzere Pause
+          const amount = MEDIC_HEAL.selfAmount;
+          player.hp = Math.min(PLAYER.maxHp, player.hp + amount);
+          player.abilityCooldownEndsAt = now + ability.fallbackCooldownMs;
+
+          this.broadcast('player-heal', {
+            id: player.id,
+            hp: player.hp,
+            amount,
+            byId: player.id,
+            byName: player.name,
+          });
+        }
+        break;
+      }
+
+      default:
+        return;
+    }
+
+    this.broadcast('ability-used', {
+      id: player.id,
+      name: player.name,
+      kind: ability.kind,
+      label: ability.label,
+      cooldownMs: player.abilityCooldownEndsAt - now,
+      x: player.x,
+      y: player.y,
+      z: player.z,
+    });
+  }
+
+  /** Naechster verletzter Teamkamerad im Sani-Radius (ohne sich selbst). */
+  private findHealTarget(medic: Player): Player | null {
+    if (this.gameMode !== 'team') return null;
+
+    let best: Player | null = null;
+    let bestDistance: number = MEDIC_HEAL.allyRadius;
+
+    this.state.players.forEach((player) => {
+      if (player.id === medic.id) return;
+      if (!player.alive || player.hp >= PLAYER.maxHp) return;
+      if (!isFriendly(normalizeTeamId(medic.team), normalizeTeamId(player.team))) return;
+
+      const distance = Math.hypot(player.x - medic.x, player.y - medic.y, player.z - medic.z);
+      if (distance > bestDistance) return;
+
+      best = player;
+      bestDistance = distance;
+    });
+
+    return best;
+  }
+
+  /**
+   * Munitions- oder Baupaket vor dem Spieler ablegen.
+   *
+   * Hoechstens ein aktives Paket pro Spieler: das alte verschwindet, sobald
+   * ein neues geworfen wird. So bleibt die Faehigkeit eine Entscheidung.
+   */
+  private dropTeamPack(player: Player, kind: 'ammo' | 'build', now: number): void {
+    for (const [id, pack] of [...this.state.teamPacks]) {
+      if (pack.ownerId === player.id) this.state.teamPacks.delete(id);
+    }
+
+    // Blickrichtung: yaw 0 = -Z (Spielkonvention)
+    const forwardX = -Math.sin(player.ry);
+    const forwardZ = -Math.cos(player.ry);
+
+    const pack = new TeamPack();
+    pack.id = `pack-${this.nextPackId++}`;
+    pack.kind = kind;
+    pack.ownerId = player.id;
+    pack.team = normalizeTeamId(player.team);
+    pack.x = player.x + forwardX * PACK_DROP.forwardDistance;
+    // Auf dem Boden landen, nicht in der Luft haengen: Gelaendehoehe oder die
+    // Standhoehe des Werfers (Plateaus liegen ueber dem Gelaende).
+    pack.y = Math.max(this.terrain.getHeightAt(pack.x, pack.z), player.y);
+    pack.z = player.z + forwardZ * PACK_DROP.forwardDistance;
+    pack.radius = PACK_DROP.radius;
+    pack.expiresAt = now + PACK_DROP.lifetimeMs;
+    pack.armedAt = now + PACK_DROP.armDelayMs;
+
+    this.state.teamPacks.set(pack.id, pack);
+  }
+
+  /**
+   * Abgeworfene Pakete: Ablauf und Aufheben.
+   *
+   * Im Teammodus nimmt nur das eigene Team, im FFA jeder - dort gibt es keine
+   * Teamkameraden, ein "Team-Paket" waere sonst wirkungslos.
+   */
+  private updateTeamPacks(now: number): void {
+    const done: string[] = [];
+
+    this.state.teamPacks.forEach((pack, key) => {
+      if (now >= pack.expiresAt) {
+        done.push(key);
+        return;
+      }
+      if (now < pack.armedAt) return;
+
+      let taker: Player | null = null;
+
+      this.state.players.forEach((player) => {
+        if (taker || !player.alive) return;
+        if (!this.isPackForAllies(pack.ownerId, player)) return;
+
+        const distance = Math.hypot(player.x - pack.x, player.y - pack.y, player.z - pack.z);
+        if (distance <= (pack.radius || PACK_DROP.radius)) taker = player;
+      });
+
+      if (!taker) return;
+      const recipient: Player = taker;
+
+      let label = 'Team-Paket';
+      if (pack.kind === 'ammo') {
+        const inventory = this.inventoryFor(recipient.id);
+        inventory?.addAmmoFraction(PACK_DROP.ammoFraction, recipient.weaponMask);
+        label = '+50 % Munition';
+      } else {
+        recipient.buildBuffEndsAt = now + PACK_DROP.buildBuffMs;
+        label = 'Bau-Buff 15 s';
+      }
+
+      done.push(key);
+      this.broadcast('team-pack-picked', {
+        packId: pack.id,
+        kind: pack.kind,
+        playerId: recipient.id,
+        playerName: recipient.name,
+        label,
+      });
+    });
+
+    for (const key of done) this.state.teamPacks.delete(key);
+  }
+
+  /** Darf dieser Spieler das Paket aufheben? */
+  private isPackForAllies(ownerId: string, player: Player): boolean {
+    if (this.gameMode !== 'team') return true;
+
+    const owner = this.state.players.get(ownerId);
+    if (!owner) return true;
+    return isFriendly(normalizeTeamId(owner.team), normalizeTeamId(player.team));
+  }
+
+  /**
+   * Steht die Figur auf festem Boden?
+   *
+   * Ein kurzer Strahl von der Huefte nach unten (0,5 m) beantwortet das mit
+   * der echten Physik - Rampen, Treppen, gebaute Boeden und Plateaus inklusive.
+   * Noetig, weil die Clientposition zwar sinkt, wenn man eine Rampe
+   * herunterlaeuft, das aber kein Sturz ist.
+   */
+  private isOnGround(player: Player): boolean {
+    if (!this.physics) return true;
+
+    const hit = this.physics.raycast(
+      { x: player.x, y: player.y + 0.25, z: player.z },
+      { x: 0, y: -1, z: 0 },
+      0.5,
+      player.id
+    );
+
+    return hit !== null;
+  }
+
+  /**
+   * Fallschaden anwenden - die Regeln stehen in `shared/customization/FallDamage.ts`.
+   *
+   * Team-Gleiter: traegt ein **anderes** lebendes Teammitglied einen
+   * Paragleiter, steigt die sichere Hoehe auf 11 m und der Rest wird halbiert.
+   */
+  private applyFallDamage(player: Player, landing: FallEvent | null): void {
+    if (!landing) return;
+
+    const teamGlider =
+      this.gameMode === 'team' &&
+      teamHasGliderCarrier(this.state.players.values(), player.team, player.id);
+
+    const result = resolveFallLanding({
+      fallDistance: landing.fallDistance,
+      gliderUsed: landing.gliderUsed,
+      jumpPadFlight: landing.jumpPadFlight,
+      landedInWater: landing.landingY <= OPEN_WORLD.waterLevel,
+      floorBuiltBelow: landing.floorBuiltBelow,
+      teamHasGlider: teamGlider,
+    });
+
+    if (result.damage <= 0) {
+      // Sanft gelandet: der Client loest nur die Landestaub-Wolke aus
+      if (result.exempt === 'glider' || result.exempt === 'built_floor') {
+        this.broadcast('fall-landed', {
+          id: player.id,
+          fallDistance: Math.round(result.fallDistance * 10) / 10,
+          exempt: result.exempt,
+        });
+      }
+      return;
+    }
+
+    this.applyDamage(player, '', result.damage);
+    this.broadcast('fall-damage', {
+      id: player.id,
+      damage: result.damage,
+      fallDistance: Math.round(result.fallDistance * 10) / 10,
+      safeHeight: result.safeHeight,
+    });
+  }
+
   /** Schwierigkeit der KI umstellen - gilt sofort fuer alle Bots. */
   private handleSetDifficulty(client: Client, message: SetDifficultyMessage): void {
     if (!this.state.players.has(client.sessionId)) return;
@@ -842,6 +1191,18 @@ export class GameRoom extends Room<GameState> {
     if (!player || !player.alive) return;
     if (!message) return;
 
+    // Bau-Takt: normal 180 ms, mit Baupaket-Buff rund 100 ms. Ohne diese
+    // Sperre waere der Buff nur ein groesserer HP-Bonus.
+    const now = Date.now();
+    const buffed = now < player.buildBuffEndsAt;
+    const interval = buildIntervalMs(buffed);
+    const last = this.lastBuildAt.get(player.id) ?? 0;
+    if (now - last < interval) {
+      this.clients.getById(client.sessionId)?.send('build-rejected', { reason: 'cooldown' });
+      return;
+    }
+    this.lastBuildAt.set(player.id, now);
+
     const rejection = this.placePiece(client.sessionId, {
       type: message.type,
       gridX: message.gridX,
@@ -876,7 +1237,15 @@ export class GameRoom extends Room<GameState> {
    * Genutzt von Spielern (Nachricht 'build') und von Bots (TURTLE/FORTIFY).
    */
   private placePiece(ownerId: string, request: BuildRequest): BuildRejection | null {
-    const result = this.building.place(ownerId, request);
+    // Rucksack des Besitzers: Bau-Rucksack (+30 % HP, +2 m Reichweite) und
+    // ein laufender Baupaket-Buff (+30 % HP) gelten fuer Menschen und Bots.
+    const owner = this.state.players.get(ownerId);
+    const buffed = owner ? Date.now() < owner.buildBuffEndsAt : false;
+    const result = this.building.place(ownerId, request, {
+      maxHpMultiplier: owner ? buildHpMultiplier(owner.backpackId, buffed) : 1,
+      aimDistance:
+        BUILD_AIM_DISTANCE + (owner ? backpackDefinition(owner.backpackId).buildReachBonus : 0),
+    });
     if (!result.ok || !result.piece) return result.reason ?? 'ungueltig';
 
     const data = result.piece.toSchemaData();
@@ -902,8 +1271,40 @@ export class GameRoom extends Room<GameState> {
     const collider = this.physics?.addBuildingPiece(data.id, result.piece, data.baseY);
     if (collider) this.pieceColliders.set(data.id, collider);
 
+    // "Im Fall eine Bodenplatte unter dem Spieler gebaut": der Sturz endet
+    // sanft, statt 12 Schaden pro Meter abzurechnen.
+    this.markBuiltFloor(data);
+
     this.broadcast('build-placed', data);
     return null;
+  }
+
+  /**
+   * Wurde eine Bodenplatte unter einer fallenden Figur gebaut?
+   *
+   * Geprueft wird nur das Feld der Platte: horizontal innerhalb einer halben
+   * Zelle, senkrecht zwischen Plattenoberkante und vier Metern darueber.
+   */
+  private markBuiltFloor(piece: {
+    type: string;
+    gridX: number;
+    gridY: number;
+    gridZ: number;
+    baseY: number;
+  }): void {
+    if (piece.type !== 'floor') return;
+
+    const centerX = gridCenter(piece.gridX);
+    const centerZ = gridCenter(piece.gridZ);
+    const topY = piece.baseY + gridBase(piece.gridY) + 0.3;
+
+    this.state.players.forEach((player) => {
+      if (player.isBot || !player.alive) return;
+      if (Math.abs(player.x - centerX) > 2.2 || Math.abs(player.z - centerZ) > 2.2) return;
+      if (player.y < topY - 1.5 || player.y > topY + 4) return;
+
+      this.motors.get(player.id)?.markFloorBuilt();
+    });
   }
 
   private handleReload(client: Client): void {
@@ -1101,6 +1502,12 @@ export class GameRoom extends Room<GameState> {
       this.broadcast('loot-picked', payload);
     });
 
+    // Abgeworfene Team-Pakete einsammeln und ablaufen lassen
+    this.updateTeamPacks(now);
+
+    // Sani-Rucksack: langsame Selbstheilung bis 50 HP, wenn 6 s kein Schaden kam
+    this.updateSelfHeal(now, deltaSeconds);
+
     this.state.players.forEach((player) => {
       const inventory = this.inventoryFor(player.id);
       if (inventory && !player.isBot) {
@@ -1197,6 +1604,59 @@ export class GameRoom extends Room<GameState> {
       if (!player.isBot) humans += 1;
     });
     return humans > 0;
+  }
+
+  /**
+   * Langsame Selbstheilung des Sani-Rucksacks.
+   *
+   * Erst nach `delayMs` ohne Schaden, dann `hpPerSecond` bis zur Obergrenze
+   * (`cap` = 50). Es wird nur gemeldet, wenn wirklich ein ganzer Punkt
+   * dazukommt - sonst waeren das 30 Nachrichten pro Sekunde.
+   */
+  private updateSelfHeal(now: number, deltaSeconds: number): void {
+    this.state.players.forEach((player) => {
+      if (player.isBot || !player.alive) return;
+
+      const selfHeal = backpackDefinition(player.backpackId).selfHeal;
+      if (!selfHeal) {
+        this.selfHealAccumulator.delete(player.id);
+        return;
+      }
+
+      if (player.hp >= selfHeal.cap) {
+        this.selfHealAccumulator.delete(player.id);
+        return;
+      }
+
+      const lastDamage = this.lastDamageAt.get(player.id) ?? 0;
+      if (now - lastDamage < selfHeal.delayMs) {
+        this.selfHealAccumulator.set(player.id, 0);
+        return;
+      }
+
+      const pending =
+        (this.selfHealAccumulator.get(player.id) ?? 0) + selfHeal.hpPerSecond * deltaSeconds;
+      const whole = Math.floor(pending);
+      if (whole <= 0) {
+        this.selfHealAccumulator.set(player.id, pending);
+        return;
+      }
+
+      this.selfHealAccumulator.set(player.id, pending - whole);
+
+      const before = player.hp;
+      player.hp = Math.min(selfHeal.cap, player.hp + whole);
+      if (player.hp === before) return;
+
+      this.broadcast('player-heal', {
+        id: player.id,
+        hp: player.hp,
+        amount: player.hp - before,
+        byId: player.id,
+        byName: player.name,
+        passive: true,
+      });
+    });
   }
 
   /** Alle 10 s ein kurzer Blick auf die Last - ohne Log-Spam. */
@@ -1415,6 +1875,9 @@ export class GameRoom extends Room<GameState> {
     const absorbed = Math.min(victim.shield, damage);
     victim.shield = Math.max(0, victim.shield - absorbed);
     victim.hp = Math.max(0, victim.hp - (damage - absorbed));
+    // Sani-Selbstheilung wird durch jeden Treffer (auch Sturz) zurueckgesetzt
+    this.lastDamageAt.set(victim.id, Date.now());
+    this.selfHealAccumulator.set(victim.id, 0);
 
     if (victim.isBot) this.bots.notifyDamage(victim.id, Date.now());
 
@@ -1425,7 +1888,8 @@ export class GameRoom extends Room<GameState> {
       hp: victim.hp,
       shield: victim.shield,
       byId: shooterId,
-      byName: shooter?.name ?? 'Unbekannt',
+      // Ein Sturz kommt ohne Schuetzen an - "Unbekannt" waere hier falsch
+      byName: shooter?.name ?? (shooterId === '' ? 'Sturz' : 'Unbekannt'),
     });
 
     if (victim.hp > 0) return;
@@ -1463,6 +1927,12 @@ export class GameRoom extends Room<GameState> {
     player.weaponMask = this.unlockAll ? ALL_WEAPON_MASK : STARTER_WEAPON_MASK;
     player.alive = true;
     player.respawnAt = 0;
+    player.abilityCooldownEndsAt = 0;
+    player.isGliding = false;
+    player.buildBuffEndsAt = 0;
+    this.motors.set(player.id, new CharacterMotor(spawnY));
+    this.lastDamageAt.delete(player.id);
+    this.selfHealAccumulator.delete(player.id);
 
     const handle = this.characterHandles.get(player.id);
     if (handle && this.physics) {

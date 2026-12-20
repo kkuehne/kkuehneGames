@@ -14,4 +14,5 @@ export {
   BuildingPieceSchema,
   LootItemSchema,
   LootChestSchema,
+  TeamPack,
 } from '@arena/shared/schema/GameState';

@@ -40,7 +40,12 @@ check(
   SKIN_IDS.join(', ')
 );
 check('sechs Akzentfarben', ACCENT_COLOR_IDS.length === 6, ACCENT_COLOR_IDS.join(', '));
-check('drei Rucksaecke', BACKPACK_IDS.length === 3, BACKPACK_IDS.join(', '));
+check('vier Rucksaecke', BACKPACK_IDS.length === 4, BACKPACK_IDS.join(', '));
+check(
+  'die vier Rucksaecke sind fest waehlbar',
+  ['ammo_pack', 'builder_pack', 'medic_pack', 'glider_pack'].every((id) => isBackpackId(id)),
+  BACKPACK_IDS.join(', ')
+);
 
 // --- Tabelle vollstaendig und plausibel --------------------------------
 for (const id of SKIN_IDS) {
@@ -94,7 +99,12 @@ check('Akzent "yellow" ist gelb', ACCENT_COLORS.yellow.hex === 0xffd24a);
 // --- Rucksaecke --------------------------------------------------------
 check(
   'Rucksack-Beschreibungen',
-  BACKPACK_IDS.every((id) => BACKPACKS[id].name.length > 2 && BACKPACKS[id].hint.length > 2),
+  BACKPACK_IDS.every(
+    (id) =>
+      BACKPACKS[id].name.length > 2 &&
+      BACKPACKS[id].hint.length > 2 &&
+      BACKPACKS[id].passive.length > 2
+  ),
   BACKPACK_IDS.join(', ')
 );
 
@@ -103,8 +113,8 @@ check('unbekannter Skin faellt zurueck', normalizeSkinConfig({ skinId: 'drache' 
 check(
   'fehlende Felder werden einzeln ersetzt',
   JSON.stringify(
-    normalizeSkinConfig({ skinId: 'cyber', accentColor: 'quatsch', backpackId: 'jetpack' })
-  ) === JSON.stringify({ skinId: 'cyber', accentColor: 'cyan', backpackId: 'jetpack' })
+    normalizeSkinConfig({ skinId: 'cyber', accentColor: 'quatsch', backpackId: 'glider_pack' })
+  ) === JSON.stringify({ skinId: 'cyber', accentColor: 'cyan', backpackId: 'glider_pack' })
 );
 check('null ergibt Standard', JSON.stringify(normalizeSkinConfig(null)) === JSON.stringify(DEFAULT_SKIN_CONFIG));
 check('Kurzschreibweise skin/accent/pack', normalizeSkinConfig({ skin: 'heavy', accent: 'lime' }).skinId === 'heavy');

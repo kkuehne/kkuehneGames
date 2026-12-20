@@ -131,9 +131,114 @@ export class NetworkManager {
     return this.room !== null;
   }
 
-  /** Position und Blickrichtung an den Server (der Client rechnet selbst). */
-  public sendState(x: number, y: number, z: number, ry: number): void {
-    this.room?.send('state', { x, y, z, ry });
+  /**
+   * Position und Blickrichtung an den Server (der Client rechnet selbst).
+   *
+   * `gliding` und `pad` sind Zusatzwissen fuer den Fallschutz: nur der Client
+   * weiss, ob der Gleitschirm offen ist oder ein Sprungpad abgefeuert hat.
+   */
+  public sendState(
+    x: number,
+    y: number,
+    z: number,
+    ry: number,
+    flags: { gliding?: boolean; pad?: boolean } = {}
+  ): void {
+    this.room?.send('state', {
+      x,
+      y,
+      z,
+      ry,
+      gliding: flags.gliding === true,
+      pad: flags.pad === true,
+    });
+  }
+
+  /** F-Taste: aktive Rucksack-Faehigkeit. */
+  public sendAbility(): void {
+    this.room?.send('ability', {});
+  }
+
+  /** Server lehnt die Faehigkeit ab (Cooldown oder rein passiver Rucksack). */
+  public onAbilityDenied(
+    callback: (message: { reason: 'cooldown' | 'passiv'; remainingMs?: number; label?: string }) => void
+  ): void {
+    this.room?.onMessage('ability-denied', callback);
+  }
+
+  public onAbilityUsed(
+    callback: (message: {
+      id: string;
+      name: string;
+      kind: string;
+      label: string;
+      cooldownMs: number;
+      x: number;
+      y: number;
+      z: number;
+    }) => void
+  ): void {
+    this.room?.onMessage('ability-used', callback);
+  }
+
+  /** Heilung (Sani-Faehigkeit oder langsame Selbstheilung). */
+  public onHeal(
+    callback: (message: {
+      id: string;
+      hp: number;
+      amount: number;
+      byId: string;
+      byName: string;
+      passive?: boolean;
+    }) => void
+  ): void {
+    this.room?.onMessage('player-heal', callback);
+  }
+
+  /** Sturz mit Schaden (Server hat bereits abgezogen). */
+  public onFallDamage(
+    callback: (message: {
+      id: string;
+      damage: number;
+      fallDistance: number;
+      safeHeight: number;
+    }) => void
+  ): void {
+    this.room?.onMessage('fall-damage', callback);
+  }
+
+  /** Sanfte Landung mit Gleitschirm oder gebauter Bodenplatte. */
+  public onFallLanded(
+    callback: (message: { id: string; fallDistance: number; exempt: string }) => void
+  ): void {
+    this.room?.onMessage('fall-landed', callback);
+  }
+
+  /** Ein Team-Paket wurde aufgehoben. */
+  public onTeamPackPicked(
+    callback: (message: {
+      packId: string;
+      kind: string;
+      playerId: string;
+      playerName: string;
+      label: string;
+    }) => void
+  ): void {
+    this.room?.onMessage('team-pack-picked', callback);
+  }
+
+  /** Heil-Strahl des Sanis (fuer den gruenen Strahl beim Ziel). */
+  public onMedicHeal(
+    callback: (message: {
+      fromId: string;
+      toId: string;
+      x: number;
+      y: number;
+      z: number;
+      amount: number;
+    }) => void
+  ): void {
+    this.room?.onMessage('medic-heal', callback);
   }
 
   /** Schuss mit Ursprung und Zielrichtung. */

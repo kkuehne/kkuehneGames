@@ -8,6 +8,7 @@ import {
   type LootRarity,
   type LootType,
 } from '@arena/shared/loot/LootTypes';
+import { lootHealAmount } from '@arena/shared/customization/BackpackConfig';
 import type { WeaponInventory } from '../weapons/WeaponInventory.ts';
 
 /**
@@ -63,6 +64,21 @@ export abstract class BaseLootItem {
     return player.alive;
   }
 
+  /** Ab welchem Abstand (m) das Item aufhebbar ist. */
+  public get pickupRadius(): number {
+    return LOOT.pickupRadius;
+  }
+
+  /**
+   * Beschriftung fuer die Meldung an den Client.
+   *
+   * Standard ist der feste Text; Loot mit Rucksack-Bonus (Sani) ueberschreibt
+   * das und schreibt die tatsaechliche Menge hinein.
+   */
+  public pickupLabel(_player: Player): string {
+    return this.label;
+  }
+
   /** Aufheben: Unterklasse wendet die Wirkung an, dann wird benachrichtigt. */
   public onPickup(player: Player, context: LootPickupContext): void {
     if (!this.canPickup(player)) return;
@@ -73,7 +89,7 @@ export abstract class BaseLootItem {
       playerId: player.id,
       playerName: player.name,
       kind: this.kind,
-      label: this.label,
+      label: this.pickupLabel(player),
       rarity: this.rarity,
       color: rarityStyle(this.rarity).color,
     });
@@ -99,7 +115,12 @@ export abstract class BaseLootItem {
   protected abstract apply(player: Player, context: LootPickupContext): void;
 }
 
-/** +40 Lebenspunkte, nur wenn nicht schon voll. */
+/**
+ * +40 Lebenspunkte, nur wenn nicht schon voll.
+ *
+ * Der Sani-Rucksack verstaerkt das um 40 % (+56). Die Menge wird deshalb erst
+ * beim Aufheben berechnet - dieselbe Kiste ist fuer ihn mehr wert.
+ */
 export class HealthLoot extends BaseLootItem {
   public readonly kind: LootType = 'health';
   public readonly label = `+${LOOT.healthAmount} Leben`;
@@ -108,12 +129,20 @@ export class HealthLoot extends BaseLootItem {
     return super.canPickup(player) && player.hp < PLAYER.maxHp;
   }
 
+  public amountFor(player: Player): number {
+    return lootHealAmount(player.backpackId, LOOT.healthAmount);
+  }
+
+  public override pickupLabel(player: Player): string {
+    return `+${this.amountFor(player)} Leben`;
+  }
+
   protected apply(player: Player): void {
-    player.hp = Math.min(PLAYER.maxHp, player.hp + LOOT.healthAmount);
+    player.hp = Math.min(PLAYER.maxHp, player.hp + this.amountFor(player));
   }
 }
 
-/** +50 Schildpunkte, nur solange der Schild nicht voll ist. */
+/** +50 Schildpunkte (Sani: +40 %), nur solange der Schild nicht voll ist. */
 export class ShieldLoot extends BaseLootItem {
   public readonly kind: LootType = 'shield';
   public readonly label = `+${LOOT.shieldAmount} Schild`;
@@ -122,8 +151,16 @@ export class ShieldLoot extends BaseLootItem {
     return super.canPickup(player) && player.shield < player.maxShield;
   }
 
+  public amountFor(player: Player): number {
+    return lootHealAmount(player.backpackId, LOOT.shieldAmount);
+  }
+
+  public override pickupLabel(player: Player): string {
+    return `+${this.amountFor(player)} Schild`;
+  }
+
   protected apply(player: Player): void {
-    player.shield = Math.min(player.maxShield, player.shield + LOOT.shieldAmount);
+    player.shield = Math.min(player.maxShield, player.shield + this.amountFor(player));
   }
 }
 

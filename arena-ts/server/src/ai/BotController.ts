@@ -16,6 +16,7 @@ import type { TeamId } from '@arena/shared/teams/TeamConfig';
 import { Player } from '../schema/GameState.ts';
 import type { ShotSpec } from '../weapons/BaseWeapon.ts';
 import { WeaponInventory } from '../weapons/WeaponInventory.ts';
+import { backpackDefinition } from '@arena/shared/customization/BackpackConfig';
 import { BotBrain, type BotIntent } from './BotBrain.ts';
 import { BotPerception, isHostileTarget } from './BotPerception.ts';
 import type { NavGrid } from './NavGrid.ts';
@@ -128,6 +129,11 @@ export class BotController {
     this.player.shield = 0;
 
     this.inventory = new WeaponInventory();
+    // Bots tragen denselben Rucksack wie ihr Look - der Munitions-Rucksack
+    // vergroessert auch bei ihnen das Magazin.
+    this.inventory.setAmmoMultiplier(
+      backpackDefinition(this.player.backpackId).maxAmmoMultiplier
+    );
     this.inventory.switchTo(options.weaponId, Date.now());
     this.readyAt = Date.now() + (options.weaponId === 'shotgun' ? SHOTGUN_READY_DELAY_MS : 0);
     this.syncWeaponSchema();

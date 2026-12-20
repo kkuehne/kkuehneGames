@@ -73,6 +73,17 @@ import { WeaponJuice } from '../weapons/WeaponJuice.ts';
 import { LOOT, isWeaponUnlocked, rarityStyle, type LootRarity } from '@arena/shared/loot/LootTypes';
 import { normalizeSkinConfig, type SkinConfig } from '@arena/shared/customization/SkinConfig';
 import {
+  backpackDefinition,
+  hasActiveAbility,
+  type BackpackDefinition,
+} from '@arena/shared/customization/BackpackConfig';
+import {
+  FALL_DAMAGE,
+  canOpenGlider,
+  teamHasGliderCarrier,
+} from '@arena/shared/customization/FallDamage';
+import { BUILD_AIM_DISTANCE } from '@arena/shared/building/BuildSnapping';
+import {
   normalizeGameMode,
   normalizeTeamChoice,
   normalizeTeamId,
@@ -220,6 +231,14 @@ export class GameApp {
   private knockZ = 0;
   private knockTime = 0;
   private padCooldownAt = 0;
+  /** Bis wann der Sprungpad-Flug als "Pad" gemeldet wird (Fallschutz) */
+  private padFlightUntil = 0;
+  /** Gleitschirm offen? (nur Paragleiter) */
+  private gliding = false;
+  /** Nach der Landung: so lange bleibt der Schirm zu (ms, performance.now) */
+  private glideRearmAt = 0;
+  /** Hoechster Punkt seit dem Verlassen des Bodens (fuer die 3,5-m-Regel) */
+  private airbornePeakY = 0;
   /** Letzter Schuss je Waffe - sonst blockiert die Sniper den Raketenstart */
   private readonly lastShotAt = new Map<WeaponId, number>();
   private sendAccumulator = 0;
@@ -287,6 +306,7 @@ export class GameApp {
         z: this.position.z,
         grounded: this.grounded,
         velocityY: this.velocityY,
+        gliding: this.gliding,
       }),
       snapshot: () => {
         const physicsPosition = this.physics && this.character
@@ -378,6 +398,7 @@ export class GameApp {
       onInteract: this.interact,
       onBotCount: this.changeBotCount,
       onToggleEndless: this.toggleEndless,
+      onAbility: this.useAbility,
     });
     this.input.setPitchLimits(CAMERA.firstPerson.pitchMin, CAMERA.firstPerson.pitchMax);
     this.hud.onOverlayClick(() => this.input?.requestLock());
@@ -611,6 +632,75 @@ export class GameApp {
         `${getWeaponStats(message.weaponId).name}: nicht freigeschaltet - Loot-Kiste öffnen`
       );
     });
+
+    // --- Rucksack: Heilung, Fallschaden, Team-Pakete --------------------
+    this.network.onHeal((message) => {
+      const ownId = this.network?.sessionId;
+      // Die passive Sani-Heilung tickt dreimal pro Sekunde - dafuer kein
+      // Dauerfeuer an Ringen und Toasts, nur die echte Heilung zeigt VFX.
+      const entity = message.passive ? undefined : this.entities.get(message.id);
+
+      if (entity) {
+        this.vfx.healPulse(
+          new THREE.Vector3(entity.group.position.x, entity.group.position.y + 1, entity.group.position.z)
+        );
+      }
+
+      if (message.id !== ownId) return;
+
+      this.hud.setHealth(message.hp);
+      // Die langsame Selbstheilung des Sanis laeuft sonst als Dauer-Toast
+      if (!message.passive) {
+        this.hud.showPickup(`+${Math.round(message.amount)} HP`, '#5dffa8');
+      }
+    });
+
+    this.network.onFallDamage((message) => {
+      if (message.id !== this.network?.sessionId) return;
+
+      this.hud.setStatus(
+        `Sturz aus ${message.fallDistance.toFixed(1)} m: ${message.damage} Schaden`
+      );
+      this.hud.flashDamage();
+      this.camera3d.onExplosion(1.5);
+    });
+
+    this.network.onFallLanded((message) => {
+      if (message.id !== this.network?.sessionId) return;
+      if (message.exempt === 'glider') this.hud.setStatus('Sanft gelandet - Gleitschirm');
+    });
+
+    this.network.onMedicHeal((message) => {
+      const from = this.network?.state?.players.get(message.fromId);
+      const to = this.network?.state?.players.get(message.toId);
+      if (!from || !to) return;
+
+      this.vfx.medicBeam(
+        new THREE.Vector3(from.x, from.y + 1.2, from.z),
+        new THREE.Vector3(to.x, to.y + 1, to.z)
+      );
+      this.vfx.healPulse(new THREE.Vector3(to.x, to.y + 1, to.z));
+    });
+
+    this.network.onTeamPackPicked((message) => {
+      if (message.playerId !== this.network?.sessionId) return;
+      this.hud.showPickup(message.label, message.kind === 'ammo' ? '#ffb347' : '#7dff9a');
+      this.hud.setStatus(`${message.label} aufgenommen`);
+    });
+
+    this.network.onAbilityUsed((message) => {
+      if (message.id !== this.network?.sessionId) return;
+      this.hud.setStatus(`${message.label} eingesetzt`);
+    });
+
+    this.network.onAbilityDenied((message) => {
+      if (message.reason === 'cooldown') {
+        const seconds = Math.ceil((message.remainingMs ?? 0) / 1000);
+        this.hud.setStatus(`Rucksack-Faehigkeit bereit in ${seconds} s`);
+      } else {
+        this.hud.setStatus(`${message.label ?? 'Dieser Rucksack'}: nur passiv - Leertaste im Fall`);
+      }
+    });
   }
 
   // --- Hauptschleife ------------------------------------------------------
@@ -725,6 +815,9 @@ export class GameApp {
         state.blueScore ?? 0,
         state.redScore ?? 0
       );
+
+      const me = state.players.get(ownId);
+      if (me) this.updateBackpackHud(me);
     }
     this.updateWeaponHud(hudDue);
     this.updateScope();
@@ -758,6 +851,8 @@ export class GameApp {
     this.updateProjectiles(delta);
     this.updateRibbons(delta);
     this.vfx.update(delta);
+    // Team-Pakete: Schema -> leuchtende Kisten (nur Optik, Server ist autoritativ)
+    if (state.teamPacks) this.vfx.syncTeamPacks(state.teamPacks.values(), delta);
     this.updateCamera(delta);
     this.world?.update(performance.now() / 1000);
     // Schattenfenster nachziehen (selten) und die statische Karte neu backen
@@ -892,6 +987,10 @@ export class GameApp {
     this.knockTime = 0;
     this.knockX = 0;
     this.knockZ = 0;
+    this.gliding = false;
+    this.glideRearmAt = 0;
+    this.padFlightUntil = 0;
+    this.airbornePeakY = groundY;
 
     // Erste Chunks sofort laden, damit der Start nicht in der Luft haengt
     this.chunks.update(this.position, 0);
@@ -1033,6 +1132,7 @@ export class GameApp {
     this.setSwimming(inWater);
 
     if (canMove && physics && character) {
+      const backpack = this.ownBackpack();
       const movement = input.movement;
       const length = Math.hypot(movement.x, movement.z);
 
@@ -1052,6 +1152,7 @@ export class GameApp {
           PLAYER.moveSpeed *
           this.currentWeaponStats().moveSpeedMultiplier *
           sprint *
+          (this.gliding ? FALL_DAMAGE.gliderSpeedMultiplier : 1) *
           moveSpeedFactor(inWater, this.position.y) *
           delta;
 
@@ -1090,6 +1191,7 @@ export class GameApp {
       if (inWater) {
         // Schwimmen: Auftrieb zieht zur Oberflaeche, Leertaste hebt an
         this.grounded = false;
+        this.gliding = false;
         this.launchTime = 0;
         this.launchX = 0;
         this.launchZ = 0;
@@ -1098,15 +1200,35 @@ export class GameApp {
         this.knockZ = 0;
         this.velocityY = swimVerticalSpeed(this.position.y, input.jumpRequested);
       } else {
+        // Gleitschirm: Leertaste im freien Fall ab 3,5 m oeffnet das Segel.
+        // Danach sinkt die Figur konstant mit 3,5 m/s statt zu fallen.
+        if (
+          canOpenGlider({
+            backpackId: backpack.id,
+            airborne: !this.grounded,
+            fallDistance: this.airbornePeakY - this.position.y,
+            rearmAt: this.glideRearmAt,
+            now: performance.now(),
+          }) &&
+          input.jumpRequested
+        ) {
+          this.gliding = true;
+          this.velocityY = -FALL_DAMAGE.gliderSinkRate;
+          this.hud.setStatus('Gleitschirm offen - sanft sinken');
+        }
+
         if (input.jumpRequested && this.grounded) {
           this.velocityY = PLAYER.jumpSpeed;
           this.grounded = false;
+          this.airbornePeakY = this.position.y;
         }
 
         // Nur in der Luft wirkt Schwerkraft - sonst wuerde die Figur bei
         // Bodenkontakt langsam in den Boden sinken.
         if (this.grounded) {
           this.velocityY = 0;
+        } else if (this.gliding) {
+          this.velocityY = -FALL_DAMAGE.gliderSinkRate;
         } else {
           const gravity =
             this.launchTime > 0
@@ -1126,6 +1248,7 @@ export class GameApp {
       // Landung: vor dem Nullsetzen der Fallgeschwindigkeit merken
       const fallSpeed = -this.velocityY;
       const wasGrounded = this.grounded;
+      const wasGliding = this.gliding;
 
       this.grounded = result.grounded && !inWater;
       if (this.grounded) {
@@ -1136,6 +1259,12 @@ export class GameApp {
         this.knockTime = 0;
         this.knockX = 0;
         this.knockZ = 0;
+
+        if (wasGliding) {
+          this.gliding = false;
+          this.glideRearmAt = performance.now() + FALL_DAMAGE.gliderRearmMs;
+          this.hud.setStatus('Gelandet - Gleitschirm in 3 s bereit');
+        }
       }
 
       if (!wasGrounded && result.grounded && fallSpeed > 2) {
@@ -1143,6 +1272,10 @@ export class GameApp {
       }
 
       this.position.set(result.x, result.y, result.z);
+
+      // Hoechster Punkt seit dem Verlassen des Bodens - Grundlage der 3,5-m-Regel
+      if (this.grounded) this.airbornePeakY = this.position.y;
+      else this.airbornePeakY = Math.max(this.airbornePeakY, this.position.y);
 
       const beforeX = this.position.x;
       const beforeZ = this.position.z;
@@ -1157,6 +1290,7 @@ export class GameApp {
     }
 
     entity.setLocalTransform(this.position.x, this.position.y, this.position.z, input.yaw);
+    entity.setGliding(this.gliding);
 
     physics?.step(delta);
   }
@@ -1188,6 +1322,7 @@ export class GameApp {
     this.launchZ = launch.z;
     this.launchTime = 6;
     this.grounded = false;
+    this.padFlightUntil = now + 6000;
     this.padCooldownAt = now + MOVEMENT.jumpPad.cooldownMs;
     this.hud.setStatus(`Sprungpad: ${pad.label}`);
   }
@@ -1306,7 +1441,10 @@ export class GameApp {
     if (this.sendAccumulator < interval) return;
     this.sendAccumulator = 0;
 
-    network.sendState(this.position.x, this.position.y, this.position.z, input.yaw);
+    network.sendState(this.position.x, this.position.y, this.position.z, input.yaw, {
+      gliding: this.gliding,
+      pad: performance.now() < this.padFlightUntil,
+    });
   }
 
   // --- Aktionen -----------------------------------------------------------
@@ -1487,7 +1625,8 @@ export class GameApp {
     const target = this.buildController.computeTarget(
       this.position,
       this.input?.yaw ?? 0,
-      this.input?.pitch ?? 0
+      this.input?.pitch ?? 0,
+      this.buildReach()
     );
     const occupied = this.buildingView.isCellOccupied(target.gridX, target.gridY, target.gridZ);
     const valid = target.insideArena && !occupied;
@@ -1543,7 +1682,7 @@ export class GameApp {
 
     const yaw = this.input?.yaw ?? 0;
     const pitch = this.input?.pitch ?? 0;
-    const target = this.buildController.computeTarget(this.position, yaw, pitch);
+    const target = this.buildController.computeTarget(this.position, yaw, pitch, this.buildReach());
     if (!target.insideArena) {
       this.hud.setStatus('Bauen nicht moeglich: ausserhalb der Arena');
       return false;
@@ -1710,12 +1849,17 @@ export class GameApp {
 
     const weaponId: WeaponId = isWeaponId(me.currentWeaponId) ? me.currentWeaponId : DEFAULT_WEAPON_ID;
     const stats = getWeaponStats(weaponId);
+    // Munitions-Rucksack: 175 % Magazin - dieselbe Zahl, mit der der Server laedt
+    const magazineSize = Math.max(
+      1,
+      Math.round(stats.magazineSize * backpackDefinition(me.backpackId).maxAmmoMultiplier)
+    );
 
     if (writeHud) {
       this.hud.setWeapon({
         name: stats.name,
         ammo: me.ammo,
-        magazineSize: stats.magazineSize,
+        magazineSize,
         isReloading: me.isReloading,
         reloadEndsAt: me.reloadEndsAt,
         reloadDurationMs: stats.reloadTimeMs,
@@ -1885,7 +2029,67 @@ export class GameApp {
       hints.push({ keys: ['F'], label: 'Vorwärmen', active: this.spinHeld });
     }
 
+    // Rucksack-Faehigkeit: F wirkt zusaetzlich zum Zielfernrohr/Vorwaermen
+    const backpack = this.ownBackpack();
+    if (hasActiveAbility(backpack.id)) {
+      const ready = Date.now() >= (me.abilityCooldownEndsAt ?? 0);
+      hints.push({ keys: ['F'], label: backpack.ability.label, active: ready });
+    } else if (backpack.hasGlider) {
+      hints.push({ keys: ['Leertaste'], label: 'Gleitschirm im Fall', active: this.gliding });
+    }
+
     this.hud.setActions(hints);
+  }
+
+  // --- Rucksack -----------------------------------------------------------
+
+  /** Rucksack des eigenen Spielers (aus dem Zustand, sonst Standard). */
+  private ownBackpack(): BackpackDefinition {
+    const me = this.network?.state?.players.get(this.network.sessionId ?? '');
+    return backpackDefinition(me?.backpackId ?? 'ammo_pack');
+  }
+
+  /** Bau-Reichweite inklusive Bau-Rucksack (+2 m). */
+  private buildReach(): number {
+    return BUILD_AIM_DISTANCE + this.ownBackpack().buildReachBonus;
+  }
+
+  /**
+   * F-Taste: aktive Rucksack-Faehigkeit.
+   *
+   * Der Server entscheidet ueber Cooldown und Wirkung; der Client schickt nur
+   * den Wunsch. Im Baumodus bleibt F beim Zielfernrohr, damit Bauen nie
+   * versehentlich ein Paket wirft.
+   */
+  private useAbility = (): void => {
+    const me = this.network?.state?.players.get(this.network.sessionId ?? '');
+    if (!me || !me.alive) return;
+    if (this.buildController.active) return;
+
+    this.network?.sendAbility();
+  };
+
+  /** HUD-Zeile: Rucksack, Passiv-Bonus und [F]-Countdown. */
+  private updateBackpackHud(me: Player): void {
+    const definition = backpackDefinition(me.backpackId);
+    const teamGlider =
+      this.network?.state?.gameMode === 'team' &&
+      teamHasGliderCarrier(
+        this.network.state.players.values(),
+        normalizeTeamId(me.team),
+        me.id
+      );
+    this.hud.setBackpack({
+      name: definition.name,
+      color: definition.css,
+      passive: teamGlider
+        ? `${definition.passive} · Team: 11 m sicher`
+        : definition.passive,
+      hasAbility: hasActiveAbility(definition.id),
+      cooldownRemainingMs: Math.max(0, (me.abilityCooldownEndsAt ?? 0) - Date.now()),
+      cooldownMs: me.abilityCooldownMs || definition.ability.cooldownMs || 1,
+      teamGliderBuff: teamGlider,
+    });
   }
 
   /** Schwierigkeit der KI durchschalten (Taste N). */
@@ -1952,6 +2156,10 @@ export class GameApp {
     this.launchTime = 0;
     this.launchX = 0;
     this.launchZ = 0;
+    this.gliding = false;
+    this.glideRearmAt = 0;
+    this.padFlightUntil = 0;
+    this.airbornePeakY = groundY;
 
     if (this.physics && this.character) {
       this.physics.setCharacterPosition(this.character, x, groundY + 0.05, z);

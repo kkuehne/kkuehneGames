@@ -7,7 +7,11 @@ import {
   normalizeRotation,
   type BuildPieceType,
 } from '@arena/shared/building/BuildingConfig';
-import { snapBuildTarget, type BuildAim } from '@arena/shared/building/BuildSnapping';
+import {
+  BUILD_AIM_DISTANCE,
+  snapBuildTarget,
+  type BuildAim,
+} from '@arena/shared/building/BuildSnapping';
 import { pieceGroundHeight, type TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
 
 export interface BuildTarget {
@@ -81,8 +85,14 @@ export class BuildController {
   }
 
   /** Rasterfeld, in das gebaut werden wuerde (Vorschau und Bauteil). */
-  public computeTarget(position: THREE.Vector3, yaw: number, pitch = 0): BuildTarget {
-    const snapped = snapBuildTarget(this.pieceType, this.computeAim(position, yaw, pitch));
+  public computeTarget(
+    position: THREE.Vector3,
+    yaw: number,
+    pitch = 0,
+    /** Bau-Reichweite in Metern (Bau-Rucksack: +2 m) */
+    reach: number = BUILD_AIM_DISTANCE
+  ): BuildTarget {
+    const snapped = snapBuildTarget(this.pieceType, this.computeAim(position, yaw, pitch), reach);
     const baseY = this.terrain
       ? pieceGroundHeight(this.terrain, this.pieceType, snapped.gridX, snapped.gridZ, this.rotationY)
       : 0;

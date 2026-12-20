@@ -40,6 +40,19 @@ export interface BuildResult {
   reason?: BuildRejection;
 }
 
+export interface BuildOptions {
+  /**
+   * Haltbarkeit aus dem Rucksack des Besitzers (Bau-Rucksack/Baupaket).
+   * Ohne Angabe gilt die normale Wand.
+   */
+  maxHpMultiplier?: number;
+  /**
+   * Reichweite des Zielpunkts (Bau-Rucksack: 3.8 + 2 m). Server und Vorschau
+   * muessen dieselbe Zahl benutzen, sonst baut man neben die Vorschau.
+   */
+  aimDistance?: number;
+}
+
 export interface DamageResult {
   damaged: boolean;
   destroyed: boolean;
@@ -89,7 +102,7 @@ export class BuildingSystem {
   }
 
   /** Baut ein Bauteil, wenn Raster frei und innerhalb der Arena. */
-  public place(ownerId: string, request: BuildRequest): BuildResult {
+  public place(ownerId: string, request: BuildRequest, options: BuildOptions = {}): BuildResult {
     if (!request || !isBuildPieceType(request.type)) return { ok: false, reason: 'unbekannter-typ' };
     if (this.pieces.size >= MAX_PIECES) return { ok: false, reason: 'limit' };
 
@@ -106,7 +119,7 @@ export class BuildingSystem {
     // der Nachricht - gilt das Feld aus der Nachricht.
     const aim = normalizeBuildAim(request.aim);
     if (aim) {
-      const snapped = snapBuildTarget(request.type, aim);
+      const snapped = snapBuildTarget(request.type, aim, options.aimDistance);
       gridX = snapped.gridX;
       gridY = snapped.gridY;
       gridZ = snapped.gridZ;
@@ -130,6 +143,7 @@ export class BuildingSystem {
       rotationY,
       ownerId,
       baseY,
+      maxHpMultiplier: options.maxHpMultiplier,
     });
 
     this.pieces.set(piece.id, piece);

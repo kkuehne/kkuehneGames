@@ -4,6 +4,7 @@ import {
   WEAPON_ORDER,
   type WeaponId,
 } from '@arena/shared/weapons/WeaponTypes';
+import { WEAPON_UNLOCK_BITS } from '@arena/shared/loot/LootTypes';
 
 import type { BaseWeapon, FireContext, ShotSpec } from './BaseWeapon.ts';
 import { BlasterWeapon } from './BlasterWeapon.ts';
@@ -50,6 +51,11 @@ export class WeaponInventory {
     return this.current.reloadFinishedAt;
   }
 
+  /** Magazingroesse der aktiven Waffe inklusive Rucksack-Bonus. */
+  public get magazineSize(): number {
+    return this.current.capacity;
+  }
+
   /** Hitze der aktiven Waffe (0..1) */
   public get heat(): number {
     return this.current.heat;
@@ -77,6 +83,51 @@ export class WeaponInventory {
   /** Nachladen der aktiven Waffe. */
   public reload(now: number): boolean {
     return this.current.reload(now);
+  }
+
+  /**
+   * Rucksack-Multiplikator auf alle Waffen (Munitions-Rucksack: 1.75).
+   * Gilt auch fuer Bots - deren Inventar haengt am selben Look.
+   */
+  public setAmmoMultiplier(multiplier: number): void {
+    for (const weapon of this.weapons.values()) weapon.setAmmoMultiplier(multiplier);
+  }
+
+  /**
+   * Munition fuer alle freigeschalteten Waffen nachfuellen.
+   *
+   * `amount` ist Munition je Waffe; gesperrte Waffen bleiben aussen vor, damit
+   * eine Kiste keine Truhen-Waffe vorwegnimmt.
+   */
+  public addAmmo(amount: number, weaponMask: number): number {
+    let added = 0;
+    for (const [id, weapon] of this.weapons) {
+      const bit = WEAPON_UNLOCK_BITS[id];
+      if (bit !== 0 && (weaponMask & bit) === 0) continue;
+      added += weapon.addAmmo(amount);
+    }
+    return added;
+  }
+
+  /** Anteil der Magazingroesse aller freigeschalteten Waffen (Munitionspaket). */
+  public addAmmoFraction(fraction: number, weaponMask: number): number {
+    let added = 0;
+    for (const [id, weapon] of this.weapons) {
+      const bit = WEAPON_UNLOCK_BITS[id];
+      if (bit !== 0 && (weaponMask & bit) === 0) continue;
+      added += weapon.addAmmo(Math.ceil(weapon.capacity * Math.max(0, fraction)));
+    }
+    return added;
+  }
+
+  /** Ist in irgendeiner freigeschalteten Waffe noch Platz fuer Munition? */
+  public hasAmmoRoom(weaponMask: number): boolean {
+    for (const [id, weapon] of this.weapons) {
+      const bit = WEAPON_UNLOCK_BITS[id];
+      if (bit !== 0 && (weaponMask & bit) === 0) continue;
+      if (weapon.ammo < weapon.capacity) return true;
+    }
+    return false;
   }
 
   /** Vorwaermen ohne Schuss (Minigun per Rechtsklick). */

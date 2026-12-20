@@ -9,7 +9,7 @@ import type { WeaponId } from '../weapons/WeaponTypes';
  */
 
 /** Was beim Aufheben passiert. */
-export type LootType = 'health' | 'shield' | 'weapon';
+export type LootType = 'health' | 'shield' | 'weapon' | 'ammo';
 
 /** Seltenheit bestimmt Farbe, Glow und Wertigkeit. */
 export type LootRarity = 'common' | 'rare' | 'epic' | 'legendary';
@@ -111,4 +111,22 @@ export const LOOT = {
   hoverHeight: 0.9,
   /** Truhe oeffnet sich, wenn sie so viel Schaden bekommt */
   chestHitPoints: 30,
+} as const;
+
+/**
+ * Munitionskisten.
+ *
+ * Sie liegen fest auf der Karte (nicht in Truhen, die werfen eigene ab) und
+ * geben `baseAmount` Schuss je Waffe. Der Munitions-Rucksack nimmt 100 %,
+ * alle anderen 35 % - dieselbe Kiste ist damit fuer ihn doppelt so viel wert.
+ */
+export const AMMO_CRATE = {
+  /** Schuss je Waffe und Kiste vor dem Rucksack-Multiplikator */
+  baseAmount: 8,
+  /** Etwas grosszuegiger als Loot, weil man darueber laeuft */
+  pickupRadius: 1.6,
+  /** Nachschub am selben Platz (ms) */
+  respawnMs: 24_000,
+  /** Wie viele feste Kisten die Karte bekommt */
+  sitesPerMap: 12,
 } as const;

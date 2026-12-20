@@ -220,6 +220,14 @@ export class PlayerEntity {
     ) {
       this.setLook(look);
     }
+
+    // Gleitschirm: der Server spiegelt nur das Flag, das Segel klappt weich auf
+    this.setGliding(player.isGliding === true);
+  }
+
+  /** Segel des Paragleiters auf- oder zuklappen. */
+  public setGliding(active: boolean): void {
+    this.rig.setGliderOpen(active);
   }
 
   /**
@@ -250,6 +258,7 @@ export class PlayerEntity {
       alive: this.alive,
     };
     this.animator.update(delta, state);
+    this.rig.updateGlider(delta);
     this.weapon.update(delta);
   }
 

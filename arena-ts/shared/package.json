@@ -15,6 +15,8 @@
     "./building/BuildSnapping": "./building/BuildSnapping.ts",
     "./ai/BotDifficulty": "./ai/BotDifficulty.ts",
     "./customization/SkinConfig": "./customization/SkinConfig.ts",
+    "./customization/BackpackConfig": "./customization/BackpackConfig.ts",
+    "./customization/FallDamage": "./customization/FallDamage.ts",
     "./teams/TeamConfig": "./teams/TeamConfig.ts",
     "./map/ArenaLayout": "./map/ArenaLayout.ts",
     "./map/MapTemplates": "./map/MapTemplates.ts",

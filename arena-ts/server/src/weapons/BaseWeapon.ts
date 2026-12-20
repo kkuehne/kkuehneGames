@@ -78,10 +78,17 @@ export abstract class BaseWeapon {
   protected nextShotAt = 0;
   /** Letzter Schussversuch - die Minigun erkennt daran den gehaltenen Abzug. */
   protected lastAttemptAt = 0;
+  /**
+   * Magazin-Multiplikator (Munitions-Rucksack: 1.75).
+   *
+   * Die Waffe selbst kennt keinen Rucksack - der Raum setzt den Wert beim
+   * Beitritt. `capacity` ist damit die eine Zahl, gegen die geladen wird.
+   */
+  protected ammoMultiplier = 1;
 
   constructor(stats: WeaponStats) {
     this.stats = stats;
-    this.ammoCount = stats.magazineSize;
+    this.ammoCount = this.capacity;
   }
 
   public get id(): WeaponId {
@@ -90,6 +97,35 @@ export abstract class BaseWeapon {
 
   public get ammo(): number {
     return this.ammoCount;
+  }
+
+  /** Magazingroesse inklusive Rucksack-Bonus. */
+  public get capacity(): number {
+    return Math.max(1, Math.round(this.stats.magazineSize * this.ammoMultiplier));
+  }
+
+  /**
+   * Rucksack-Multiplikator setzen.
+   *
+   * Ein volles Magazin wird mitgezogen, ein teilgefuelltes nur gedeckelt -
+   * niemand bekommt beim Ausruesten Munition geschenkt, aber ein volles
+   * Magazin bleibt voll.
+   */
+  public setAmmoMultiplier(multiplier: number): void {
+    const next = Math.max(0.1, multiplier);
+    if (Math.abs(next - this.ammoMultiplier) < 1e-6) return;
+
+    const wasFull = this.ammoCount >= this.capacity;
+    this.ammoMultiplier = next;
+    this.ammoCount = wasFull ? this.capacity : Math.min(this.capacity, this.ammoCount);
+  }
+
+  /** Munition nachfuellen (Munitionskiste), ohne das Magazin zu ueberschreiten. */
+  public addAmmo(amount: number): number {
+    if (!Number.isFinite(amount) || amount <= 0) return 0;
+    const before = this.ammoCount;
+    this.ammoCount = Math.min(this.capacity, this.ammoCount + Math.floor(amount));
+    return this.ammoCount - before;
   }
 
   public get isReloading(): boolean {
@@ -112,7 +148,7 @@ export abstract class BaseWeapon {
 
   /** Munition auf das Magazin der Waffe auffuellen und Zustand loeschen. */
   public reset(): void {
-    this.ammoCount = this.stats.magazineSize;
+    this.ammoCount = this.capacity;
     this.reloading = false;
     this.reloadEndsAt = 0;
     this.nextShotAt = 0;
@@ -148,7 +184,7 @@ export abstract class BaseWeapon {
   /** Startet das Nachladen, wenn es etwas zu laden gibt. */
   public reload(now: number): boolean {
     if (this.reloading) return false;
-    if (this.ammoCount >= this.stats.magazineSize) return false;
+    if (this.ammoCount >= this.capacity) return false;
 
     this.reloading = true;
     this.reloadEndsAt = now + this.stats.reloadTimeMs;
@@ -173,7 +209,7 @@ export abstract class BaseWeapon {
     if (!this.reloading) return;
     if (now < this.reloadEndsAt) return;
 
-    this.ammoCount = this.stats.magazineSize;
+    this.ammoCount = this.capacity;
     this.reloading = false;
     this.reloadEndsAt = 0;
   }

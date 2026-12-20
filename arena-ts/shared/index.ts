@@ -7,4 +7,6 @@ export * from './building/BuildingMath.ts';
 export * from './building/BuildSnapping.ts';
 export * from './ai/BotDifficulty.ts';
 export * from './customization/SkinConfig.ts';
+export * from './customization/BackpackConfig.ts';
+export * from './customization/FallDamage.ts';
 export * from './teams/TeamConfig.ts';

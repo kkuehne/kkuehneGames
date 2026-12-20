@@ -8,6 +8,7 @@ import {
   type SkinConfig,
   type SkinDefinition,
 } from '@arena/shared/customization/SkinConfig';
+import { backpackDefinition } from '@arena/shared/customization/BackpackConfig';
 import { teamColor, type TeamId } from '@arena/shared/teams/TeamConfig';
 
 /**
@@ -142,6 +143,13 @@ export class CharacterRig {
 
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
+
+  // --- Gleitschirm (nur glider_pack) ------------------------------------
+  private gliderSail: THREE.Group | null = null;
+  private gliderWingLeft: THREE.Group | null = null;
+  private gliderWingRight: THREE.Group | null = null;
+  private gliderOpen = 0;
+  private gliderTarget = 0;
 
   constructor(config: SkinConfig, color: number) {
     this.config = { ...config };
@@ -463,35 +471,137 @@ export class CharacterRig {
   }
 
   private buildBackpack(backpackId: BackpackId): void {
-    if (backpackId === 'none') {
-      // Nur eine flache Rueckenplatte
-      this.box(0.24, 0.26, 0.04, this.secondary, 0, 0.26, this.skin.build.torsoDepth * 0.5 + 0.02, this.torso);
-      return;
-    }
+    const depth = this.skin.build.torsoDepth;
+    const z = depth * 0.5 + 0.08;
+    const definition = backpackDefinition(backpackId);
+    // Eigene Leuchtfarbe je Rucksack - auf einen Blick unterscheidbar
+    const glow = this.material(definition.color, 0.35, 0.45, definition.color, 1.5);
 
-    const z = this.skin.build.torsoDepth * 0.5 + 0.08;
+    // Traegeriemen gehoeren zu jedem Rucksack
+    const straps = (): void => {
+      this.box(0.04, 0.28, 0.02, this.secondary, 0.12, 0.3, -depth * 0.5 - 0.02, this.torso);
+      this.box(0.04, 0.28, 0.02, this.secondary, -0.12, 0.3, -depth * 0.5 - 0.02, this.torso);
+    };
 
-    if (backpackId === 'jetpack') {
-      // Zwei Tanks mit leuchtenden Duesen
-      this.box(0.28, 0.28, 0.1, this.metal, 0, 0.28, z, this.torso);
-      for (const side of [1, -1]) {
-        this.cylinder(0.052, 0.058, 0.3, this.trim, side * 0.082, 0.29, z + 0.06, this.torso, 12);
-        this.cylinder(0.042, 0.03, 0.06, this.boots, side * 0.082, 0.12, z + 0.06, this.torso, 10);
-        this.box(0.044, 0.018, 0.044, this.accent, side * 0.082, 0.088, z + 0.06, this.torso);
+    switch (backpackId) {
+      case 'builder_pack': {
+        // Werkzeugkasten: Deckel, zwei gerollte Bauplaene, Wasserwaage
+        this.box(0.32, 0.24, 0.16, this.primary, 0, 0.26, z, this.torso);
+        this.box(0.34, 0.045, 0.18, this.trim, 0, 0.39, z, this.torso);
+        for (const side of [1, -1]) {
+          this.cylinder(0.045, 0.045, 0.3, this.secondary, side * 0.13, 0.3, z + 0.09, this.torso, 10);
+          this.box(0.05, 0.02, 0.02, glow, side * 0.13, 0.45, z + 0.09, this.torso);
+        }
+        // Wasserwaage mit leuchtender Libelle
+        this.box(0.18, 0.03, 0.03, this.metal, 0, 0.2, z + 0.1, this.torso);
+        this.box(0.05, 0.022, 0.012, glow, 0, 0.2, z + 0.117, this.torso);
+        straps();
+        break;
       }
-      // Traegeriemen
-      this.box(0.04, 0.28, 0.02, this.secondary, 0.12, 0.3, -this.skin.build.torsoDepth * 0.5 - 0.02, this.torso);
-      this.box(0.04, 0.28, 0.02, this.secondary, -0.12, 0.3, -this.skin.build.torsoDepth * 0.5 - 0.02, this.torso);
-      return;
-    }
 
-    // Munitionskiste mit Deckel, Gurten und Magazinen
-    this.box(0.32, 0.26, 0.16, this.primary, 0, 0.27, z, this.torso);
-    this.box(0.34, 0.04, 0.18, this.trim, 0, 0.41, z, this.torso);
-    this.box(0.05, 0.26, 0.02, this.boots, 0.09, 0.27, z + 0.085, this.torso);
-    this.box(0.05, 0.26, 0.02, this.boots, -0.09, 0.27, z + 0.085, this.torso);
-    this.box(0.2, 0.1, 0.05, this.secondary, 0, 0.2, z + 0.1, this.torso);
-    this.box(0.06, 0.03, 0.03, this.accent, 0, 0.41, z - 0.02, this.torso);
+      case 'medic_pack': {
+        // Helle Sanitasche mit rotem Kreuz (Kreuz in der Rucksackfarbe)
+        this.box(0.3, 0.26, 0.15, this.trim, 0, 0.27, z, this.torso);
+        this.box(0.31, 0.04, 0.16, this.metal, 0, 0.405, z, this.torso);
+        this.box(0.16, 0.05, 0.02, glow, 0, 0.28, z + 0.08, this.torso);
+        this.box(0.05, 0.16, 0.02, glow, 0, 0.28, z + 0.08, this.torso);
+        for (const side of [1, -1]) {
+          this.cylinder(0.035, 0.035, 0.12, this.boots, side * 0.11, 0.16, z + 0.06, this.torso, 8);
+        }
+        straps();
+        break;
+      }
+
+      case 'glider_pack': {
+        // Schmaler Rahmen mit gefalteten Tragflaechen und Gestell
+        this.box(0.26, 0.24, 0.12, this.secondary, 0, 0.26, z, this.torso);
+        this.box(0.28, 0.04, 0.14, this.metal, 0, 0.39, z, this.torso);
+        this.box(0.16, 0.02, 0.02, glow, 0, 0.22, z + 0.07, this.torso);
+        for (const side of [1, -1]) {
+          // Zwei Gestellstreben bis ueber die Schultern
+          const rod = this.cylinder(0.014, 0.014, 0.42, this.metal, side * 0.1, 0.55, z, this.torso, 6);
+          rod.rotation.z = side * -0.12;
+        }
+        this.buildGliderSail(glow);
+        straps();
+        break;
+      }
+
+      case 'ammo_pack':
+      default: {
+        // Munitionskiste mit Deckel, Gurten und Magazinen
+        this.box(0.32, 0.26, 0.16, this.primary, 0, 0.27, z, this.torso);
+        this.box(0.34, 0.04, 0.18, this.trim, 0, 0.41, z, this.torso);
+        this.box(0.05, 0.26, 0.02, this.boots, 0.09, 0.27, z + 0.085, this.torso);
+        this.box(0.05, 0.26, 0.02, this.boots, -0.09, 0.27, z + 0.085, this.torso);
+        this.box(0.2, 0.1, 0.05, this.secondary, 0, 0.2, z + 0.1, this.torso);
+        this.box(0.06, 0.03, 0.03, glow, 0, 0.41, z - 0.02, this.torso);
+        // Zwei Magazine als Griffbereitschaft
+        this.box(0.05, 0.12, 0.04, this.metal, 0.13, 0.2, z + 0.11, this.torso);
+        this.box(0.05, 0.12, 0.04, this.metal, -0.13, 0.2, z + 0.11, this.torso);
+        straps();
+        break;
+      }
+    }
+  }
+
+  /**
+   * 3D-Segel des Paragleiters.
+   *
+   * Im Rucksack liegt es gefaltet (zwei schmale Fluegel uebereinander); im
+   * Flug klappt `setGliderOpen(true)` es auf. Das Segel haengt am Torso und
+   * bewegt sich damit mit dem Oberkoerper - es ist reine Optik, die Physik
+   * bleibt die Rapier-Kapsel.
+   */
+  private buildGliderSail(material: THREE.Material): void {
+    const sail = new THREE.Group();
+    sail.position.set(0, 0.56, this.skin.build.torsoDepth * 0.5 + 0.12);
+    this.torso.add(sail);
+
+    const left = new THREE.Group();
+    const right = new THREE.Group();
+    sail.add(left, right);
+
+    const span = 1.25;
+    const chord = 0.95;
+
+    // Zwei Segelfluegel, an der Mitte aufgehaengt
+    this.box(span, 0.02, chord, material, -span / 2 - 0.02, 0, 0, left);
+    this.box(span, 0.02, chord, material, span / 2 + 0.02, 0, 0, right);
+    // Streben zum Gestell
+    this.box(0.02, 0.02, chord, this.metal, -0.06, -0.02, 0, left);
+    this.box(0.02, 0.02, chord, this.metal, 0.06, -0.02, 0, right);
+
+    left.rotation.z = -1.4;
+    right.rotation.z = 1.4;
+    sail.scale.setScalar(0.22);
+    sail.visible = false;
+
+    this.gliderSail = sail;
+    this.gliderWingLeft = left;
+    this.gliderWingRight = right;
+  }
+
+  /** Segel auf- oder zuklappen (Zielzustand, wird weich nachgezogen). */
+  public setGliderOpen(open: boolean): void {
+    this.gliderTarget = open ? 1 : 0;
+  }
+
+  /** Weiches Auf-/Zuklappen - einmal pro Frame aufrufen. */
+  public updateGlider(delta: number): void {
+    const sail = this.gliderSail;
+    const left = this.gliderWingLeft;
+    const right = this.gliderWingRight;
+    if (!sail || !left || !right) return;
+
+    const step = Math.min(1, delta * 8);
+    this.gliderOpen += (this.gliderTarget - this.gliderOpen) * step;
+    const amount = Math.max(0, Math.min(1, this.gliderOpen));
+
+    sail.visible = amount > 0.02;
+    sail.scale.setScalar(0.22 + amount * 0.78);
+    left.rotation.z = -1.4 + amount * 1.28;
+    right.rotation.z = 1.4 - amount * 1.28;
   }
 
   private buildLegs(): void {

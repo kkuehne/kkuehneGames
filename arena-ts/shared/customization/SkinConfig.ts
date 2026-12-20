@@ -8,9 +8,31 @@
  * Nur Zeichenketten-IDs wandern durchs Netz - Farben und Masse bleiben lokal.
  */
 
+import {
+  BACKPACKS,
+  BACKPACK_IDS,
+  DEFAULT_BACKPACK_ID,
+  isBackpackId,
+  normalizeBackpackId,
+  type BackpackDefinition,
+  type BackpackId,
+} from './BackpackConfig';
+
+/**
+ * Rucksaecke liegen in `BackpackConfig.ts` - dort stehen auch die Werte, mit
+ * denen Server und HUD rechnen. Hier werden sie nur weitergereicht, damit
+ * bestehende Importe (`SkinConfig`) weiter funktionieren.
+ */
+export {
+  BACKPACKS,
+  BACKPACK_IDS,
+  isBackpackId,
+  type BackpackDefinition,
+  type BackpackId,
+};
+
 export type SkinId = 'ranger' | 'cyber' | 'heavy' | 'scout';
 export type AccentColorId = 'cyan' | 'yellow' | 'magenta' | 'lime' | 'orange' | 'violet';
-export type BackpackId = 'jetpack' | 'ammo_pack' | 'none';
 
 export const SKIN_IDS: readonly SkinId[] = ['ranger', 'cyber', 'heavy', 'scout'];
 export const ACCENT_COLOR_IDS: readonly AccentColorId[] = [
@@ -21,8 +43,6 @@ export const ACCENT_COLOR_IDS: readonly AccentColorId[] = [
   'orange',
   'violet',
 ];
-export const BACKPACK_IDS: readonly BackpackId[] = ['jetpack', 'ammo_pack', 'none'];
-
 /** Helm- und Visierbauform je Skin (der Rig wertet das aus). */
 export type VisorStyle = 'band' | 'slit' | 'goggles' | 'visor';
 export type ShoulderStyle = 'plate' | 'fin' | 'pauldron' | 'pad';
@@ -181,18 +201,6 @@ export const ACCENT_COLORS: Record<AccentColorId, AccentColorDefinition> = {
   violet: { id: 'violet', name: 'Violett', hex: 0xa98bff, css: '#a98bff' },
 };
 
-export interface BackpackDefinition {
-  id: BackpackId;
-  name: string;
-  hint: string;
-}
-
-export const BACKPACKS: Record<BackpackId, BackpackDefinition> = {
-  jetpack: { id: 'jetpack', name: 'Jetpack', hint: 'zwei Tanks, leuchtende Düsen' },
-  ammo_pack: { id: 'ammo_pack', name: 'Munition', hint: 'Kiste, Gurte, Magazine' },
-  none: { id: 'none', name: 'Ohne', hint: 'freier Rücken' },
-};
-
 /** Vollstaendiger Look eines Spielers. */
 export interface SkinConfig {
   skinId: SkinId;
@@ -203,7 +211,7 @@ export interface SkinConfig {
 export const DEFAULT_SKIN_CONFIG: SkinConfig = {
   skinId: 'ranger',
   accentColor: 'cyan',
-  backpackId: 'ammo_pack',
+  backpackId: DEFAULT_BACKPACK_ID,
 };
 
 export function isSkinId(value: unknown): value is SkinId {
@@ -212,10 +220,6 @@ export function isSkinId(value: unknown): value is SkinId {
 
 export function isAccentColorId(value: unknown): value is AccentColorId {
   return typeof value === 'string' && (ACCENT_COLOR_IDS as readonly string[]).includes(value);
-}
-
-export function isBackpackId(value: unknown): value is BackpackId {
-  return typeof value === 'string' && (BACKPACK_IDS as readonly string[]).includes(value);
 }
 
 /** Wie `isSkinId`, aber mit Rueckfall statt `null` - fuer Server und Client. */
@@ -234,7 +238,7 @@ export function normalizeBackpack(
   value: unknown,
   fallback: BackpackId = DEFAULT_SKIN_CONFIG.backpackId
 ): BackpackId {
-  return isBackpackId(value) ? value : fallback;
+  return normalizeBackpackId(value, fallback);
 }
 
 /**
@@ -267,18 +271,21 @@ export function skinForBotName(name: string): SkinConfig {
 
   // Architekt baut Festungen: leicht, gelber Akzent (gut sichtbar auf der Karte)
   if (/architekt|builder|baumeister/.test(lower)) {
-    return { skinId: 'scout', accentColor: 'yellow', backpackId: 'none' };
+    return { skinId: 'scout', accentColor: 'yellow', backpackId: 'builder_pack' };
   }
   // Rusher geht nah ran: schwer gepanzert
   if (/rusher|sturm|heavy|juggernaut/.test(lower)) {
     return { skinId: 'heavy', accentColor: 'orange', backpackId: 'ammo_pack' };
   }
-  // Schraeubchen: Neon-Ninja mit Jetpack
+  // Schraeubchen: Neon-Ninja mit Gleitschirm
   if (/schr(ä|ae|a)ubchen/.test(lower) || /cyber|ninja/.test(lower)) {
-    return { skinId: 'cyber', accentColor: 'cyan', backpackId: 'jetpack' };
+    return { skinId: 'cyber', accentColor: 'cyan', backpackId: 'glider_pack' };
   }
   if (/scout|sp(ä|ae)h|kundschafter|aufkl/.test(lower)) {
-    return { skinId: 'scout', accentColor: 'lime', backpackId: 'jetpack' };
+    return { skinId: 'scout', accentColor: 'lime', backpackId: 'glider_pack' };
+  }
+  if (/medic|sani|arzt|sanit(ä|ae)ter/.test(lower)) {
+    return { skinId: 'ranger', accentColor: 'lime', backpackId: 'medic_pack' };
   }
   if (/sniper|sch(ü|ue)tz|sch(ue|ut)tz/.test(lower)) {
     return { skinId: 'ranger', accentColor: 'violet', backpackId: 'ammo_pack' };

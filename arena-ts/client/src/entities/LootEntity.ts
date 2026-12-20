@@ -88,7 +88,10 @@ export class LootEntity {
 
   /** Typabhaengige Grundfarbe (wenn keine Seltenheitsfarbe gewuenscht ist). */
   private kindColor(): number {
-    return this.kind === 'health' ? 0xef4444 : this.kind === 'shield' ? 0x38bdf8 : 0xfbbf24;
+    if (this.kind === 'health') return 0xef4444;
+    if (this.kind === 'shield') return 0x38bdf8;
+    if (this.kind === 'ammo') return 0xffb347;
+    return 0xfbbf24;
   }
 
   private buildShape(look: LootLook): void {
@@ -127,6 +130,18 @@ export class LootEntity {
       this.materials.push(rim.material as THREE.Material);
       this.parts.push(rim);
       this.spinner.add(rim);
+    } else if (this.kind === 'ammo') {
+      // Munitionskiste: flacher Kasten mit drei Patronenstreifen
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.22, 0.26), material);
+      this.parts.push(box);
+      this.spinner.add(box);
+
+      for (const offset of [-0.1, 0, 0.1]) {
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.24, 0.28), material);
+        stripe.position.set(offset, 0, 0);
+        this.parts.push(stripe);
+        this.spinner.add(stripe);
+      }
     } else {
       // Waffe: kleiner Korpus mit Lauf
       const body = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 0.34), material);

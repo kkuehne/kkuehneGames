@@ -126,9 +126,15 @@ function clamp(value: number, min: number, max: number): number {
  * Fussebene, damit ein flacher Blick nach unten sie nicht in die eigene Zelle
  * zieht.
  */
-export function snapBuildTarget(pieceType: BuildPieceType, aim: BuildAim): SnappedBuildTarget {
+export function snapBuildTarget(
+  pieceType: BuildPieceType,
+  aim: BuildAim,
+  /** Reichweite des Zielpunkts in Metern (Bau-Rucksack: +2 m) */
+  aimDistance: number = BUILD_AIM_DISTANCE
+): SnappedBuildTarget {
   const yaw = wrapAngle(aim.yaw);
   const pitchUp = clamp(aim.pitchUp, -HALF_PI, HALF_PI);
+  const reach = clamp(aimDistance, 1, 12);
 
   const eyeX = aim.feetX;
   const eyeY = aim.feetY + buildEyeHeight();
@@ -136,9 +142,9 @@ export function snapBuildTarget(pieceType: BuildPieceType, aim: BuildAim): Snapp
 
   const direction = buildLookDirection(yaw, pitchUp);
 
-  const aimX = eyeX + direction.x * BUILD_AIM_DISTANCE;
-  const aimY = eyeY + direction.y * BUILD_AIM_DISTANCE;
-  const aimZ = eyeZ + direction.z * BUILD_AIM_DISTANCE;
+  const aimX = eyeX + direction.x * reach;
+  const aimY = eyeY + direction.y * reach;
+  const aimZ = eyeZ + direction.z * reach;
 
   let gridX: number;
   let gridY: number;
@@ -150,8 +156,8 @@ export function snapBuildTarget(pieceType: BuildPieceType, aim: BuildAim): Snapp
     gridY = floorLevelForAim(pitchUp, aimY, aim.feetY);
   } else {
     // Waende und Rampen: waagerecht volle Reichweite, Hoehe = eigene Fussebene
-    const horizontalX = -Math.sin(yaw) * BUILD_AIM_DISTANCE;
-    const horizontalZ = -Math.cos(yaw) * BUILD_AIM_DISTANCE;
+    const horizontalX = -Math.sin(yaw) * reach;
+    const horizontalZ = -Math.cos(yaw) * reach;
     gridX = worldToGrid(aim.feetX + horizontalX);
     gridZ = worldToGrid(aim.feetZ + horizontalZ);
     gridY = feetLevelOf(aim.feetY);

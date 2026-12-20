@@ -41,6 +41,11 @@ export class BuildingPiece implements PlacedPiece {
     rotationY: number;
     ownerId: string;
     baseY?: number;
+    /**
+     * Haltbarkeits-Multiplikator (Bau-Rucksack +30 %, Baupaket-Buff +30 %).
+     * Die HP stehen danach fest im Bauteil und im Schema.
+     */
+    maxHpMultiplier?: number;
   }) {
     this.id = params.id;
     this.type = params.type;
@@ -52,8 +57,9 @@ export class BuildingPiece implements PlacedPiece {
     this.baseY = params.baseY ?? 0;
 
     this.config = getPieceConfig(params.type);
-    this.maxHp = this.config.maxHp;
-    this.currentHp = this.config.maxHp;
+    const multiplier = Math.max(0.1, params.maxHpMultiplier ?? 1);
+    this.maxHp = Math.max(1, Math.round(this.config.maxHp * multiplier));
+    this.currentHp = this.maxHp;
   }
 
   public get hp(): number {

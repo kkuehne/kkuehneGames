@@ -66,7 +66,9 @@ arena-ts/
 │   ├── building/BuildingMath.ts    begehbare Flaechen, Wandkollision, Treffer
 │   ├── building/BuildSnapping.ts   3D-Blickpunkt: welches Feld wird gebaut
 │   ├── ai/BotDifficulty.ts     Schwierigkeitsstufen der KI
-│   ├── customization/SkinConfig.ts  vier Skins, sechs Akzentfarben, drei Rucksaecke
+│   ├── customization/SkinConfig.ts  vier Skins, sechs Akzentfarben
+│   ├── customization/BackpackConfig.ts  vier Rucksaecke, Faehigkeiten, Cooldowns
+│   ├── customization/FallDamage.ts  sichere Fallhoehe, Schaden, Ausnahmen
 │   ├── teams/TeamConfig.ts    Spielmodi, Teamfarben, Freundschutz, faire Verteilung
 │   ├── physics/PhysicsWorld.ts Rapier-Kapsel: Collider, Charakter, Raycasts
 │   ├── physics/ExplosionImpulse.ts  Druckwelle: Wegstoss, Rocket-Jump, Falloff
@@ -77,11 +79,13 @@ arena-ts/
 ├── server/
 │   └── src/
 │       ├── index.ts            Colyseus-Server, bindet an 0.0.0.0:2567
-│       ├── rooms/GameRoom.ts   Spielregeln: Treffer, HP, Respawn, Waffen
+│       ├── rooms/GameRoom.ts   Spielregeln: Treffer, HP, Respawn, Waffen, Rucksaecke
+│       ├── rooms/CharacterMotor.ts  peakFallY je Spieler, Landung und Ausnahmen
 │       ├── schema/GameState.ts Re-Export der Schema-Klassen
 │       ├── weapons/            BaseWeapon + Pistol/Shotgun/Blaster/Sniper/
 │       │                       Minigun/Rocket + Inventory
-│       ├── loot/               BaseLootItem (Health/Shield/Weapon), LootChest, LootManager
+│       ├── loot/               BaseLootItem (Health/Shield/Weapon/Ammo), LootChest,
+│       │                       LootManager, AmmoLoot (Munitionskisten)
 │       ├── projectiles/        ProjectilePhysics: Fall, Zuendung, Schadensabfall
 │       ├── building/           BuildingPiece + BuildingSystem
 │       ├── world/BarrelSystem.ts  dynamische Faesser, Kettenreaktion
@@ -125,6 +129,8 @@ arena-ts/
 ├── scripts/smoke-test.mjs      automatischer Test mit zwei echten Clients
 ├── scripts/world.test.ts       Generator, Spawns, Truhen, Laufwege, Collider
 ├── scripts/skin.test.ts        Skins, Akzentfarben, Rucksaecke, Bot-Zuordnung, Schema
+├── scripts/backpack.test.ts    Rucksaecke, Munition, Fallschaden, Motor, Cooldowns
+├── scripts/backpack-smoke.mjs  Rucksaecke am echten Server (startet eigenen Server)
 ├── scripts/team.test.ts        Teammodus: Zuweisung, Freundschutz, Punkte, KI-Regeln
 ├── scripts/map-round.smoke.mjs Rundenwechsel am echten Server
 └── scripts/team-smoke.mjs      Teammodus am echten Server (startet eigenen Server)
@@ -155,6 +161,10 @@ arena-ts/
 | `WeaponAttachment` | 3D-Waffenmodell, tauscht sich beim Waffenwechsel (Körper **und** View-Modell) | Netzwerk, Munition |
 | `Hud` | DOM über der Szene: HP, Punkte, Waffe, Munition, Tod | Three.js |
 | `GameRoom` | Treffer, Schaden, Tod, Respawn, Projektile, Waffenanbindung | Darstellung |
+| `CharacterMotor` | `peakY` je Spieler, Landung, Gleiter-/Pad-/Boden-Ausnahmen | Darstellung, Netzwerk |
+| `BackpackConfig` | vier Rucksäcke: Multiplikatoren, Fähigkeiten, Cooldowns | Three.js, Colyseus |
+| `FallDamage` | sichere Fallhöhe, Schaden pro Meter, Ausnahmen | Spielzustand |
+| `AmmoLoot` | Munitionskisten und Rucksack-Multiplikator beim Aufheben | Darstellung |
 | `BaseWeapon` | Feuerrate, Munition, Nachladen; `spawnProjectiles()` ist abstrakt | Colyseus |
 | `WeaponInventory` | alle Waffen eines Spielers + aktive Auswahl | Netzwerk |
 
@@ -389,8 +399,9 @@ Nordbruecke und die Bogenrampe laufen; `pnpm test:nav` prueft die Bots live.
   **direkt vor dem Felsbogen** (schiesst durch das Ringloch), bis zu vier auf
   den hoechsten Gipfeln und bis zu drei **am Seeufer**. Ein Absprung schiesst
   32 m/s nach oben und schiebt seitlich; waehrend des Flugs ist die Schwerkraft
-  auf 42 % reduziert - ein Sprung traegt rund 100 m weit. Fallschaden gibt es
-  nicht, auch nicht nach einem Pad-Flug.
+  auf 42 % reduziert - ein Sprung traegt rund 100 m weit. Nach einem Pad-Flug
+  gibt es keinen Fallschaden; ein normaler Sturz dagegen schon (siehe
+  *Rucksaecke und Fallschaden*).
 
 ### Explosiv-Faesser, Druckwellen und Rocket-Jumps
 
@@ -646,7 +657,7 @@ oben — nur der Kegel dreht sich. Darunter steht die Runde mit Restzeit.
 | Eingabe | Wirkung |
 | --- | --- |
 | **W A S D** / Pfeiltasten | laufen (relativ zur Blickrichtung) |
-| **Leertaste** | springen, auch auf Kisten |
+| **Leertaste** | springen, auch auf Kisten · im Fall ab 3,5 m: Gleitschirm (Paragleiter-Rucksack) |
 | **Maus** | umsehen, Klick ins Bild fängt die Maus (Pointer Lock) |
 | **Linksklick** | schießen (im Baumodus: bauen) |
 | **Rechtsklick halten** | Schnellbau – immer, mit jeder Waffe (Vorschau, Rad wechselt, R dreht, loslassen baut) |
@@ -654,7 +665,7 @@ oben — nur der Kegel dreht sich. Darunter steht die Runde mit Restzeit.
 | **Mausrad** | Waffe durchschalten (im Baumodus oder bei Schnellbau: Bauteil) |
 | **R** | nachladen (im Baumodus oder bei Schnellbau: um 90° drehen) |
 | **Shift** | Sprint – 1,45× Tempo, solange man läuft |
-| **F** | Zielfernrohr (Sniper) bzw. Vorwärmen (Minigun) |
+| **F** | Rucksack-Fähigkeit · gehalten: Zielfernrohr (Sniper) bzw. Vorwärmen (Minigun) |
 | **B** / **Q** | Baumodus an/aus |
 | **Y / X / C** | Wand, Boden, Rampe direkt wählen |
 | **V** | Perspektive umschalten (First / Third Person) |
@@ -691,8 +702,11 @@ Server und Client teilen:
 | **Scout** | Tech-Aufklärer | leichtes Gerüst, Datenbrille, Antenne mit Leuchtspitze |
 
 Dazu **sechs Akzentfarben** (Cyan, Gelb, Magenta, Limette, Orange, Violett) für
-Visier, Zierleisten, Gürtelschnalle und Triebwerksdüsen sowie **drei Rucksäcke**
-(`jetpack` mit zwei Tanks, `ammo_pack` als Munitionskiste mit Gurten, `none`).
+Visier, Zierleisten, Gürtelschnalle und Triebwerksdüsen sowie **vier Rucksäcke**
+(`ammo_pack`, `builder_pack`, `medic_pack`, `glider_pack`). Die Rucksäcke sind
+eine **feste Wahl im Startmenü**, keine Beute: was man wählt, gilt für die
+ganze Runde. Werte und Fähigkeiten stehen in
+`shared/customization/BackpackConfig.ts` (siehe *Rucksäcke und Fallschaden*).
 
 Gelenkpositionen sind für alle Skins gleich; nur die Maße der Meshes
 unterscheiden sich. Deshalb sitzen die Hände bei jedem Charakter exakt an der
@@ -708,8 +722,9 @@ Der Client schickt sie beim Join mit (`joinOrCreate`), `GameRoom` prüft sie mit
 ganze Look verworfen.
 
 Die Bots bekommen ihren Look automatisch nach Namen (`skinForBotName`) oder aus
-der Bot-Liste: **Rusher** = Heavy, **Architekt** = Scout mit gelbem Akzent,
-**Schräubchen** = Cyber mit Jetpack.
+der Bot-Liste: **Rusher** = Heavy mit Munitions-Rucksack, **Architekt** = Scout
+mit gelbem Akzent und Bau-Rucksack, **Schräubchen** = Cyber mit Paragleiter,
+**Sani** = Ranger mit Sani-Rucksack.
 
 ### Animation
 
@@ -730,13 +745,108 @@ Mitspieler und Bots mit demselben Code.
 ### Start-Menü
 
 Unter dem Namensfeld sitzt eine kompakte Auswahl: vier Skin-Chips, sechs
-Farbkreise und drei Rucksack-Chips. Name **und** Look landen in `localStorage`
+Farbkreise und vier Rucksack-Chips. Name **und** Look landen in `localStorage`
 (`arena-ts.player-look`), damit der eigene Charakter beim nächsten Start schon
 eingestellt ist. Für Prüfungen lässt sich der Look auch per URL setzen:
-`?skin=cyber&accent=yellow&pack=jetpack`.
+`?skin=cyber&accent=yellow&pack=glider_pack`.
 
 `pnpm test:skin` prüft die Tabelle, die Normalisierung, die Bot-Zuordnung und
 die Schema-Vorgaben ohne Server.
+
+## Rucksäcke und Fallschaden
+
+Vier Rucksäcke, ein Modell: Werte, Fähigkeiten und Abklingzeiten stehen in
+`shared/customization/BackpackConfig.ts`, die Sturzregeln in
+`shared/customization/FallDamage.ts`. Beide Dateien kennen weder Three.js noch
+Colyseus und werden von Server, Client **und** den Tests benutzt.
+
+| Rucksack | Passiv | Aktiv (F) | Munition aus Kisten |
+| --- | --- | --- | --- |
+| **Munition** `ammo_pack` | 175 % Magazin | Team-Munitionspaket (22 s) | 100 % |
+| **Bau** `builder_pack` | +30 % Bauteil-HP, +2 m Reichweite | Team-Baupaket (22 s) | 35 % |
+| **Sani** `medic_pack` | +40 % Health-/Shield-Loot, +3 HP/s bis 50 HP | Team-Heilung (25 s / 14 s) | 35 % |
+| **Paragleiter** `glider_pack` | Gleitschirm, Team-Bonus 11 m | — (Leertaste im Fall) | 35 % |
+
+### Munitions-Rucksack
+
+- **175 % Magazin** für alle Waffen (`BaseWeapon.capacity`), vom Server beim
+  Beitritt gesetzt und im HUD genauso angezeigt.
+- **Munitionskisten** geben ihm 100 % der Kiste, allen anderen 35 %
+  (`ammoPickupAmount`, 8 Schuss je Waffe → 8 bzw. 3).
+- **[F] Munitionspaket:** wirft vor sich ein leuchtendes Team-Paket ab
+  (max. **ein** aktives Paket je Spieler, 30 s Lebensdauer, 0,7 s Sperre).
+  Wer darüber läuft, bekommt **+50 % Munition für alle Waffen**.
+
+### Bau-Rucksack
+
+- **+30 % HP** auf eigene Wände, Böden und Rampen - der Multiplikator landet
+  direkt im Bauteil (`BuildingPiece.maxHp`), nicht nur in der Anzeige.
+- **+2 m Bau-Reichweite**: Vorschau und Server rufen `snapBuildTarget` mit
+  derselben Distanz auf (3,8 m + Bonus), sonst würde man neben die Vorschau
+  bauen.
+- **[F] Baupaket:** verleiht beim Aufsammeln **15 s Bau-Buff** (+30 % HP und
+  ein kürzerer Bau-Takt: 180 ms → 99 ms). Bau-Rucksack und Buff addieren sich
+  auf **1,6×** HP.
+
+### Sani-Rucksack
+
+- **+40 %** Wirkung von `HealthLoot` und `ShieldLoot` (40 → 56 HP,
+  50 → 70 Schild). Die Menge wird beim Aufheben aus dem Rucksack berechnet.
+- **Selbstheilung:** +3 HP/s bis 50 HP, aber erst **6 s nach dem letzten
+  Schaden**. Ein Treffer oder Sturz setzt den Timer zurück.
+- **[F] Team-Heilung:** +35 HP für den nächsten verletzten Teamkameraden im
+  Umkreis von **5 m**, dazu ein grüner Heil-Strahl. Ohne Ziel wirkt F als
+  Selbst-Heilimpuls (**+20 HP**) mit dem kürzeren **14-s**-Cooldown; die
+  Team-Heilung kostet **25 s**.
+
+### Paragleiter-Rucksack
+
+- **Leertaste im freien Fall ab 3,5 m** öffnet das 3D-Segel: Sinkrate
+  **−3,5 m/s**, **1,25× Tempo**, kein Fallschaden. Nach der Landung ist der
+  Schirm **3 s** gesperrt.
+- **Passiver Team-Bonus:** solange ein **anderes lebendes Teammitglied** einen
+  Paragleiter trägt, steigt für alle Teamkameraden die sichere Fallhöhe von
+  **6,5 m auf 11,0 m** und der restliche Fallschaden wird **halbiert**.
+
+### Fallschaden (Server)
+
+`server/src/rooms/CharacterMotor.ts` verfolgt je Spieler den höchsten Punkt
+(`peakY`) seit dem Verlassen des Bodens und erkennt die Landung daran, dass die
+Position nicht mehr fällt. Bei der Landung gilt:
+
+```
+fallDistance = peakY - landeY
+schaden      = max(0, fallDistance - safeHeight) * 12   (mit Team-Gleiter × 0,5)
+```
+
+Ausnahmen (in dieser Reihenfolge): **Gleitschirm benutzt**, **Sprungpad-Flug**,
+**Landung im Wasser** (y ≤ 0), **im Fall eine Bodenplatte unter dem Spieler
+gebaut**. Der Client meldet `gliding` und `pad` in der `state`-Nachricht; die
+Bodenplatte erkennt der Server beim Platzieren. Ab 12 m Sturz sind es 66
+Schaden, ab 15 m ist man tot.
+
+### Munitionskisten
+
+`server/src/loot/AmmoLoot.ts` legt feste Kisten neben Startpunkten und
+Holzkisten ab (12 je Karte, Nachschub nach 24 s) und jede geöffnete Truhe wirft
+zusätzlich eine. Aufgehoben wird automatisch beim Drüberlaufen; volle Magazine
+lassen die Kiste liegen.
+
+### Darstellung
+
+- `CharacterRig` baut für jeden Rucksack ein eigenes 3D-Modell (Munitionskiste,
+  Werkzeugkasten mit Plänen, Sanitasche mit Kreuz, Gleiterrahmen) und klappt
+  beim Paragleiter im Flug das Segel auf (`setGliderOpen`).
+- `VfxManager.syncTeamPacks()` zeichnet abgeworfene Pakete als leuchtende
+  Team-Kisten mit Puls und Bodenring; `medicBeam()` und `healPulse()` bringen
+  den grünen Heil-Strahl.
+- Das HUD zeigt Rucksack, Passiv-Bonus (inkl. aktivem Team-Gleiter) und den
+  **[F]-Countdown** als Live-Zahl plus Fortschrittsbalken.
+
+```bash
+pnpm test:backpack        # Tabelle, Multiplikatoren, Fallschaden, Motor, Cooldowns
+pnpm test:backpack-live   # eigener Server: Paketwurf, Aufheben, Sturz, Gleiter, Sani
+```
 
 ## Teammodus: Blau gegen Rot
 
@@ -1499,6 +1609,7 @@ pnpm test:arena-nav # 26 Pruefungen: Tunnel, Rampe aufs Deck, Bruecke, Ebenen
 pnpm test:ballistics # 81 Pruefungen: Abfall, Schwerkraft, Zuendung, DPS, Scope, Anlauf, Hitze
 pnpm test:skin      # 41 Pruefungen: Skins, Akzentfarben, Rucksaecke, Bot-Looks, Schema
 pnpm test:team      # Teammodus: Team-Wahl, Freundschutz, faire Bots, Deckung, Punkte
+pnpm test:backpack  # Rucksaecke, Munition, Fallschaden, Team-Gleiter, Motor, Cooldowns
 ```
 
 Navigation im echten Server (Server muss laufen):
@@ -1508,6 +1619,7 @@ pnpm test:nav       # drei Bots, 20 s: Strecke, Stillstand, Arena-Grenze
 pnpm test:round     # Karten-Seed, Truhen, Rundenwechsel (neuer Seed, neue Spawns)
 pnpm test:weapons   # Sniper-Tracer, Minigun-Anlauf, Rakete zerstoert Bauteile im Radius
 pnpm test:team-live # Teammodus am echten Server (startet eigenen Server auf 2599)
+pnpm test:backpack-live # Rucksaecke am echten Server (2598): Paket, Aufheben, Sturz, Gleiter, Sani
 ```
 
 ## Hinweise
