@@ -22,6 +22,7 @@ import {
   generateArenaMap,
 } from '../shared/map/MapGenerator.ts';
 import { MAP_HEIGHTS, boxFootprint } from '../shared/map/MapTemplates.ts';
+import { GRID_SIZE, gridCenter, isGridInsideArena } from '../shared/building/BuildingConfig.ts';
 import { PhysicsWorld } from '../shared/physics/PhysicsWorld.ts';
 import { NavGrid } from '../server/src/ai/NavGrid.ts';
 import { findPath } from '../server/src/ai/Pathfinder.ts';
@@ -226,6 +227,43 @@ check(
   map.lootSpawns.every((spot) => spot.y >= 4),
   map.lootSpawns.map((spot) => `${spot.weaponId}@${spot.y}`).join(', ')
 );
+
+// --- Bau-Raster ---------------------------------------------------------
+console.log('');
+console.log('-- Bauen --');
+
+const buildable: readonly (readonly [number, number])[] = [
+  [0, 0],
+  [10, 10],
+  [14, 14],
+  [-15, -15],
+  [-15, 14],
+  [14, -15],
+];
+check(
+  'Bauen ist auf der ganzen 120-m-Karte erlaubt',
+  buildable.every(([gx, gz]) => isGridInsideArena(gx, 0, gz)),
+  buildable.map(([gx, gz]) => `${gx}/${gz}`).join(', ')
+);
+check(
+  'ausserhalb der Karte bleibt ausserhalb',
+  !isGridInsideArena(15, 0, 0) &&
+    !isGridInsideArena(0, 0, 15) &&
+    !isGridInsideArena(-16, 0, 0) &&
+    !isGridInsideArena(0, 0, -16),
+  'Feld 15 bzw. -16 liegt neben der Kante'
+);
+check('GRID_SIZE passt zur Weltkante', (WORLD.halfSize / GRID_SIZE) % 1 === 0, `${WORLD.halfSize / GRID_SIZE} Felder`);
+
+{
+  const far = { x: gridCenter(14), z: gridCenter(14) };
+  const hit = physics.raycast({ x: far.x, y: 20, z: far.z }, { x: 0, y: -1, z: 0 }, 30);
+  check(
+    'auch am Kartenrand traegt der Boden',
+    hit !== null && Math.abs(hit.y) < 0.05,
+    hit ? `y=${hit.y.toFixed(2)} bei ${far.x}/${far.z}` : 'kein Boden'
+  );
+}
 
 // --- Laufwege -----------------------------------------------------------
 console.log('');

@@ -13,6 +13,11 @@ import { Client } from 'colyseus.js';
 const PORT = Number(process.env.PORT ?? 2567);
 const ENDPOINT = `ws://127.0.0.1:${PORT}`;
 const ROOM = 'arena';
+/**
+ * Fester Karten-Seed: der Server wuerfelt sonst pro Raum eine neue 120-m-Karte,
+ * und die Schusslinien unten haengen von der Deckung ab.
+ */
+const SMOKE_SEED = 20261220;
 
 const failures = [];
 
@@ -87,7 +92,7 @@ async function main() {
   const clientB = new Client(ENDPOINT);
 
   // Eigener Raum ohne Bots: die uebrigen Pruefungen sollen deterministisch bleiben
-  const roomA = await clientA.create(ROOM, { name: 'Pruefer A', bots: 0, unlockAll: true });
+  const roomA = await clientA.create(ROOM, { name: 'Pruefer A', bots: 0, unlockAll: true, seed: SMOKE_SEED });
   const roomB = await clientB.joinById(roomA.roomId, { name: 'Pruefer B' });
 
   check('beide Clients sind verbunden', roomA.roomId === roomB.roomId, roomA.roomId);
@@ -131,8 +136,10 @@ async function main() {
   check('Startwaffe ist die Pistole', playerA.currentWeaponId === 'pistol', playerA.currentWeaponId);
   check('Pistole startet mit 12 Schuss', playerA.ammo === 12, String(playerA.ammo));
 
-  roomA.send('state', { x: 0, y: 0, z: 0, ry: 0 });
-  roomA.send('shoot', { x: 0, y: 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
+  // Aus dem freien Nordfeld schiessen: im Kern steht der Tunnel, dessen
+  // niedrige Waende eine Kugel auf Augenhoehe sofort abfangen wuerden.
+  roomA.send('state', { x: 0, y: 0, z: 24, ry: 0 });
+  roomA.send('shoot', { x: 0, y: 1.15, z: 24, dx: 0, dy: 0, dz: -1 });
 
   await waitFor('Munition sinkt auf 11', () => roomA.state.players.get(roomA.sessionId).ammo === 11, 2000);
 
@@ -264,6 +271,17 @@ async function main() {
   check('Wand ist nach 100 Schaden zerstoert', !findWall(roomA.state));
   check('Boden bleibt stehen', collectBuildings(roomA.state).some((p) => p.type === 'floor'));
 
+  // Bauen weit draussen: die Karte ist 120 m breit, das Raster reicht bis zum Rand.
+  // Erst nach dem Beschuss, damit die zusaetzliche Wand die Suche oben nicht stoert.
+  const farBuildPromise = once(roomA, 'build-placed', 2500).catch((error) => ({ error: error.message }));
+  roomA.send('build', { type: 'wall', gridX: 10, gridY: 0, gridZ: 10, rotationY: 0 });
+  const farBuild = await farBuildPromise;
+  check(
+    'Bauen bei 40 m Entfernung wird angenommen',
+    !farBuild.error && farBuild.gridX === 10 && farBuild.gridZ === 10,
+    JSON.stringify(farBuild).slice(0, 90)
+  );
+
   // --- Treffer mit 18 Schaden ---
   console.log('');
   console.log('-- Schuss zieht 18 Lebenspunkte --');
@@ -362,7 +380,7 @@ async function main() {
   console.log('');
   console.log('-- KI-Bots --');
 
-  const botRoom = await clientA.create(ROOM, { name: 'BotPruefer', unlockAll: true });
+  const botRoom = await clientA.create(ROOM, { name: 'BotPruefer', unlockAll: true, seed: SMOKE_SEED });
   await sleep(600);
 
   const allBots = [];

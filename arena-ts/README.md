@@ -583,6 +583,9 @@ in Stufen geschichtet: Feld 0 = 0 bis 4, Feld 1 = 4 bis 8. Pro Feld ist **ein**
 Bauteil erlaubt; der Server lehnt belegte Felder mit `belegt` ab, ebenso Felder
 ausserhalb der Arena (`ausserhalb`) und mehr als 240 Teile (`limit`).
 
+Das Raster reicht bis zum Kartenrand: 60 m Halbbreite / 4 m = 15 Felder je
+Seite, also Feld -15 bis 14 — beide Kanten liegen exakt auf der Arenakante.
+
 ### Server
 
 `BuildingPiece` haelt Rasterposition, Drehung und HP. `BuildingSystem` verwaltet
@@ -898,7 +901,7 @@ pnpm build         # Client bauen
 Deterministische Tests ohne Server und Browser:
 
 ```bash
-pnpm test:world     # 46 Pruefungen: Determinismus, 120-m-Mass, Bauwerke, Spawns,
+pnpm test:world     # 50 Pruefungen: Determinismus, 120-m-Mass, Bauwerke, Spawns,
                     #                   Truhen, Laufwege, Rampe + A*, Server = Client
 pnpm test:map       # 123 Pruefungen: Symmetrie, Startpunkte, Truhen auf Grund,
                     #                   Rampen/Tunnel/Bruecken begehbar,

@@ -8,7 +8,8 @@
  * Aufruf: pnpm test:blueprint
  */
 
-import { isGridInsideArena } from '../shared/building/BuildingConfig.ts';
+import { GRID_CELLS_HALF, isGridInsideArena } from '../shared/building/BuildingConfig.ts';
+import { WORLD } from '../shared/config/GameConfig.ts';
 import { BuildingSystem } from '../server/src/building/BuildingSystem.ts';
 import {
   BLUEPRINT_TACT_MS,
@@ -217,15 +218,19 @@ check('Takt ist 220 ms', BLUEPRINT_TACT_MS === 220, String(BLUEPRINT_TACT_MS));
     edge.steps.length >= 3 && edge.steps[edge.steps.length - 1].type === 'floor',
     edge.steps.map((step) => step.label).join(', '));
 
-  // Festung am Suedrand: Rampe und Hochlauf-Route muessen im Raster bleiben.
-  const edgeFortress = createArchitektFortress({ x: 2.8, y: 0, z: -27.5 }, { x: 0, y: 0, z: -1 });
+  // Festung am Suedrand der 120-m-Karte: Rampe und Hochlauf-Route muessen im
+  // Raster bleiben (der Rand liegt jetzt bei 60 m, nicht mehr bei 28 m).
+  const edgeFortress = createArchitektFortress({ x: 2.8, y: 0, z: -57.5 }, { x: 0, y: 0, z: -1 });
   check('Festung am Rand bleibt vollstaendig im Raster',
     edgeFortress.steps.every((step) => isGridInsideArena(step.gridX, step.gridY, step.gridZ)));
   check('Festung am Rand dreht die Rampe nach innen',
-    edgeFortress.steps[3].gridZ >= -6,
+    edgeFortress.steps[3].gridZ >= -GRID_CELLS_HALF + 1,
     `Rampe bei z=${edgeFortress.steps[3].gridZ}`);
   check('Hochlauf-Route endet im Raster',
-    (edgeFortress.climbRoute ?? []).every((point) => Math.abs(point.x) <= 26 && Math.abs(point.z) <= 26),
+    (edgeFortress.climbRoute ?? []).every(
+      (point) =>
+        Math.abs(point.x) <= WORLD.halfSize - 1 && Math.abs(point.z) <= WORLD.halfSize - 1
+    ),
     (edgeFortress.climbRoute ?? []).map((p) => `(${p.x.toFixed(1)},${p.z.toFixed(1)})`).join(' '));
 }
 

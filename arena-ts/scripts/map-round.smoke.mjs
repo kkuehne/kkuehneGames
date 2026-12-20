@@ -82,6 +82,15 @@ try {
 
   // Rundenwechsel erzwingen
   const roundBefore = state.round;
+
+  // Ein eigenes Bauteil setzen, damit "zurueckgesetzt" pruefbar ist. Bots bauen
+  // waehrend der Runde selbst weiter - geprueft wird deshalb, dass die Teile
+  // von vorher verschwinden, nicht dass gar keine mehr stehen.
+  room.send('build', { type: 'wall', gridX: 3, gridY: 0, gridZ: 3, rotationY: 0 });
+  await waitFor(() => room.state.buildings.size >= 1, 3000).catch(() => null);
+  const piecesBefore = [...room.state.buildings.keys()];
+  check('Bauteil steht vor dem Rundenwechsel', piecesBefore.length >= 1, `${piecesBefore.length}`);
+
   room.send('new-round', {});
 
   await waitFor(() => room.state.mapSeed !== seed && room.state.round > roundBefore, 12000);
@@ -89,7 +98,9 @@ try {
   check('neuer Seed nach dem Rundenwechsel', room.state.mapSeed !== seed, `${seed} -> ${room.state.mapSeed}`);
   check('Rundennummer zaehlt hoch', room.state.round === roundBefore + 1, `${room.state.round}`);
   check('Truhen neu aufgebaut', room.state.chests.size >= 5, `${room.state.chests.size}`);
-  check('Bauteile zurueckgesetzt', room.state.buildings.size === 0, `${room.state.buildings.size}`);
+
+  const leftover = piecesBefore.filter((id) => room.state.buildings.has(id));
+  check('Bauteile der alten Runde sind weg', leftover.length === 0, leftover.join(', ') || 'keine');
 
   const after = room.state.players.get(room.sessionId);
   check('Spieler lebt nach dem Wechsel', Boolean(after) && after.alive && after.hp === 100, after ? `hp ${after.hp}` : '');

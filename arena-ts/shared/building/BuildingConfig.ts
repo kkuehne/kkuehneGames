@@ -5,6 +5,8 @@
  * gx*GRID_SIZE bis (gx+1)*GRID_SIZE (analog fuer y und z).
  */
 
+import { WORLD } from '../config/GameConfig';
+
 export const GRID_SIZE = 4;
 
 /**
@@ -66,7 +68,18 @@ export const BUILD_PIECES: Readonly<Record<BuildPieceType, BuildPieceConfig>> = 
 export const BUILD_ORDER: readonly BuildPieceType[] = ['wall', 'floor', 'ramp'];
 
 export const MAX_PIECES = 240;
-export const GRID_LIMIT_XZ = 7;
+
+/**
+ * Rasterfelder je Richtung: 60 m Halbbreite / 4 m Feld = 15 Felder.
+ *
+ * Das Raster ist bei 0 verankert (Feld g reicht von g*4 bis (g+1)*4), deshalb
+ * geht es von Feld -15 bis Feld 14 - beide Kanten liegen exakt an der
+ * Arenakante. Frueher stand hier die 7 der 56-m-Arena; alles jenseits von 28 m
+ * wurde als "ausserhalb" abgelehnt.
+ */
+export const GRID_CELLS_HALF = Math.floor(WORLD.halfSize / GRID_SIZE);
+/** Hoechster Feldindex in +X/+Z */
+export const GRID_LIMIT_XZ = GRID_CELLS_HALF - 1;
 export const GRID_LIMIT_Y = 7;
 
 export interface GridPosition {
@@ -126,9 +139,12 @@ export function normalizeRotation(rotationY: number): number {
 }
 
 export function isGridInsideArena(gridX: number, gridY: number, gridZ: number): boolean {
+  // Das Feld muss komplett in der Welt liegen (Kante bei g*4 bzw. (g+1)*4)
   return (
-    Math.abs(gridX) <= GRID_LIMIT_XZ &&
-    Math.abs(gridZ) <= GRID_LIMIT_XZ &&
+    gridX >= -GRID_CELLS_HALF &&
+    gridX <= GRID_LIMIT_XZ &&
+    gridZ >= -GRID_CELLS_HALF &&
+    gridZ <= GRID_LIMIT_XZ &&
     gridY >= 0 &&
     gridY <= GRID_LIMIT_Y
   );
