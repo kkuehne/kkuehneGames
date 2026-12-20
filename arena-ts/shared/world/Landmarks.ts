@@ -207,6 +207,12 @@ export function buildRockArch(
   // --- Felsring ---------------------------------------------------------
   // 24 Bloecke, um X geneigt. Ein Block ist lokal in Y radial und in Z
   // tangential; damit schliesst sich der Ring ohne sichtbare Luecken.
+  //
+  // Die beiden untersten erhaltenen Bloecke sind die Bogenfuesse. Ihre
+  // Position wird gemerkt, damit darunter ein sauberes Verbindungsstueck
+  // (kein schwebendes Seitensegment) bis auf das Plateau reicht.
+  let lowestRingBlock: { cos: number; y: number; z: number } | null = null;
+
   for (let index = 0; index < ring.segments; index += 1) {
     const angle = (index / ring.segments) * Math.PI * 2;
     const cos = Math.cos(angle);
@@ -215,6 +221,10 @@ export function buildRockArch(
     const y = cy + cos * ring.radius;
     const z = cz + Math.sin(angle) * ring.radius;
     const tangentHalf = (Math.PI * ring.radius) / ring.segments + 0.35;
+
+    if (!lowestRingBlock || cos < lowestRingBlock.cos) {
+      lowestRingBlock = { cos, y, z };
+    }
 
     draft.box(
       `lm-ring-${index}`,
@@ -243,6 +253,26 @@ export function buildRockArch(
       [cx, base + 0.8, cz + side * 4.6],
       [3.6, 0.8, 2.2]
     );
+  }
+
+  // Das seitliche Bogen-Segment: eine senkrechte Steinsaeule vom Fundament
+  // bis in den untersten Ringblock. Sie schliesst die Luecke zwischen Fuss
+  // und Ring und sitzt mit ihrer Unterseite fest auf dem Plateau.
+  if (lowestRingBlock) {
+    const legBottom = base + 1.55;
+    const legTop = lowestRingBlock.y + ring.tube * 0.55;
+    const legHeight = Math.max(0.2, legTop - legBottom);
+    const legZ = lowestRingBlock.z;
+
+    for (const side of [-1, 1] as const) {
+      draft.box(
+        `lm-leg-${side > 0 ? 'n' : 's'}`,
+        stone,
+        'solid',
+        [cx, legBottom + legHeight / 2, side > 0 ? legZ : cz - (legZ - cz)],
+        [ring.depth * 0.82, legHeight / 2, ring.tube * 0.9]
+      );
+    }
   }
 
   // Ein paar stilisierte Felsbrocken ringsum (Schachbrett-Optik kommt aus der

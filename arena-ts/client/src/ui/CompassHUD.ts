@@ -30,6 +30,68 @@ export interface CompassInput {
   readonly markers: readonly CompassMarker[];
 }
 
+/** Ein Textlabel, das erst nach allen Symbolen kollisionsfrei gesetzt wird. */
+export interface CompassLabel {
+  readonly x: number;
+  readonly y: number;
+  readonly text: string;
+  readonly distance: number;
+  readonly color: string;
+}
+
+/** Ergebnis der Label-Platzierung: geklemmte Position und belegtes Rechteck. */
+export interface CompassLabelPlacement {
+  readonly label: CompassLabel;
+  readonly x: number;
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+/**
+ * Setzt Kompass-Labels kollisionsfrei.
+ *
+ * Alle Symbole bleiben sichtbar; nur der Text weicht. Sortiert nach
+ * Entfernung gewinnt der **naechste** Marker, wenn sich zwei Textrechtecke
+ * ueberlappen. Der Text wird an den Canvas-Rand geklemmt, damit am Rand
+ * nichts abgeschnitten wird. `measure` kommt vom Canvas (oder aus einem Test).
+ */
+export function layoutCompassLabels(
+  labels: readonly CompassLabel[],
+  canvasWidth: number,
+  measure: (text: string) => number
+): CompassLabelPlacement[] {
+  const occupied: CompassLabelPlacement[] = [];
+  const sorted = [...labels].sort((a, b) => a.distance - b.distance);
+
+  for (const label of sorted) {
+    const textWidth = measure(label.text);
+    const x = Math.max(textWidth / 2 + 4, Math.min(canvasWidth - textWidth / 2 - 4, label.x));
+    const placement: CompassLabelPlacement = {
+      label,
+      x,
+      left: x - textWidth / 2 - 3,
+      right: x + textWidth / 2 + 3,
+      top: label.y - 7,
+      bottom: label.y + 7,
+    };
+
+    const collides = occupied.some(
+      (other) =>
+        placement.left < other.right &&
+        placement.right > other.left &&
+        placement.top < other.bottom &&
+        placement.bottom > other.top
+    );
+    if (collides) continue;
+
+    occupied.push(placement);
+  }
+
+  return occupied;
+}
+
 /** Sichtbarer Winkel der Leiste in Grad. */
 const SPAN_DEG = 120;
 /** Wie viele Grad eine Bildschirmbreite abdeckt (fuer die Randklemmung). */
@@ -174,6 +236,7 @@ export class CompassHUD {
         kind === 'landmark' ? 0 : kind === 'fortress' ? 1 : kind === 'pad' ? 2 : 3;
       return rank(a.kind) - rank(b.kind);
     });
+    const labels: CompassLabel[] = [];
 
     for (const marker of sorted) {
       const dx = marker.x - input.x;
@@ -188,12 +251,26 @@ export class CompassHUD {
       const offscreen = Math.abs(offset) > HALF_SPAN;
 
       if (marker.kind === 'landmark') {
-        this.drawLandmark(x, height - 46, marker.color, distance, offscreen, offset < 0, marker.label ?? 'Felsbogen');
+        this.drawLandmark(x, height - 46, marker.color, offscreen, offset < 0);
+        labels.push({
+          x,
+          y: height - 46 - 13,
+          text: `${marker.label ?? 'Felsbogen'} ${Math.round(distance)} m`,
+          distance,
+          color: 'rgba(255, 236, 190, 0.95)',
+        });
         continue;
       }
 
       if (marker.kind === 'fortress') {
-        this.drawFortress(x, height - 46, marker.color, distance, offscreen, offset < 0);
+        this.drawFortress(x, height - 46, marker.color, offscreen, offset < 0);
+        labels.push({
+          x,
+          y: height - 46 - 13,
+          text: `${Math.round(distance)} m`,
+          distance,
+          color: 'rgba(255, 240, 200, 0.9)',
+        });
         continue;
       }
 
@@ -211,6 +288,10 @@ export class CompassHUD {
       ctx.lineTo(x, height - 30);
       ctx.stroke();
     }
+
+    // Text zuletzt: bei eng stehenden Markern gewinnt der naechste, damit
+    // "Felsbogen 124 m" und "118 m" nicht uebereinander liegen.
+    this.drawLabels(labels);
 
     // Rahmen
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
@@ -232,7 +313,6 @@ export class CompassHUD {
     x: number,
     y: number,
     color: number,
-    distance: number,
     offscreen: boolean,
     left: boolean
   ): void {
@@ -247,12 +327,6 @@ export class CompassHUD {
     ctx.lineTo(x - size, y);
     ctx.closePath();
     ctx.fill();
-
-    // Entfernung in Metern, kompakt
-    ctx.fillStyle = 'rgba(255, 240, 200, 0.9)';
-    ctx.font = '600 10px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(`${Math.round(distance)} m`, x, y - 12);
 
     if (!offscreen) return;
 
@@ -280,10 +354,8 @@ export class CompassHUD {
     x: number,
     y: number,
     color: number,
-    distance: number,
     offscreen: boolean,
-    left: boolean,
-    label: string
+    left: boolean
   ): void {
     const ctx = this.context;
     const radius = 6.5;
@@ -300,11 +372,6 @@ export class CompassHUD {
     ctx.arc(x, y, 1.8, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = 'rgba(255, 236, 190, 0.95)';
-    ctx.font = '700 10px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(`${label} ${Math.round(distance)} m`, x, y - 13);
-
     if (!offscreen) return;
 
     ctx.fillStyle = hex(color);
@@ -320,5 +387,40 @@ export class CompassHUD {
     }
     ctx.closePath();
     ctx.fill();
+  }
+
+  /**
+   * Labels kollisionsfrei setzen.
+   *
+   * Alle Symbole bleiben sichtbar. Bei zwei eng beieinanderliegenden Texten
+   * gewinnt der **naechste** Marker; der weiter entfernte laesst seinen Text
+   * weg, statt ihn ueber den anderen zu malen. Der Text wird zusaetzlich an
+   * den Canvas-Rand geklemmt, damit am Rand nichts abgeschnitten wird.
+   */
+  private drawLabels(labels: readonly CompassLabel[]): void {
+    if (labels.length === 0) return;
+
+    const ctx = this.context;
+    ctx.font = '700 10px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const placements = layoutCompassLabels(
+      labels,
+      this.width,
+      (text) => ctx.measureText(text).width
+    );
+
+    for (const placement of placements) {
+      ctx.fillStyle = 'rgba(8, 14, 24, 0.55)';
+      ctx.fillRect(
+        placement.left,
+        placement.top,
+        placement.right - placement.left,
+        placement.bottom - placement.top
+      );
+      ctx.fillStyle = placement.label.color;
+      ctx.fillText(placement.label.text, placement.x, placement.label.y);
+    }
   }
 }

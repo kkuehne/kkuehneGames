@@ -236,9 +236,12 @@ export class WorldRenderer {
       const geometry = this.boxGeometry(bucket.w, bucket.h, bucket.d, TextureFactory.tile(bucket.surface));
       const material = TextureFactory.material(bucket.surface);
       const decor = bucket.items[0]?.role === 'decor';
+      // Die grossen Boegen und Bruecken werfen auch dann Schatten, wenn ein
+      // einzelnes Zierteil (Goldkante, Seil) als `decor` gebuendelt wurde.
+      const landmarkShadow = bucket.items.some((item) => isBigLandmarkPart(item.id));
 
       const mesh = new THREE.InstancedMesh(geometry, material, bucket.items.length);
-      mesh.castShadow = !decor;
+      mesh.castShadow = !decor || landmarkShadow;
       mesh.receiveShadow = !decor;
       mesh.name = `structures-${bucket.surface}-${bucket.w.toFixed(1)}x${bucket.h.toFixed(1)}`;
 
@@ -533,4 +536,22 @@ function matches(meshName: string, prop: MapProp): boolean {
     default:
       return false;
   }
+}
+
+/**
+ * Grosse Wahrzeichen-Teile, die immer Schatten werfen.
+ *
+ * `castShadow` haengt sonst nur an der Rolle: reine Deko wirft keinen
+ * Schatten. Bei Ring, Saeulen, Bogen und Bruecken ist die Form aber wichtiger
+ * als die Rolle - auch die Goldkante eines Bogens soll am Boden landen.
+ */
+function isBigLandmarkPart(id: string): boolean {
+  return (
+    id.startsWith('lm-ring-') ||
+    id.startsWith('lm-leg-') ||
+    id.startsWith('lm-foot-') ||
+    id.startsWith('lm-bridge') ||
+    id.startsWith('pt-arch-') ||
+    id.startsWith('pt-bridge')
+  );
 }

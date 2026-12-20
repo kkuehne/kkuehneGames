@@ -285,11 +285,18 @@ Server-Raycasts und Client-Chunks identisch (`pnpm test:openworld` vergleicht
 - **Ring**: 21 Felsbloecke um einen Kreis (Radius 7 m), um X geneigt, mit
   einem offenen **Ringloch** von rund 12 m Durchmesser. Die unteren Bloecke
   fehlen absichtlich - der Bogen ist am Boden **durchlaufbar**.
+- **Bogenfuesse**: unter den beiden untersten Ringbloecken sitzen eigene
+  Steinsaeulen, die bis auf das Plateau reichen. Kein Seitensegment haengt
+  in der Luft; `pnpm test:openworld` prueft die Auflage geometrisch.
 - **Krone**: die Oberkante des Rings ist begehbar; eine **goldene LootChest**
   und ein fester Sniper-Spawn stehen ganz oben.
 - **Holzbruecke**: von der Krone zu einer Holzplattform, getragen von zwei
   Pfeilern; eine 37-Grad-Rampe fuehrt vom Plateau hinauf.
 - **Felsbrocken** ringsum als stilisierte Schachbrett-Klippen.
+
+Die grossen Boegen (Ring, Saeulen, Fuesse) und die Bruecken werfen Schatten -
+auch einzelne Zierteile in `WorldRenderer` werden dafuer explizit auf
+`castShadow` gesetzt.
 
 Die Platzierung ist deterministisch: `findMainLakeCenter()` sucht per
 Breitensuche das groesste Wassergebiet, `pickRockArchSite()` den hoechsten
@@ -409,6 +416,10 @@ und Kettenreaktion der Faesser.
 - Sprungpads als kleine cyanfarbene Punkte
 
 Norden ist -Z (wie auf der Minimap), die Leiste dreht mit der Blickrichtung.
+Die Textlabels werden kollisionsfrei gesetzt: liegen zwei Marker eng
+beieinander, behaelt der **naechste** seinen Text, der weiter entfernte laesst
+ihn weg - die Symbole selbst bleiben sichtbar. Die Platzierung ist eine reine
+Funktion (`layoutCompassLabels`) und wird von `pnpm test:compass` geprueft.
 
 ### Server: 30 Hz und Interessen-Zonen
 

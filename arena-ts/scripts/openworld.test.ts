@@ -232,6 +232,48 @@ check(
   `${arena.arch.chestId} @ ${arena.arch.crownY.toFixed(1)} m`
 );
 
+// Die seitlichen Bogenenden duerfen nicht in der Luft haengen: unter dem
+// untersten Ringblock muss eine Saeule bis auf die Terrasse reichen.
+const arenaRing = world.map.boxes.filter((box) => /^pt-arch-\d+$/.test(box.id));
+const arenaLowest = arenaRing.reduce((low, box) => (box.y < low.y ? box : low), arenaRing[0]!);
+const arenaLegs = world.map.boxes.filter((box) => box.id.startsWith('pt-arch-leg-'));
+const arenaFeet = world.map.boxes.filter((box) => box.id.startsWith('pt-arch-foot-'));
+check(
+  'Arena-Bogen sitzt auf zwei Saeulen',
+  arenaLegs.length === 2 &&
+    arenaFeet.length === 2 &&
+    arenaLegs.every((leg) =>
+      arenaFeet.some(
+        (foot) =>
+          Math.abs(foot.z - leg.z) <= foot.hz + 0.05 &&
+          foot.y + foot.hy >= leg.y - leg.hy - 0.05
+      )
+    ) &&
+    arenaLegs.some((leg) => Math.abs(leg.z - arenaLowest.z) < 0.2) &&
+    arenaLegs.every((leg) => leg.y + leg.hy >= arenaLowest.y - 0.6),
+  `${arenaLegs.length} Saeulen, tiefster Ringblock ${arenaLowest.y.toFixed(2)} m`
+);
+
+const worldRing = world.map.boxes.filter((box) => /^lm-ring-\d+$/.test(box.id));
+const worldLowest = worldRing.reduce((low, box) => (box.y < low.y ? box : low), worldRing[0]!);
+const worldLegs = world.map.boxes.filter((box) => box.id.startsWith('lm-leg-'));
+const worldFeet = world.map.boxes.filter((box) => box.id.startsWith('lm-foot-'));
+check(
+  'Welt-Felsbogen sitzt auf zwei Saeulen',
+  worldLegs.length === 2 &&
+    worldFeet.length === 2 &&
+    worldLegs.every((leg) =>
+      worldFeet.some(
+        (foot) =>
+          Math.abs(foot.z - leg.z) <= foot.hz + 0.05 &&
+          foot.y + foot.hy >= leg.y - leg.hy - 0.05
+      )
+    ) &&
+    worldLegs.some((leg) => Math.abs(leg.z - worldLowest.z) < 0.2) &&
+    worldLegs.every((leg) => leg.y + leg.hy >= worldLowest.y - 0.6),
+  `${worldLegs.length} Saeulen, tiefster Ringblock ${worldLowest.y.toFixed(2)} m`
+);
+
 // Der Tunnel muss auf Bodenhoehe wirklich durchgehen.
 const tunnelX = arena.center.x + -12;
 const tunnelRay = physics.raycast(

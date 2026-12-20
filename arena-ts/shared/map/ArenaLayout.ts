@@ -1040,6 +1040,10 @@ function addRockArchArena(
   const crownTop = cy + ring.radius + ring.tube;
 
   // Der Ring liegt in der YZ-Ebene - der Durchgang zeigt entlang X.
+  // Der unterste erhaltene Block ist der Ansatzpunkt fuer die seitliche
+  // Steinsaeule; ohne sie haengt das Ringende ueber dem Terrassenboden.
+  let lowestRingBlock: { cos: number; y: number; z: number } | null = null;
+
   for (let index = 0; index < ring.segments; index += 1) {
     const angle = (index / ring.segments) * Math.PI * 2;
     const cos = Math.cos(angle);
@@ -1048,6 +1052,10 @@ function addRockArchArena(
     const y = cy + cos * ring.radius;
     const z = cz + Math.sin(angle) * ring.radius;
     const tangent = (Math.PI * ring.radius) / ring.segments + 0.3;
+
+    if (!lowestRingBlock || cos < lowestRingBlock.cos) {
+      lowestRingBlock = { cos, y, z };
+    }
 
     draft.box(
       `pt-arch-${index}`,
@@ -1065,15 +1073,32 @@ function addRockArchArena(
   draft.box('pt-arch-gold-right', 'gold', 'decor', [cx, cy, cz + ring.radius], [ring.depth + 0.1, ring.tube + 0.1, 0.14]);
   draft.box('pt-arch-gold-top', 'gold', 'decor', [cx, crownTop - 0.02, cz], [ring.depth + 0.1, 0.1, 0.45]);
 
-  // Zwei breite Fuesse; in der Mitte bleibt der Durchgang frei.
-  for (const side of [-1, 1] as const) {
-    draft.box(
-      `pt-arch-foot-${side}`,
-      'cliff',
-      'solid',
-      [cx, baseTop + 0.7, cz + side * 4.2],
-      [2.6, 0.7, 1.4]
-    );
+  // Zwei breite Fuesse direkt unter den Ringenden; in der Mitte bleibt der
+  // Durchgang frei. Die Saeule darueber schliesst Ring und Fundament nahtlos.
+  if (lowestRingBlock) {
+    const legZ = lowestRingBlock.z;
+    const footTop = baseTop + 0.9;
+    const legTop = lowestRingBlock.y + ring.tube * 0.55;
+    const legHeight = Math.max(0.25, legTop - footTop);
+
+    for (const side of [-1, 1] as const) {
+      const z = side > 0 ? legZ : cz - (legZ - cz);
+
+      draft.box(
+        `pt-arch-foot-${side}`,
+        'cliff',
+        'solid',
+        [cx, baseTop + 0.45, z],
+        [2.6, 0.45, 1.5]
+      );
+      draft.box(
+        `pt-arch-leg-${side}`,
+        'cliff',
+        'solid',
+        [cx, footTop + legHeight / 2, z],
+        [ring.depth * 0.82, legHeight / 2, ring.tube * 0.9]
+      );
+    }
   }
 
   // Begehbare Krone aus Holz; die Truhe steht genau in der Mitte.
