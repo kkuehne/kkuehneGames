@@ -193,11 +193,33 @@ hängt sie an die `PlayerEntity` und animiert sie:
 verbraucht nur Munition und Feuerrate - Anlauf und Ueberhitzung bleiben der
 Minigun vorbehalten. Das Modell in `client/src/weapons/WeaponMeshFactory.ts`
 folgt der Skizze: schweres dunkelgraues Gehaeuse, gestufter Lauf, braunes
-V-Zweibein unter dem Lauf, gold-kupferner Patronengurt an der Seite und ein
-aufgesetztes Visier/Zielfernrohr. Waffen-Loot am Boden benutzt dasselbe Modell
+V-Zweibein unter dem Lauf, abgestufte Muendungsbremse, gold-kupferner
+Patronengurt und ein aufgesetztes Zielfernrohr mit zwei Montage-Ringen,
+Verstellturm (Hoehe) und Seitenturm. Waffen-Loot am Boden benutzt dasselbe Modell
 in klein (`client/src/entities/LootEntity.ts`), damit man ein MG schon aus der
 Ferne erkennt; Schild- und Heiltrank sind dort eine bauchige blaue Glasflasche
 mit Korken.
+
+### Gurt, Ladehebel und Huelsen
+
+Die Kleinteile stecken in `client/src/weapons/WeaponAnimator.ts` (der
+`WeaponAttachment` ruft ihn pro Frame auf):
+
+- **Patronengurt** aus 15 Gliedern, frei haengend in einem Bogen an der rechten
+  Gehaeuseseite. Im Stand schwingt er leicht, beim Laufen deutlich staerker
+  (Amplitude kommt aus dem Lauftempo). Beim Feuern blendet der Animator Glieder
+  am freien Ende aus - der Gurt wird sichtbar kuerzer; nach dem Nachladen ist er
+  wieder voll. Ein kurzer Ruck pro Schuss zeigt die arbeitende Zufuehrung.
+- **Ladehebel** seitlich am Gehaeuse: faehrt bei jedem Schuss 8,5 cm zurueck und
+  federt in 110 ms wieder vor (eigene Schiene, damit die Bewegung lesbar ist).
+- **Leere Huelsen** fliegen aus der Auswurfklappe: `VfxManager.ejectCasing()`
+  wirft kleine Messinghuelse mit Schwerkraft, Drall und Luftwiderstand. Sie
+  teilen sich **eine** Geometrie und **ein** Material, der Pool ist auf 48
+  gedeckelt - bei 6,9 Schuss pro Sekunde waere alles andere Verschwendung.
+  Huelsen anderer Spieler entstehen nur im Umkreis von 45 m.
+- **Zielfernrohr-Linse**: Emissive und Glanz schwingen langsam, vorne und am
+  Okular. Das Rohr ist offen modelliert, sonst deckt der Zylinderdeckel genau
+  die Glasflaeche ab.
 
 Das MG verteilt sich ueber die Karte: Nordterrasse der Plateau-Arena,
 Nordwest-Turm jeder Festung, Sektor-Bruecken der Werkzeugkarte und als

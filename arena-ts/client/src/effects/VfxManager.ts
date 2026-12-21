@@ -26,6 +26,15 @@ interface Debris {
   maxLife: number;
 }
 
+/** Eine leere Patronenhuelse (Maschinengewehr) mit Flug und Drall. */
+interface Casing {
+  mesh: THREE.Mesh;
+  velocity: THREE.Vector3;
+  spin: THREE.Vector3;
+  life: number;
+  maxLife: number;
+}
+
 interface Puff {
   mesh: THREE.Mesh;
   material: THREE.MeshBasicMaterial;
@@ -72,16 +81,24 @@ interface FlashLight {
 const DECAL_LIFETIME = 10;
 const MAX_DECALS = 60;
 const FLASH_LIGHT_COUNT = 4;
+/** Gleichzeitig fliegende Huelsen (Dauerfeuer!) */
+const MAX_CASINGS = 48;
+/** Lebensdauer einer Huelse in Sekunden */
+const CASING_LIFETIME = 1.2;
 
 export class VfxManager {
   private readonly decals: Decal[] = [];
   private readonly debris: Debris[] = [];
+  private readonly casings: Casing[] = [];
   private readonly puffs: Puff[] = [];
   private readonly blasts: Blast[] = [];
   private readonly beams = new Set<RibbonTrail>();
   private readonly flashLights: FlashLight[] = [];
   private readonly teamPacks = new Map<string, TeamPackView>();
   private packTime = 0;
+  /** Geometrie und Material der Huelsen werden geteilt, nicht je Schuss neu */
+  private casingGeometry: THREE.CylinderGeometry | null = null;
+  private casingMaterial: THREE.MeshStandardMaterial | null = null;
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -294,9 +311,81 @@ export class VfxManager {
     }
   }
 
+  /**
+   * Leere Patronenhuelse auswerfen (Maschinengewehr).
+   *
+   * Kleine Messinghuelse mit Schwerkraft, Drall und Luftwiderstand. Geometrie
+   * und Material sind geteilt - bei 6,9 Schuss pro Sekunde waere ein eigenes
+   * Material pro Huelse reine Verschwendung. Der Pool ist gedeckelt: kommt eine
+   * dazu, fliegt die aelteste raus.
+   */
+  public ejectCasing(position: THREE.Vector3, velocity: THREE.Vector3): void {
+    const geometry = (this.casingGeometry ??= new THREE.CylinderGeometry(0.011, 0.011, 0.038, 6));
+    const material = (this.casingMaterial ??= new THREE.MeshStandardMaterial({
+      color: 0xd9a441,
+      metalness: 1,
+      roughness: 0.3,
+      emissive: 0x2a1500,
+      emissiveIntensity: 0.35,
+    }));
+
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.copy(position);
+    mesh.rotation.set(
+      Math.random() * Math.PI,
+      Math.random() * Math.PI,
+      Math.random() * Math.PI
+    );
+    mesh.castShadow = false;
+    this.scene.add(mesh);
+
+    this.casings.push({
+      mesh,
+      velocity: velocity.clone(),
+      spin: new THREE.Vector3(
+        (Math.random() - 0.5) * 16,
+        (Math.random() - 0.5) * 10,
+        (Math.random() - 0.5) * 18
+      ),
+      life: 0,
+      maxLife: CASING_LIFETIME * (0.8 + Math.random() * 0.4),
+    });
+
+    while (this.casings.length > MAX_CASINGS) {
+      const oldest = this.casings.shift()!;
+      this.scene.remove(oldest.mesh);
+    }
+  }
+
+  private updateCasings(delta: number): void {
+    for (let index = this.casings.length - 1; index >= 0; index -= 1) {
+      const casing = this.casings[index]!;
+      casing.life += delta;
+
+      if (casing.life >= casing.maxLife) {
+        this.scene.remove(casing.mesh);
+        this.casings.splice(index, 1);
+        continue;
+      }
+
+      casing.velocity.y -= 15 * delta;
+      // Luftwiderstand: die Huelse wird schnell langsamer und taumelt
+      casing.velocity.multiplyScalar(Math.max(0, 1 - 1.1 * delta));
+      casing.mesh.position.addScaledVector(casing.velocity, delta);
+      casing.mesh.rotation.x += casing.spin.x * delta;
+      casing.mesh.rotation.y += casing.spin.y * delta;
+      casing.mesh.rotation.z += casing.spin.z * delta;
+
+      // Kurz vor dem Ende schrumpft sie - kein harter Knall beim Verschwinden
+      const fade = 1 - casing.life / casing.maxLife;
+      casing.mesh.scale.setScalar(0.55 + fade * 0.45);
+    }
+  }
+
   public update(delta: number): void {
     this.updateDecals(delta);
     this.updateDebris(delta);
+    this.updateCasings(delta);
     this.updatePuffs(delta);
     this.updateBlasts(delta);
     this.updateFlashLights(delta);
@@ -481,6 +570,7 @@ export class VfxManager {
   public dispose(): void {
     for (const decal of this.decals) this.disposeGroup(decal.group);
     for (const piece of this.debris) this.disposeMesh(piece.mesh);
+    for (const casing of this.casings) this.scene.remove(casing.mesh);
     for (const puff of this.puffs) this.disposeMesh(puff.mesh);
     for (const blast of this.blasts) {
       this.disposeMesh(blast.fireball);
@@ -491,8 +581,13 @@ export class VfxManager {
 
     this.decals.length = 0;
     this.debris.length = 0;
+    this.casings.length = 0;
     this.puffs.length = 0;
     this.blasts.length = 0;
+    this.casingGeometry?.dispose();
+    this.casingMaterial?.dispose();
+    this.casingGeometry = null;
+    this.casingMaterial = null;
     for (const beam of this.beams) beam.dispose();
     this.beams.clear();
   }

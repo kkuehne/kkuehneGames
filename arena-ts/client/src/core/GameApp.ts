@@ -320,6 +320,8 @@ export class GameApp {
     this.viewWeapon.group.position.set(0.3, -0.28, -0.7);
     this.viewWeapon.group.rotation.set(0.02, 0.06, 0);
     this.viewWeapon.group.scale.setScalar(0.85);
+    // Leere Huelsen landen im VfxManager (nur das MG hat eine Auswurfklappe)
+    this.viewWeapon.onCasing = (position, velocity) => this.vfx.ejectCasing(position, velocity);
     this.camera.add(this.viewWeapon.group);
 
     this.camera3d = new CameraController(this.camera);
@@ -1014,6 +1016,12 @@ export class GameApp {
         entity = new PlayerEntity(player, key === ownId);
         this.scene.add(entity.group);
         this.entities.set(key, entity);
+        // Huelsen anderer Spieler nur in der Naehe - sonst regnet es Messing
+        // am ganzen Horizont.
+        entity.weapon.onCasing = (position, velocity) => {
+          if (position.distanceToSquared(this.position) > 45 * 45) return;
+          this.vfx.ejectCasing(position, velocity);
+        };
 
         if (entity.isLocal) {
           this.localEntity = entity;
@@ -2381,6 +2389,15 @@ export class GameApp {
     this.viewWeapon.setWeapon(weaponId);
     this.viewWeapon.setColor(me.color);
     this.viewWeapon.group.visible = this.firstPerson && me.alive;
+    // Gurtlaenge und Pendel: Munitionsstand und Lauftempo
+    // Gurtlaenge am Grundmagazin messen - der Munitions-Rucksack (175 %)
+    // wuerde den Gurt sonst schon bei vollem Magazin halb leer aussehen lassen.
+    const ammoRatio =
+      stats.magazineSize > 0 ? Math.max(0, Math.min(1, me.ammo / stats.magazineSize)) : 0;
+    this.viewWeapon.setAmmoRatio(ammoRatio);
+    this.viewWeapon.setMotion(this.moveSpeedRatio);
+    this.localEntity?.weapon.setAmmoRatio(ammoRatio);
+    this.localEntity?.weapon.setMotion(this.moveSpeedRatio);
 
     // Waffenwechsel bricht eine laufende Nachlade-Animation ab
     if (this.lastWeaponId !== weaponId) {

@@ -6,7 +6,12 @@ import {
   normalizeSkinConfig,
   type SkinConfig,
 } from '@arena/shared/customization/SkinConfig';
-import { DEFAULT_WEAPON_ID, isWeaponId, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
+import {
+  DEFAULT_WEAPON_ID,
+  getWeaponStats,
+  isWeaponId,
+  type WeaponId,
+} from '@arena/shared/weapons/WeaponTypes';
 import { normalizeTeamId, type TeamId } from '@arena/shared/teams/TeamConfig';
 
 import { WeaponAttachment } from '../weapons/WeaponAttachment.ts';
@@ -236,6 +241,12 @@ export class PlayerEntity {
     this.setName(player.name, player.isBot);
     this.setTeam(normalizeTeamId(player.team));
 
+    // Patronengurt: der Serverzustand kennt nur das Magazin, nicht die Slots
+    // des Rucksacks - fuer die Gurtlaenge reicht das Verhaeltnis zum Grundmagazin.
+    const stats = getWeaponStats(isWeaponId(player.currentWeaponId) ? player.currentWeaponId : DEFAULT_WEAPON_ID);
+    const capacity = Math.max(1, stats.magazineSize);
+    this.weapon.setAmmoRatio(Math.max(0, Math.min(1, (player.ammo ?? 0) / capacity)));
+
     const look = normalizeSkinConfig({
       skinId: player.skinId,
       accentColor: player.accentColor,
@@ -287,6 +298,9 @@ export class PlayerEntity {
     };
     this.animator.update(delta, state);
     this.rig.updateGlider(delta);
+    // Gurt pendelt mit dem Lauftempo (sichtbar bei Mitspielern und in der
+    // Aussenansicht; die eigene Ego-Waffe bekommt den Wert aus GameApp)
+    this.weapon.setMotion(Math.min(1, this.visualSpeed / 6));
     this.weapon.update(delta);
   }
 

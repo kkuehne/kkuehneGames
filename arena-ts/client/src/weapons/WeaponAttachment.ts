@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 
-import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
+import { getWeaponStats, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
 
 import {
   createWeaponModel,
   WeaponMaterials,
   type WeaponModel,
 } from './WeaponMeshFactory.ts';
+import { WeaponAnimator } from './WeaponAnimator.ts';
 
 /**
  * WeaponAttachment - 3D-Waffenmodell, das an einer PlayerEntity haengt.
@@ -33,9 +34,19 @@ export class WeaponAttachment {
   public readonly group: THREE.Group;
 
   private readonly materials: WeaponMaterials;
+  /** Kleinteile: Gurt, Ladehebel, Linsenschimmer (Maschinengewehr) */
+  private readonly animator = new WeaponAnimator();
 
   private currentWeapon: WeaponId | null = null;
   private model: WeaponModel | null = null;
+
+  /**
+   * Wohin die leeren Huelsen fliegen.
+   *
+   * Der Besitzer (GameApp) setzt das auf den VfxManager; bleibt es leer,
+   * wirft die Waffe nur optisch aus, ohne Partikel.
+   */
+  public onCasing: ((position: THREE.Vector3, velocity: THREE.Vector3) => void) | null = null;
 
   private slideOffset = 0;
   private pumpPhase = -1;
@@ -90,6 +101,17 @@ export class WeaponAttachment {
     this.warheadSpent = false;
     this.model = createWeaponModel(weaponId, this.materials);
     this.group.add(this.model.root);
+    this.animator.setModel(this.model);
+  }
+
+  /** Munitionsstand 0..1 - steuert die Laenge des Patronengurts. */
+  public setAmmoRatio(ratio: number): void {
+    this.animator.setAmmoRatio(ratio);
+  }
+
+  /** Lauftempo 0..1 - der Gurt pendelt im Laufen staerker. */
+  public setMotion(ratio: number): void {
+    this.animator.setMotion(ratio);
   }
 
   /** Drehwinkel des Laufbuendels (Radiant). Nur die Minigun hat eines. */
@@ -136,6 +158,11 @@ export class WeaponAttachment {
     const model = this.model;
     if (!model) return;
 
+    // Gurt kuerzer, Ladehebel schnappt zurueck - das MG zahlt pro Schuss
+    // denselben Anteil seines Magazins, den auch der Server abzieht.
+    const magazineSize = Math.max(1, getWeaponStats(this.currentWeapon ?? 'pickaxe').magazineSize);
+    this.animator.onShot(model.belt ? 1 / magazineSize : 0);
+
     switch (this.currentWeapon) {
       case 'pistol':
         this.slideOffset = 1;
@@ -161,6 +188,8 @@ export class WeaponAttachment {
         break;
     }
 
+    if (model.ejectPort) this.ejectCasing(model);
+
     // Muendungsfeuer: kurz sichtbar, zufaellig gedreht
     model.flash.visible = true;
     model.flash.rotation.z = Math.random() * Math.PI * 2;
@@ -176,6 +205,7 @@ export class WeaponAttachment {
     if (!model) return;
 
     const dt = Math.min(delta, 0.1);
+    this.animator.update(dt);
 
     if (this.flashTimer > 0) {
       this.flashTimer -= dt;
@@ -237,8 +267,37 @@ export class WeaponAttachment {
       this.disposeGroup(this.model.root);
       this.model = null;
     }
+    this.animator.setModel(null);
     this.materials.dispose();
     this.group.removeFromParent();
+  }
+
+  /**
+   * Eine leere Huelse auswerfen.
+   *
+   * Position kommt aus der Auswurfklappe des Modells (Weltkoordinaten),
+   * Richtung aus der aktuellen Waffenlage: nach rechts, leicht nach oben und
+   * ein Stueck nach hinten - wie bei einem echten Gurtwerfer.
+   */
+  private ejectCasing(model: WeaponModel): void {
+    if (!this.onCasing || !model.ejectPort) return;
+
+    const port = model.ejectPort;
+    port.updateWorldMatrix(true, false);
+    const position = port.getWorldPosition(new THREE.Vector3());
+
+    const quaternion = this.group.getWorldQuaternion(new THREE.Quaternion());
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(quaternion);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(quaternion);
+    const back = new THREE.Vector3(0, 0, 1).applyQuaternion(quaternion);
+
+    const velocity = right
+      .multiplyScalar(1.4 + Math.random() * 0.8)
+      .addScaledVector(up, 1.2 + Math.random() * 0.6)
+      // leicht nach vorne: so fliegen die Huelsen nicht in die Kamera
+      .addScaledVector(back, -(0.2 + Math.random() * 0.3));
+
+    this.onCasing(position, velocity);
   }
 
   private resetAnimation(): void {

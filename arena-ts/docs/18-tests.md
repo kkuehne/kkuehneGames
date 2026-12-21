@@ -76,6 +76,7 @@ pnpm test:arena-nav # 26 Pruefungen: Tunnel, Rampe aufs Deck, Bruecke, Ebenen
 pnpm test:ballistics # 81 Pruefungen: Abfall, Schwerkraft, Zuendung, DPS, Scope, Anlauf, Hitze
 pnpm test:ammo      # Magazin/Reserve, Trockenklick, Auto-Fallback, Spitzhacke, Kill-Drop
 pnpm test:loadout   # Start nur Spitzhacke, 3-Waffen-Limit, [G]-Drop, [E]-Tausch, lmg-Werte
+pnpm test:anim      # MG-Kleinteile: Gurtlaenge, Pendel, Ladehebel, Linsenschimmer
 pnpm test:skin      # 41 Pruefungen: Skins, Akzentfarben, Rucksaecke, Bot-Looks, Schema
 pnpm test:team      # Teammodus: Team-Wahl, Freundschutz, faire Bots, Deckung, Punkte
 pnpm test:lobby     # Raumnamen, Passwort-Regeln, Metadaten, Raumliste

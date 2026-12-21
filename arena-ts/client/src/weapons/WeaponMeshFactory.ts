@@ -408,6 +408,24 @@ export interface WeaponModel {
   readonly magazineTravel?: number;
   /** Leuchtkern (Blaster) */
   readonly core: THREE.MeshStandardMaterial | null;
+  /**
+   * Haengender Patronengurt (Maschinengewehr).
+   *
+   * `pivot` ist die Gurtzufuehrung am Gehaeuse: dreht sie, pendelt der ganze
+   * Gurt. `links` sind die einzelnen Glieder von der Zufuehrung (Index 0) bis
+   * zum freien Ende - der Animator blendet sie beim Feuern von hinten aus.
+   */
+  readonly belt?: { readonly pivot: THREE.Object3D; readonly links: THREE.Object3D[] } | null;
+  /** Ladehebel, schnappt bei jedem Schuss zurueck */
+  readonly charge?: THREE.Object3D | null;
+  /** Ruheposition des Ladehebels auf der Z-Achse */
+  readonly chargeRestZ?: number;
+  /** Wie weit der Ladehebel zurueckfaehrt (Meter, positiv = zum Schuetzen) */
+  readonly chargeTravel?: number;
+  /** Zielfernrohr-Linse: schimmert leicht (Emissive/Glanz werden animiert) */
+  readonly lens?: THREE.MeshStandardMaterial | null;
+  /** Auswurfklappe in lokalen Koordinaten (Huelsen fliegen nach rechts) */
+  readonly ejectPort?: THREE.Object3D | null;
 }
 
 /** Muendungsfeuer: zwei Kegel plus Kern, additiv und ohne Tiefenschreiben. */
@@ -1192,62 +1210,150 @@ function buildLmg(materials: WeaponMaterials): WeaponModel {
     root.add(foot);
   }
 
-  // --- Patronengurt (gold-kupfer) an der rechten Seite -------------------
-  const ammoCan = box(0.095, 0.17, 0.26, materials.polymer);
-  ammoCan.position.set(0.142, -0.17, 0.06);
-  root.add(ammoCan);
+  // --- Patronengurt: 15 Glieder, frei haengend ---------------------------
+  // Kein Kasten mehr: der Gurt kommt direkt aus der Zufuehrung an der rechten
+  // Gehaeuseseite und haengt in einem Bogen nach unten. Die Glieder sind
+  // einzeln adressierbar, damit der Animator sie beim Feuern von hinten
+  // ausblenden kann (der Gurt wird kuerzer).
+  const feedTray = box(0.055, 0.08, 0.15, materials.gunmetal);
+  feedTray.position.set(0.092, 0.025, 0.0);
+  root.add(feedTray);
 
-  const canLid = box(0.1, 0.022, 0.27, materials.polymer);
-  canLid.position.set(0.142, -0.083, 0.06);
-  root.add(canLid);
+  const feedLid = box(0.06, 0.018, 0.15, materials.steel);
+  feedLid.position.set(0.092, 0.072, 0.0);
+  root.add(feedLid);
 
-  // Halterung, damit der Kasten am Gehaeuse haengt statt zu schweben
-  const canBracket = box(0.03, 0.05, 0.09, materials.steel);
-  canBracket.position.set(0.1, -0.08, 0.06);
-  root.add(canBracket);
+  const beltPivot = new THREE.Object3D();
+  beltPivot.position.set(0.104, 0.028, 0.01);
+  root.add(beltPivot);
 
-  // Der Gurt laeuft sichtbar an der rechten Gehaeuseseite nach oben
-  for (let index = 0; index < 8; index += 1) {
-    const t = index / 7;
-    const x = 0.122 + t * 0.008;
-    const y = -0.04 + t * 0.14;
-    const z = -0.12 + t * 0.16;
+  const BELT_LINKS = 15;
+  const beltCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(0.03, -0.17, 0.045),
+    new THREE.Vector3(0.07, -0.35, 0.13),
+    new THREE.Vector3(0.108, -0.43, 0.26),
+  ]);
 
-    // Patrone: quer liegender Zylinder, Spitze nach vorne
-    const cartridge = cylinder(0.019, 0.019, 0.07, materials.brass, 8);
-    cartridge.position.set(x, y, z);
-    root.add(cartridge);
+  const beltLinks: THREE.Object3D[] = [];
+  const linkTangent = new THREE.Vector3();
+  const linkDown = new THREE.Vector3(0, -1, 0);
+  const linkQuaternion = new THREE.Quaternion();
 
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.019, 0.032, 8), materials.brass);
-    tip.rotation.x = -Math.PI / 2;
-    tip.position.set(x, y, z - 0.05);
-    root.add(tip);
+  for (let index = 0; index < BELT_LINKS; index += 1) {
+    const t = index / (BELT_LINKS - 1);
+    const link = new THREE.Group();
+    link.position.copy(beltCurve.getPointAt(t));
+    // Die Kette laeuft entlang der Kurve: lokal zeigt -Y weiter zum Ende.
+    beltCurve.getTangentAt(t, linkTangent);
+    linkQuaternion.setFromUnitVectors(linkDown, linkTangent.normalize());
+    link.quaternion.copy(linkQuaternion);
 
-    // Gurtglied darunter haelt die Patronen zusammen
-    const link = box(0.032, 0.03, 0.018, materials.gunmetal);
-    link.position.set(x, y - 0.026, z);
-    root.add(link);
+    // Patrone quer zur Kette (Achse entlang der lokalen Z-Achse)
+    const cartridge = cylinder(0.0185, 0.0185, 0.075, materials.brass, 8);
+    link.add(cartridge);
+
+    const bullet = new THREE.Mesh(new THREE.ConeGeometry(0.0185, 0.032, 8), materials.brass);
+    bullet.rotation.x = -Math.PI / 2;
+    bullet.position.z = -0.052;
+    link.add(bullet);
+
+    // Gurtglied hinter der Patrone haelt sie in der Kette
+    const clamp = box(0.034, 0.034, 0.012, materials.gunmetal);
+    clamp.position.z = 0.018;
+    link.add(clamp);
+
+    beltPivot.add(link);
+    beltLinks.push(link);
   }
 
-  // --- Visier/Zielfernrohr oben -----------------------------------------
+  // --- Ladehebel an der rechten Seite ----------------------------------
+  const charge = new THREE.Group();
+  charge.name = 'chargeHandle';
+  charge.position.set(0.106, 0.088, 0.21);
+  root.add(charge);
+
+  // Schiene, auf der der Hebel laeuft (macht die Bewegung lesbar)
+  const chargeTrack = box(0.016, 0.014, 0.12, materials.polymer);
+  chargeTrack.position.set(0.104, 0.088, 0.21);
+  root.add(chargeTrack);
+
+  const chargeArm = box(0.05, 0.024, 0.03, materials.steel);
+  chargeArm.position.set(0.028, 0, 0);
+  charge.add(chargeArm);
+
+  const chargeKnob = box(0.03, 0.07, 0.06, materials.steel);
+  chargeKnob.position.set(0.06, 0, 0);
+  charge.add(chargeKnob);
+
+  // Auswurfklappe: von hier fliegen die Huelsen nach rechts hinaus
+  const ejectPort = new THREE.Object3D();
+  ejectPort.position.set(0.112, 0.066, -0.16);
+  root.add(ejectPort);
+
+  const ejectLips = box(0.022, 0.034, 0.13, materials.gunmetal);
+  ejectLips.position.set(0.102, 0.064, -0.16);
+  root.add(ejectLips);
+
+  // Dunkler Schlitz in der Klappe - liest sich als Oeffnung
+  const ejectSlot = box(0.008, 0.018, 0.1, materials.polymer);
+  ejectSlot.position.set(0.113, 0.064, -0.16);
+  root.add(ejectSlot);
+
+  // --- Zielfernrohr mit Ringen, Tuermen und Linse ------------------------
   for (const z of [-0.1, 0.09]) {
     const mount = box(0.03, 0.075, 0.03, materials.steel);
     mount.position.set(0, 0.145, z);
     root.add(mount);
   }
 
-  const scope = cylinder(0.045, 0.045, 0.24, materials.gunmetal, 12);
+  // offenes Rohr: die Linsen liegen als Glas in den Enden, sonst deckt der
+  // Zylinderdeckel genau die schimmernde Flaeche ab
+  const scope = cylinder(0.045, 0.045, 0.24, materials.gunmetal, 12, true);
   scope.position.set(0, 0.2, 0);
   root.add(scope);
+
+  // Zwei Montage-Ringe um das Rohr
+  for (const z of [-0.07, 0.075]) {
+    const ring = torus(0.05, 0.011, materials.steel, 16);
+    ring.position.set(0, 0.2, z);
+    root.add(ring);
+  }
 
   const scopeBack = torus(0.045, 0.008, materials.steel, 14);
   scopeBack.position.set(0, 0.2, 0.115);
   root.add(scopeBack);
 
-  const frontLens = new THREE.Mesh(new THREE.CircleGeometry(0.036, 14), materials.lens);
-  frontLens.position.set(0, 0.2, -0.118);
+  // Verstelltuereme: Hoehe oben, Seite rechts
+  const elevationTurret = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.021, 0.021, 0.032, 10),
+    materials.steel
+  );
+  elevationTurret.position.set(0, 0.252, 0.012);
+  root.add(elevationTurret);
+
+  const windageTurret = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.019, 0.019, 0.028, 10),
+    materials.steel
+  );
+  windageTurret.rotation.z = Math.PI / 2;
+  windageTurret.position.set(0.056, 0.2, 0.012);
+  root.add(windageTurret);
+
+  const lensRim = torus(0.037, 0.007, materials.steel, 18);
+  lensRim.position.set(0, 0.2, -0.118);
+  root.add(lensRim);
+
+  const frontLens = new THREE.Mesh(new THREE.CircleGeometry(0.036, 18), materials.lens);
+  frontLens.position.set(0, 0.2, -0.121);
   frontLens.rotation.y = Math.PI;
   root.add(frontLens);
+
+  // Okular: dieselbe schimmernde Glasflaeche von hinten - in der Egoansicht
+  // schaut der Spieler genau darauf.
+  const rearLens = new THREE.Mesh(new THREE.CircleGeometry(0.031, 18), materials.lens);
+  rearLens.position.set(0, 0.2, 0.117);
+  root.add(rearLens);
 
   // --- Griff, Abzug, Kolben ---------------------------------------------
   const grip = box(0.075, 0.2, 0.11, materials.polymer);
@@ -1272,9 +1378,42 @@ function buildLmg(materials: WeaponMaterials): WeaponModel {
   buttPad.position.set(0, -0.02, 0.61);
   root.add(buttPad);
 
+  // --- Abgestufte Muendungsbremse ---------------------------------------
+  // Drei Ringe werden nach vorne kleiner, dazwischen liegen die seitlichen
+  // Auslassschlitze - von der Seite die typische Stufenform.
+  const brakeSteps: Array<[number, number, boolean]> = [
+    [0.058, 0.032, false],
+    [0.05, 0.026, true],
+    [0.056, 0.03, false],
+    [0.045, 0.026, true],
+    [0.038, 0.022, false],
+  ];
+  let brakeZ = -0.948;
+  for (const [radius, length, bright] of brakeSteps) {
+    const step = cylinder(
+      radius,
+      radius * 1.06,
+      length,
+      bright ? materials.steel : materials.gunmetal,
+      12
+    );
+    step.position.set(0, 0, brakeZ);
+    root.add(step);
+    brakeZ -= length * 0.94;
+  }
+
+  // Seitliche Auslassschlitze, sichtbar ueber den Ringdurchmesser hinaus
+  for (const side of [-1, 1] as const) {
+    for (let index = 0; index < 3; index += 1) {
+      const slot = box(0.02, 0.03, 0.016, materials.polymer);
+      slot.position.set(side * 0.048, 0, -0.958 - index * 0.026);
+      root.add(slot);
+    }
+  }
+
   // --- Muendung ---------------------------------------------------------
   const muzzle = new THREE.Object3D();
-  muzzle.position.set(0, 0, -0.95);
+  muzzle.position.set(0, 0, -1.02);
   root.add(muzzle);
 
   const flash = buildFlash(materials, muzzleFlashColor('lmg'), 1.25);
@@ -1298,6 +1437,12 @@ function buildLmg(materials: WeaponMaterials): WeaponModel {
     boltTravel: 0,
     warhead: null,
     core: null,
+    belt: { pivot: beltPivot, links: beltLinks },
+    charge,
+    chargeRestZ: 0.16,
+    chargeTravel: 0.085,
+    lens: materials.lens,
+    ejectPort,
   };
 }
 

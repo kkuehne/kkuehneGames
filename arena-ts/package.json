@@ -23,6 +23,7 @@
     "test:ammo": "tsx --tsconfig ./tsconfig.base.json scripts/ammo.test.ts",
     "test:slots": "tsx --tsconfig ./tsconfig.base.json scripts/weapons-slots.test.ts",
     "test:loadout": "tsx --tsconfig ./tsconfig.base.json scripts/weapon-loadout.test.ts",
+    "test:anim": "tsx --tsconfig ./tsconfig.base.json scripts/weapon-animator.test.ts",
     "test:ammo-live": "node scripts/ammo-live-smoke.mjs",
     "test:weapons": "node scripts/weapons-smoke.mjs",
     "test:ramp": "tsx --tsconfig ./tsconfig.base.json scripts/ramp-math.test.ts",
@@ -51,6 +52,7 @@
   "devDependencies": {
     "colyseus.js": "^0.16.0",
     "concurrently": "^9.1.2",
+    "three": "^0.169.0",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   }
