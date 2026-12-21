@@ -160,6 +160,18 @@ Beim **Drücken** wird der Wunsch immer aus dem **aktuellen Blick** neu
 berechnet (Rampe: 25°-Regel, sonst Hysterese) — ein alter Zustand kann also
 nicht in den nächsten Klick „hineinfrieren".
 
+### Schonzeit und Teilwechsel im Zug
+
+- **160 ms Schonzeit** (`BUILD_GRACE_MS`): Die Vorschau steht sofort, gebaut
+  wird erst nach dem Drücken + 160 ms. Ein **schneller Klick** (< 160 ms) ohne
+  Mausrad-Drehung baut beim Loslassen genau einmal.
+- **Mausrad im Zug = reine Auswahl** (`isSelectingPiece`): Das Teil wechselt
+  sofort (Wand → Boden → Rampe), aber es wird **nichts** platziert — auch nicht
+  beim Loslassen. Erst der nächste Rechtsklick baut wieder.
+
+Damit setzt niemand aus Versehen das alte Teil, während er nur das nächste
+auswählen will.
+
 ### Raster-Hysterese (0,35 m)
 
 `SNAP_HYSTERESIS = 0.35`: Ein Feldwechsel passiert erst, wenn der Zielpunkt

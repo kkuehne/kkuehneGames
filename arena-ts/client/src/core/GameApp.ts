@@ -2347,6 +2347,12 @@ export class GameApp {
       return;
     }
 
+    // Reine Auswahl (Mausrad im Zug): nichts bauen, bis neu gedrueckt wird
+    if (this.buildController.isSelectingPiece) {
+      this.turboBuildAt = 0;
+      return;
+    }
+
     const network = this.network;
     const me = network?.state?.players.get(network?.sessionId ?? '');
     if (!me?.alive || network?.state?.matchPhase === 'ended') {
@@ -2355,8 +2361,22 @@ export class GameApp {
     }
 
     const now = performance.now();
-    if (this.turboBuildAt === 0) {
-      // Der Klick selbst hat schon gebaut - der naechste Takt ist in 85 ms.
+
+    // Schonzeit nach dem Druecken: Vorschau steht, gebaut wird nach 160 ms.
+    if (!this.buildController.hasBuiltInStroke) {
+      if (!this.buildController.wantsBuild(now)) return;
+
+      const target = this.buildController.computeTarget(
+        this.position,
+        input.yaw,
+        input.pitch,
+        this.buildReach(),
+        this.buildNeighbourhood()
+      );
+      if (!this.canBuildTarget(target)) return;
+      if (!this.placeBuild(true)) return;
+
+      this.buildController.markBuilt();
       this.turboBuildAt = now;
       return;
     }
@@ -2467,16 +2487,21 @@ export class GameApp {
    */
   private buildStart = (): void => {
     this.audio.ensure();
-    // Bau-Strich-Sperre: Runterbau-Wunsch und Hauptrichtung einfrieren
+    // Bau-Strich-Sperre: Runterbau-Wunsch und Hauptrichtung einfrieren.
+    // Gebaut wird erst nach der Schonzeit (160 ms) - wer in der Zwischenzeit
+    // am Mausrad dreht, wollte nur das Teil wechseln.
     this.buildController.beginStroke();
     this.buildHeld = true;
-    this.placeBuild(true);
-    this.turboBuildAt = performance.now();
+    this.turboBuildAt = 0;
     this.hud.setBuildHint(this.buildController.pieceName, true);
   };
 
   /** Rechtsklick losgelassen: Turbo-Bau endet, das Gebaute bleibt stehen. */
   private buildEnd = (): void => {
+    // Schneller Klick ohne Mausrad-Drehung: genau einmal bauen
+    if (this.buildHeld && this.buildController.shouldBuildOnRelease()) {
+      this.placeBuild(true);
+    }
     this.buildController.endStroke();
     if (!this.buildHeld) return;
     this.buildHeld = false;
@@ -2500,9 +2525,9 @@ export class GameApp {
    * baut sie sofort. Ohne Rechtsklick wechselt dasselbe Rad die Waffe.
    */
   private buildCycle = (direction: 1 | -1): void => {
-    this.buildController.cycle(direction);
-    // Neues Teil = neuer Zug: Sperre mit der aktuellen Blickrichtung neu setzen
-    this.buildController.restartStroke();
+    // Mausrad im Zug = reine Auswahl: Teil wechseln, aber nichts bauen, bis die
+    // rechte Maustaste neu gedrueckt wird.
+    this.buildController.cyclePiece(direction);
     this.hud.setBuildHint(this.buildController.pieceName, this.buildHeld);
     this.hud.setStatus(`Bauen: ${this.buildController.pieceName}`);
   };

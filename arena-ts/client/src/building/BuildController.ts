@@ -46,6 +46,14 @@ export interface BuildTarget {
 /** So lange bleibt eine frisch gebaute Zelle (und die Etage darueber) gesperrt. */
 export const BUILD_PLACE_LOCK_MS = 180;
 
+/**
+ * Schonzeit nach dem Druecken der rechten Maustaste (ms).
+ *
+ * Vorschau steht sofort, gebaut wird erst danach. Wer in der Zwischenzeit am
+ * Mausrad dreht, wollte nur das Teil wechseln - nicht das alte setzen.
+ */
+export const BUILD_GRACE_MS = 160;
+
 /** Gespeicherte Auswahl lesen - Unbekanntes wird zur Wand. */
 export function loadSavedBuildPiece(): BuildPieceType {
   try {
@@ -119,6 +127,12 @@ export class BuildController {
   private yaw = 0;
   /** Laeuft gerade ein Zug (rechte Maustaste gedrueckt)? */
   private strokeActive = false;
+  /** Reine Auswahl: Mausrad im Zug - es wird nicht gebaut, bis neu gedrueckt wird */
+  private selectingPiece = false;
+  /** Zeitpunkt des Drueckens (Start der Schonzeit) */
+  private pressedAt = 0;
+  /** Wurde in diesem Zug schon gebaut? (Turbo uebernimmt danach) */
+  private placedInStroke = false;
   /** Im Zug eingefrorener Runterbau-Wunsch */
   private strokeDescend = false;
   /** Im Zug eingefrorene Haupt-Baurichtung (eine Achse) */
@@ -174,8 +188,16 @@ export class BuildController {
    * wieder losgelassen wird. Sonst kippt eine Rampe mitten im Zug zwischen
    * "nach oben" und "nach unten" und man baut zwei Teile ineinander.
    */
-  public beginStroke(): void {
+  public beginStroke(now = performance.now()): void {
     this.strokeActive = true;
+    this.selectingPiece = false;
+    this.placedInStroke = false;
+    this.pressedAt = now;
+    this.freezeStroke();
+  }
+
+  /** Sperren (Richtung, Runterbauen) fuer den laufenden Zug neu setzen. */
+  private freezeStroke(): void {
     // Immer aus dem **aktuellen** Blick neu entscheiden - nicht aus dem
     // gehysteresten Wunsch. Sonst friert ein alter Zustand ein und die Rampe
     // baut beim Runterschauen nach oben.
@@ -187,9 +209,20 @@ export class BuildController {
     this.lastCell = null;
   }
 
+  public get isSelectingPiece(): boolean {
+    return this.selectingPiece;
+  }
+
+  /** Wurde in diesem Zug schon ein Teil platziert? */
+  public get hasBuiltInStroke(): boolean {
+    return this.placedInStroke;
+  }
+
   /** Rechte Maustaste losgelassen (oder Zug abgebrochen). */
   public endStroke(): void {
     this.strokeActive = false;
+    this.selectingPiece = false;
+    this.placedInStroke = false;
     this.strokeDirection = null;
     this.lastCell = null;
   }
@@ -197,7 +230,45 @@ export class BuildController {
   /** Mausrad im Zug: neues Teil, neuer Zug - Sperre neu setzen. */
   public restartStroke(): void {
     if (!this.strokeActive) return;
-    this.beginStroke();
+    this.freezeStroke();
+  }
+
+  /**
+   * Mausrad bei gehaltener rechter Maustaste: **reine Auswahl**.
+   *
+   * Ab hier wird nichts mehr gebaut, bis die Taste losgelassen und neu
+   * gedrueckt wird. Das Teil wechselt sofort (Wand -> Boden -> Rampe).
+   */
+  public cyclePiece(direction: 1 | -1): BuildPieceType {
+    if (this.strokeActive) this.selectingPiece = true;
+    this.cycle(direction);
+    this.restartStroke();
+    return this.pieceType;
+  }
+
+  /**
+   * Soll jetzt gebaut werden? (Schonzeit vorbei, kein Auswahl-Modus)
+   *
+   * Der Aufrufer fragt das pro Frame; ein `true` ist der Bau-Befehl.
+   */
+  public wantsBuild(now = performance.now()): boolean {
+    if (!this.strokeActive || this.selectingPiece || this.placedInStroke) return false;
+    return now - this.pressedAt >= BUILD_GRACE_MS;
+  }
+
+  /**
+   * Beim Loslassen noch bauen? (schneller Klick ohne Mausrad-Drehung)
+   *
+   * Wer die Taste vor Ablauf der Schonzeit loslaesst, hat normal geklickt -
+   * dann wird genau einmal gebaut.
+   */
+  public shouldBuildOnRelease(): boolean {
+    return this.strokeActive && !this.selectingPiece && !this.placedInStroke;
+  }
+
+  /** Ein Teil wurde platziert - der Turbo-Takt uebernimmt. */
+  public markBuilt(): void {
+    this.placedInStroke = true;
   }
 
   /**
