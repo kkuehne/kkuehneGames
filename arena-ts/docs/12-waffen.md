@@ -217,6 +217,27 @@ roughness 0,18). Am Gehaeuse sitzen Schraubenkoepfe mit Schlitz und eine fein
 gerippte Picatinny-Schiene - alles je Baugruppe zu einer Geometrie
 verschmolzen.
 
+### Klang (AudioManager)
+
+Das MG hat ein eigenes Synthese-Profil (`client/src/audio/AudioManager.ts`),
+weiterhin ohne Audiodateien:
+
+- **Schuss** (`playLmgShot`, gerufen ueber `shot('lmg')`): Bass-Punch von
+  110 auf 38 Hz, darueber ein kurzer gefilterter Muendungsknall und ein
+  metallisches Verschluss-Klackern bei ~2400 Hz - passend zum Ladehebel.
+  Bei den letzten **acht** Patronen (`LMG_LOW_AMMO`) kommen vier helle
+  Gurt-Tipps dazu: das Magazin meldet sich hoerbar, nicht nur im HUD.
+  Im Offline-Render liegt die Energie in 80-200 ms dann bei rund 2,5x des
+  normalen Schusses.
+- **Nachladen** (`playLmgReload`, ueber `reload('lmg')`): drei Takte -
+  Deckel auf (tiefer Thunk plus Metallschaben), Gurt-Rasseln (14 kurze
+  Klicks zwischen 0,34 und 1,6 s), Deckel zu und Ladehebel durchziehen
+  (~2,0-2,2 s) -, dazu vier kurze Klimperer der ausgeworfenen Huelsen.
+
+Die Bausteine (`burstOn`, `punchOn`, `renderLmgShot`, `renderLmgReload`)
+nehmen einen beliebigen `BaseAudioContext` - so laesst sich das Profil mit
+einem `OfflineAudioContext` rendern und pruefen, ohne Lautsprecher.
+
 ### Gurt, Ladehebel und Huelsen
 
 Die Kleinteile stecken in `client/src/weapons/WeaponAnimator.ts` (der

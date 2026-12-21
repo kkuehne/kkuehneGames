@@ -53,7 +53,7 @@ import { LootEntity } from '../entities/LootEntity.ts';
 import { ChestEntity } from '../entities/ChestEntity.ts';
 import { RibbonTrail } from '../effects/RibbonTrail.ts';
 import { VfxManager } from '../effects/VfxManager.ts';
-import { AudioManager } from '../audio/AudioManager.ts';
+import { AudioManager, LMG_LOW_AMMO } from '../audio/AudioManager.ts';
 import { Hud, type ActionHint } from '../ui/Hud.ts';
 import { MatchEndOverlay } from '../ui/MatchEndOverlay.ts';
 import {
@@ -1822,7 +1822,10 @@ export class GameApp {
 
     this.camera3d.onShot(weaponId, stats.recoilKick);
     this.juice.onShot(weaponId);
-    this.audio.shot(weaponId);
+    // MG: die letzten Patronen bekommen ein helleres Gurt-Klappern dazu
+    this.audio.shot(weaponId, {
+      lowAmmo: weaponId === 'lmg' && me.ammo <= LMG_LOW_AMMO,
+    });
     this.flashMuzzle(weaponId);
   };
 

@@ -170,6 +170,223 @@ const RELOADS: Record<WeaponId, Click[]> = {
   ],
 };
 
+/**
+ * Ab dieser Restmunition kommt das Gurt-Klappern dazu ("low ammo").
+ * Der Client liest den Munitionsstand aus dem Schema - die Schwelle liegt
+ * hier, weil sie eine reine Audio-Entscheidung ist.
+ */
+export const LMG_LOW_AMMO = 8;
+
+/** Rausch-Burst an einem beliebigen Kontext (auch OfflineAudioContext). */
+interface BurstOptions {
+  gain: number;
+  duration: number;
+  filter: BiquadFilterType;
+  frequency: number;
+  q: number;
+  /** Anstieg in s; kuerzer = knackiger */
+  attack?: number;
+}
+
+function burstOn(
+  ctx: BaseAudioContext,
+  destination: AudioNode,
+  noise: AudioBuffer,
+  at: number,
+  options: BurstOptions
+): void {
+  const source = ctx.createBufferSource();
+  source.buffer = noise;
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = options.filter;
+  filter.frequency.value = options.frequency;
+  filter.Q.value = options.q;
+
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, at);
+  gain.gain.exponentialRampToValueAtTime(
+    Math.max(0.001, options.gain),
+    at + (options.attack ?? 0.004)
+  );
+  gain.gain.exponentialRampToValueAtTime(0.0001, at + options.duration);
+
+  source.connect(filter).connect(gain).connect(destination);
+  source.start(at);
+  source.stop(at + options.duration + 0.02);
+}
+
+/** Sinus-Punch mit Pitch-Drop (Bass-Lage eines Schusses). */
+function punchOn(
+  ctx: BaseAudioContext,
+  destination: AudioNode,
+  at: number,
+  options: { from: number; to: number; gain: number; duration: number }
+): void {
+  const bass = ctx.createOscillator();
+  bass.type = 'sine';
+  bass.frequency.setValueAtTime(options.from, at);
+  bass.frequency.exponentialRampToValueAtTime(
+    Math.max(20, options.to),
+    at + options.duration * 0.7
+  );
+
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, at);
+  gain.gain.exponentialRampToValueAtTime(options.gain, at + 0.005);
+  gain.gain.exponentialRampToValueAtTime(0.0001, at + options.duration);
+
+  bass.connect(gain).connect(destination);
+  bass.start(at);
+  bass.stop(at + options.duration + 0.02);
+}
+
+/**
+ * Maschinengewehr-Schuss.
+ *
+ * Drei Lagen: ein tiefer Bass-Punch (110 -> 38 Hz), ein kurzer gefilterter
+ * Muendungsknall und ein metallisches Verschluss-Klackern bei ~2400 Hz, das
+ * zum zurueckschnappenden Ladehebel passt. Bei den letzten Patronen kommt ein
+ * helleres Gurt-Klappern dazu - das Signal "Magazin fast leer" hoert man also,
+ * statt es nur im HUD zu lesen.
+ */
+export function renderLmgShot(
+  ctx: BaseAudioContext,
+  destination: AudioNode,
+  noise: AudioBuffer,
+  lowAmmo = false,
+  at = 0
+): void {
+  // 1. Bass-Punch 110 -> 38 Hz
+  punchOn(ctx, destination, at, { from: 110, to: 38, gain: 0.52, duration: 0.13 });
+
+  // 2. Muendungsknall: kurzes, gefiltertes Rauschen
+  burstOn(ctx, destination, noise, at, {
+    gain: 0.22,
+    duration: 0.055,
+    filter: 'bandpass',
+    frequency: 1500,
+    q: 0.9,
+  });
+
+  // 3. Verschluss-Klackern (Ladehebel-Animation): zwei harte Metalltipps
+  burstOn(ctx, destination, noise, at + 0.012, {
+    gain: 0.13,
+    duration: 0.032,
+    filter: 'bandpass',
+    frequency: 2400,
+    q: 6,
+    attack: 0.002,
+  });
+  burstOn(ctx, destination, noise, at + 0.032, {
+    gain: 0.05,
+    duration: 0.02,
+    filter: 'highpass',
+    frequency: 3000,
+    q: 0.8,
+    attack: 0.002,
+  });
+
+  // 4. Gurt-Klappern, wenn nur noch wenige Patronen im Magazin sind:
+  //    vier helle Metalltipps, die aus dem Knall-Ausklang herausstechen.
+  if (!lowAmmo) return;
+
+  for (let hit = 0; hit < 4; hit += 1) {
+    burstOn(ctx, destination, noise, at + 0.06 + hit * 0.035, {
+      gain: 0.13 - hit * 0.02,
+      duration: 0.022,
+      filter: 'bandpass',
+      frequency: 3400 + hit * 300,
+      q: 10,
+      attack: 0.002,
+    });
+  }
+}
+
+/**
+ * Maschinengewehr nachladen: drei Takte plus Huelsen-Klimpern.
+ *
+ * 1. Deckel auf (dumpfer Klack, kurzes Schaben)
+ * 2. Gurt rasselt herein (viele kurze Klicks, 0,35-1,6 s)
+ * 3. Deckel zu, dann Ladehebel durchziehen (zwei harte Metalltipps)
+ * Dazu klimpern die ausgeworfenen Huelsen - die Animation wirft sie ja auch.
+ */
+export function renderLmgReload(
+  ctx: BaseAudioContext,
+  destination: AudioNode,
+  noise: AudioBuffer,
+  at = 0
+): void {
+  // 1. Gehaeusedeckel oeffnen
+  //    Ein kurzer tiefer Thunk gibt dem Takt Koerper, darueber das Metall.
+  punchOn(ctx, destination, at, { from: 92, to: 60, gain: 0.3, duration: 0.09 });
+  burstOn(ctx, destination, noise, at, {
+    gain: 0.3,
+    duration: 0.06,
+    filter: 'lowpass',
+    frequency: 900,
+    q: 0.7,
+  });
+  burstOn(ctx, destination, noise, at + 0.03, {
+    gain: 0.16,
+    duration: 0.09,
+    filter: 'bandpass',
+    frequency: 1800,
+    q: 2.2,
+  });
+
+  // 2. Patronengurt rasselt in die Zufuehrung
+  for (let link = 0; link < 14; link += 1) {
+    const tickAt = at + 0.34 + link * 0.078;
+    burstOn(ctx, destination, noise, tickAt, {
+      gain: 0.11 + Math.random() * 0.06,
+      duration: 0.022,
+      filter: 'bandpass',
+      frequency: 2500 + Math.random() * 900,
+      q: 8,
+      attack: 0.002,
+    });
+  }
+
+  // 3. Deckel zuschlagen, Ladehebel durchziehen
+  punchOn(ctx, destination, at + 1.9, { from: 84, to: 52, gain: 0.34, duration: 0.1 });
+  burstOn(ctx, destination, noise, at + 1.92, {
+    gain: 0.34,
+    duration: 0.07,
+    filter: 'lowpass',
+    frequency: 1200,
+    q: 0.6,
+  });
+  burstOn(ctx, destination, noise, at + 2.04, {
+    gain: 0.27,
+    duration: 0.04,
+    filter: 'bandpass',
+    frequency: 2400,
+    q: 7,
+    attack: 0.002,
+  });
+  burstOn(ctx, destination, noise, at + 2.16, {
+    gain: 0.23,
+    duration: 0.045,
+    filter: 'bandpass',
+    frequency: 2050,
+    q: 6,
+    attack: 0.002,
+  });
+
+  // Huelsen klimpern kurz nach dem Auswurf
+  for (let casing = 0; casing < 4; casing += 1) {
+    burstOn(ctx, destination, noise, at + 2.0 + casing * 0.085, {
+      gain: 0.075 - casing * 0.008,
+      duration: 0.055,
+      filter: 'bandpass',
+      frequency: 4200 + Math.random() * 2000,
+      q: 12,
+      attack: 0.002,
+    });
+  }
+}
+
 export class AudioManager {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -221,13 +438,42 @@ export class AudioManager {
     this.minigun.hiss();
   }
 
-  // --- Schuss -------------------------------------------------------------
+  // --- Maschinengewehr ----------------------------------------------------
 
-  /** Schuss mit Bass-Punch (Pitch-Drop) und Knall. */
-  public shot(weaponId: WeaponId): void {
+  /**
+   * Schuss des MGs: Bass-Punch, Knall, Verschluss-Klackern - und bei den
+   * letzten Patronen das hellere Gurt-Klappern (siehe `renderLmgShot`).
+   */
+  public playLmgShot(lowAmmo = false): void {
     const ctx = this.ctx;
     const master = this.master;
     if (!ctx || !master) return;
+
+    renderLmgShot(ctx, master, this.getNoiseBuffer(), lowAmmo, ctx.currentTime);
+  }
+
+  /** Nachladen des MGs: Deckel, Gurt-Rasseln, Deckel zu, Huelsen-Klimpern. */
+  public playLmgReload(): void {
+    const ctx = this.ctx;
+    const master = this.master;
+    if (!ctx || !master) return;
+
+    renderLmgReload(ctx, master, this.getNoiseBuffer(), ctx.currentTime);
+  }
+
+  // --- Schuss -------------------------------------------------------------
+
+  /** Schuss mit Bass-Punch (Pitch-Drop) und Knall. */
+  public shot(weaponId: WeaponId, options?: { lowAmmo?: boolean }): void {
+    const ctx = this.ctx;
+    const master = this.master;
+    if (!ctx || !master) return;
+
+    // Das MG hat ein eigenes, dreilagiges Profil
+    if (weaponId === 'lmg') {
+      this.playLmgShot(options?.lowAmmo === true);
+      return;
+    }
 
     const profile = SHOTS[weaponId] ?? SHOTS.pistol;
     const now = ctx.currentTime;
@@ -278,6 +524,11 @@ export class AudioManager {
     const ctx = this.ctx;
     const master = this.master;
     if (!ctx || !master) return;
+
+    if (weaponId === 'lmg') {
+      this.playLmgReload();
+      return;
+    }
 
     const clicks = RELOADS[weaponId] ?? RELOADS.pistol;
     const now = ctx.currentTime;
@@ -438,22 +689,7 @@ export class AudioManager {
     const master = this.master;
     if (!ctx || !master) return;
 
-    const source = ctx.createBufferSource();
-    source.buffer = this.getNoiseBuffer();
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = options.filter;
-    filter.frequency.value = options.frequency;
-    filter.Q.value = options.q;
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, at);
-    gain.gain.exponentialRampToValueAtTime(Math.max(0.001, options.gain), at + 0.004);
-    gain.gain.exponentialRampToValueAtTime(0.0001, at + options.duration);
-
-    source.connect(filter).connect(gain).connect(master);
-    source.start(at);
-    source.stop(at + options.duration + 0.02);
+    burstOn(ctx, master, this.getNoiseBuffer(), at, options);
   }
 
   /** Ein Rauschpuffer fuer alle Klaenge (1 s, weiss). */
