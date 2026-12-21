@@ -142,12 +142,20 @@ check('hohe Kante zeigt zum Spieler (yaw 0 -> 180)', down.rotationY === 180, Str
 const downAtThreshold = snapBuildTarget('ramp', aim(8, -RAMP_DOWN_DEG));
 check('genau -30 Grad gilt als steil', downAtThreshold.rampDown === true, String(downAtThreshold.gridY));
 
+// Rampen kippen schon ab 25 Grad in die Abwaerts-Richtung (RAMP_DESCEND_DEG):
+// wer nach unten schaut, will runter.
 const gentle = snapBuildTarget('ramp', aim(8, -29));
-check('bei -29 Grad bleibt die Rampe auf eigener Etage', gentle.gridY === 2, String(gentle.gridY));
+check(
+  'bei -29 Grad fuehrt die Rampe schon hinunter',
+  gentle.gridY === 1 && gentle.descend === true,
+  `${gentle.gridY} / descend ${gentle.descend}`
+);
+
+const flatRamp = snapBuildTarget('ramp', aim(8, -20));
 check(
   'bei flachem Blick fuehrt die Rampe nach vorn hinauf (yaw 0 -> 0)',
-  gentle.rotationY === rampUpRotation(0) && gentle.rampDown === false,
-  String(gentle.rotationY)
+  flatRamp.gridY === 2 && flatRamp.rotationY === rampUpRotation(0) && flatRamp.rampDown === false,
+  `${flatRamp.gridY} / ${flatRamp.rotationY}`
 );
 
 const downEast = snapBuildTarget('ramp', aim(8, -45, 0, 0, Math.PI / 2));

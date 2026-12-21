@@ -102,6 +102,12 @@ Zeigt der Blick **steiler als 30° nach unten** (`RAMP_DOWN_DEG`) und steht der
 Spieler auf festem Grund, rastet **jedes Bauteil** eine Etage tiefer ein
 (`gridY - 1`) und hängt an seiner Kante:
 
+**Rampen sind der Abgang** und haben deshalb eine eigene, niedrigere Schwelle:
+ab **25°** Blick nach unten (`RAMP_DESCEND_DEG`) führen sie **zwingend**
+hinunter — ohne dass der Spieler fest stehen muss. Ihre hohe Kante endet bündig
+auf seiner Standhöhe, die niedrige 4 m darunter. Die „Trittbrett"-Regel auf
+Standhöhe gilt nur für **Bodenplatten**, nie für Rampen.
+
 | Teil | Was passiert |
 | --- | --- |
 | **Rampe** | hohe Kante auf Spielerebene, niedrige 4 m darunter (`rampDownRotation`) — man läuft vom Turm hinunter |
@@ -149,6 +155,10 @@ wird (`BuildController.beginStroke()`):
 
 Beides reist in den Blickdaten (`descend`, `strokeDirection`) mit — der Server
 rechnet dasselbe Feld, Vorschau und Bauteil bleiben beieinander.
+
+Beim **Drücken** wird der Wunsch immer aus dem **aktuellen Blick** neu
+berechnet (Rampe: 25°-Regel, sonst Hysterese) — ein alter Zustand kann also
+nicht in den nächsten Klick „hineinfrieren".
 
 ### Raster-Hysterese (0,35 m)
 

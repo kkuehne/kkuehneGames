@@ -52,6 +52,16 @@ export const FLOOR_LOOK_UP_DEG = 25;
 export const RAMP_DOWN_DEG = 30;
 
 /**
+ * Blick nach unten, ab dem eine Rampe **zwingend** hinunterfuehrt (Grad).
+ *
+ * Rampen sind der Abgang: wer nach unten schaut, will runter. Deshalb liegt
+ * ihre Schwelle niedriger als die der Abbruchkante und sie braucht keinen
+ * festen Stand - eine nach oben zeigende Rampe beim Blick nach unten war genau
+ * der Fehler.
+ */
+export const RAMP_DESCEND_DEG = 25;
+
+/**
  * So nah muss der Spieler an der Rampenoberkante stehen, damit eine Bodenplatte
  * ueber der Rampe auf der naechsten Etage einrastet (Meter).
  */
@@ -69,6 +79,7 @@ const DEG = Math.PI / 180;
 const STEEP_DOWN_RAD = FLOOR_STEEP_DOWN_DEG * DEG;
 const LOOK_UP_RAD = FLOOR_LOOK_UP_DEG * DEG;
 const RAMP_DOWN_RAD = RAMP_DOWN_DEG * DEG;
+const RAMP_DESCEND_RAD = RAMP_DESCEND_DEG * DEG;
 const HALF_PI = Math.PI / 2;
 
 export interface BuildAim {
@@ -369,10 +380,14 @@ export function snapBuildTarget(
   const canDescend = feetLevelOf(aim.feetY) - 1 >= 0;
   const steepDown = pitchUp <= -RAMP_DOWN_RAD && canDescend;
   const grounded = aim.grounded === true;
-  // Der Client schickt seine (gehystereste) Entscheidung mit; ohne sie gilt
+  // Rampen sind der Abgang: ab 25 Grad Blick nach unten geht es **zwingend**
+  // hinunter (ohne festen Stand, denn wer schaut schon nach unten und will
+  // hochbauen). Alle anderen Teile brauchen den festen Stand.
+  const rampDownWish = pitchUp <= -RAMP_DESCEND_RAD && canDescend;
+  // Der Client schickt seine Entscheidung mit (Bau-Strich-Sperre); ohne sie gilt
   // die reine Blickregel - so verhalten sich Bots und alte Clients wie bisher.
-  const descending =
-    canDescend && (aim.descend ?? (steepDown && (pieceType === 'ramp' || grounded)));
+  const fallback = pieceType === 'ramp' ? rampDownWish : steepDown && grounded;
+  const descending = canDescend && (aim.descend ?? fallback);
 
   if (pieceType === 'floor') {
     targetX = aimX;

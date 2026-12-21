@@ -32,6 +32,7 @@ import {
   dominantBuildDirection,
   floorLevelForAim,
   normalizeBuildAim,
+  rampDownRotation,
   snapBuildTarget,
   worldToGridHysteresis,
   type BuildAim,
@@ -104,6 +105,46 @@ check('am Rampenfuss bleibt die Platte auf Etage 0', rampFoot.gridY === 0, Strin
 const rounded = Math.round((2 + EYE) / GRID_SIZE);
 check('Rundung entspricht Math.round(aimY / GRID_HEIGHT)',
   floorLevelForAim(0, 2 + EYE, 2) === rounded, String(rounded));
+
+console.log('');
+console.log('Bau-Snapping: Rampe beim Runterschauen');
+console.log('');
+
+// Blick 40 Grad nach unten auf Etage 2 (Fuesse 8,0 m): die Rampe muss eine
+// Etage tiefer haengen und um 180 Grad vom Spieler weg zeigen - die Oberkante
+// endet buendig auf seiner Standhoehe.
+{
+  const down40 = snapBuildTarget('ramp', aim(8, -40));
+  check(
+    'bei -40 Grad rastet die Rampe auf gridY - 1',
+    down40.gridY === 1 && down40.descend === true && down40.rampDown === true,
+    `${down40.gridY} / descend ${down40.descend}`
+  );
+  check(
+    'und zeigt um 180 Grad vom Spieler weg',
+    down40.rotationY === 180 && down40.rotationY === rampDownRotation(0),
+    String(down40.rotationY)
+  );
+  check(
+    'ihre Oberkante endet auf Standhoehe',
+    near(GRID_SIZE * down40.gridY + GRID_SIZE, 8),
+    String(GRID_SIZE * down40.gridY + GRID_SIZE)
+  );
+
+  const side40 = snapBuildTarget('ramp', aim(8, -40, 0, 0, Math.PI / 2));
+  check(
+    'auch seitlich gedreht zeigt sie vom Spieler weg (270 Grad, ein Feld nach -X)',
+    side40.rotationY === 270 && side40.gridX === -1,
+    `${side40.rotationY} / x=${side40.gridX}`
+  );
+
+  const shallow = snapBuildTarget('ramp', aim(8, -24));
+  check(
+    'bei -24 Grad fuehrt sie noch nach oben (eigene Etage)',
+    shallow.gridY === 2 && shallow.descend === false && shallow.rampDown === false,
+    `${shallow.gridY} / descend ${shallow.descend}`
+  );
+}
 
 console.log('');
 console.log('Bau-Snapping: Hysterese an der Rasterkante');

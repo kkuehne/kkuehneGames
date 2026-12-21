@@ -12,6 +12,7 @@ import {
 } from '@arena/shared/building/BuildingConfig';
 import {
   BUILD_AIM_DISTANCE,
+  RAMP_DESCEND_DEG,
   dominantBuildDirection,
   snapBuildTarget,
   type BuildAim,
@@ -112,6 +113,8 @@ export class BuildController {
   /** Wunsch, der gerade auf seine Haltezeit wartet */
   private pendingDescend: boolean | null = null;
   private pendingSince = 0;
+  /** Blick nach unten in rad (positiv nach unten, wie im InputController) */
+  private pitchDown = 0;
   /** Zuletzt gesehene Blickrichtung (fuer die Haupt-Baurichtung im Zug) */
   private yaw = 0;
   /** Laeuft gerade ein Zug (rechte Maustaste gedrueckt)? */
@@ -138,6 +141,7 @@ export class BuildController {
   ): void {
     this.grounded = grounded;
     this.yaw = yaw;
+    this.pitchDown = pitch;
 
     // Wunsch von diesem Frame: an nur auf festem Grund und steil genug,
     // aus bei flachem Blick oder ohne Grund - dazwischen bleibt es, wie es ist.
@@ -172,7 +176,13 @@ export class BuildController {
    */
   public beginStroke(): void {
     this.strokeActive = true;
-    this.strokeDescend = this.descendLatch;
+    // Immer aus dem **aktuellen** Blick neu entscheiden - nicht aus dem
+    // gehysteresten Wunsch. Sonst friert ein alter Zustand ein und die Rampe
+    // baut beim Runterschauen nach oben.
+    this.strokeDescend =
+      this.pieceType === 'ramp'
+        ? this.pitchDown >= (RAMP_DESCEND_DEG * Math.PI) / 180
+        : this.descendLatch;
     this.strokeDirection = dominantBuildDirection(this.yaw);
     this.lastCell = null;
   }
@@ -238,6 +248,11 @@ export class BuildController {
    * die gemeinsame Funktion rechnet positiv nach oben.
    */
   public computeAim(position: THREE.Vector3, yaw: number, pitch: number): BuildAim {
+    // Rampen richten sich direkt am Blick aus (ab 25 Grad geht es hinunter),
+    // Boden und Wand behalten die Hysterese gegen das Zittern.
+    const rampDown = pitch >= (RAMP_DESCEND_DEG * Math.PI) / 180;
+    const freeDescend = this.pieceType === 'ramp' ? rampDown : this.descendLatch;
+
     return {
       feetX: position.x,
       feetY: position.y,
@@ -246,7 +261,7 @@ export class BuildController {
       pitchUp: -pitch,
       grounded: this.grounded,
       // Im Zug bleibt die Entscheidung vom Druecken stehen
-      descend: this.strokeActive ? this.strokeDescend : this.descendLatch,
+      descend: this.strokeActive ? this.strokeDescend : freeDescend,
       strokeDirection: this.strokeActive ? this.strokeDirection ?? undefined : undefined,
       snapFrom: this.lastCell ?? undefined,
     };
