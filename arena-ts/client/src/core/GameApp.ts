@@ -2361,8 +2361,8 @@ export class GameApp {
       return;
     }
 
-    // Reine Auswahl (Mausrad im Zug): nichts bauen, bis neu gedrueckt wird
-    if (this.buildController.isSelectingPiece) {
+    // Mausrad im Zug = nur Auswahl: nichts bauen, bis neu gedrueckt wird
+    if (this.buildController.didScrollWhileHolding) {
       this.turboBuildAt = 0;
       return;
     }

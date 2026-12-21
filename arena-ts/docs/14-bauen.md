@@ -162,12 +162,15 @@ nicht in den nächsten Klick „hineinfrieren".
 
 ### Schonzeit und Teilwechsel im Zug
 
-- **160 ms Schonzeit** (`BUILD_GRACE_MS`): Die Vorschau steht sofort, gebaut
-  wird erst nach dem Drücken + 160 ms. Ein **schneller Klick** (< 160 ms) ohne
-  Mausrad-Drehung baut beim Loslassen genau einmal.
-- **Mausrad im Zug = reine Auswahl** (`isSelectingPiece`): Das Teil wechselt
-  sofort (Wand → Boden → Rampe), aber es wird **nichts** platziert — auch nicht
-  beim Loslassen. Erst der nächste Rechtsklick baut wieder.
+- **mousedown** blendet nur die Vorschau ein (`didScrollWhileHolding = false`) —
+  gebaut wird noch nichts.
+- **Turbo erst nach 240 ms** (`BUILD_TURBO_DELAY_MS`) Halten **ohne**
+  Mausrad-Drehung. Wer früher loslässt, hat normal geklickt und baut beim
+  **mouseup** genau ein Teil.
+- **Mausrad im Zug = nur Auswahl** (`didScrollWhileHolding = true`): Das Teil
+  wechselt sofort (Wand → Boden → Rampe), aber es wird in diesem Zug
+  **garantiert nichts** gebaut — auch nicht beim Loslassen. Erst der nächste
+  Rechtsklick baut das vorgewählte Teil.
 
 Damit setzt niemand aus Versehen das alte Teil, während er nur das nächste
 auswählen will.

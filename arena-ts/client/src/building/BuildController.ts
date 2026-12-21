@@ -47,12 +47,14 @@ export interface BuildTarget {
 export const BUILD_PLACE_LOCK_MS = 180;
 
 /**
- * Schonzeit nach dem Druecken der rechten Maustaste (ms).
+ * So lange muss die rechte Maustaste **ohne Mausrad-Drehung** gehalten werden,
+ * bevor der Turbo-Bau startet (ms).
  *
- * Vorschau steht sofort, gebaut wird erst danach. Wer in der Zwischenzeit am
- * Mausrad dreht, wollte nur das Teil wechseln - nicht das alte setzen.
+ * Vorschau steht sofort; wer frueher loslaesst, baut genau ein Teil. Wer am
+ * Mausrad dreht, baut in diesem Zug gar nichts - das neue Teil ist nur
+ * vorgewaehlt.
  */
-export const BUILD_GRACE_MS = 160;
+export const BUILD_TURBO_DELAY_MS = 240;
 
 /** Gespeicherte Auswahl lesen - Unbekanntes wird zur Wand. */
 export function loadSavedBuildPiece(): BuildPieceType {
@@ -127,9 +129,15 @@ export class BuildController {
   private yaw = 0;
   /** Laeuft gerade ein Zug (rechte Maustaste gedrueckt)? */
   private strokeActive = false;
-  /** Reine Auswahl: Mausrad im Zug - es wird nicht gebaut, bis neu gedrueckt wird */
-  private selectingPiece = false;
-  /** Zeitpunkt des Drueckens (Start der Schonzeit) */
+  /**
+   * Wurde in diesem Zug am Mausrad gedreht?
+   *
+   * Dann wird **garantiert nichts** gebaut: das neue Teil ist nur vorgewaehlt,
+   * gebaut wird erst beim naechsten Druecken. Das ist der Unterschied zwischen
+   * "ich will bauen" und "ich will nur das Teil wechseln".
+   */
+  private scrolledWhileHolding = false;
+  /** Zeitpunkt des Drueckens (Start der Turbo-Verzoegerung) */
   private pressedAt = 0;
   /** Wurde in diesem Zug schon gebaut? (Turbo uebernimmt danach) */
   private placedInStroke = false;
@@ -190,7 +198,8 @@ export class BuildController {
    */
   public beginStroke(now = performance.now()): void {
     this.strokeActive = true;
-    this.selectingPiece = false;
+    // Jeder neue Zug startet ohne Mausrad-Drehung: erst dann darf gebaut werden
+    this.scrolledWhileHolding = false;
     this.placedInStroke = false;
     this.pressedAt = now;
     this.freezeStroke();
@@ -209,8 +218,9 @@ export class BuildController {
     this.lastCell = null;
   }
 
-  public get isSelectingPiece(): boolean {
-    return this.selectingPiece;
+  /** Wurde in diesem Zug am Mausrad gedreht? Dann wird nichts gebaut. */
+  public get didScrollWhileHolding(): boolean {
+    return this.scrolledWhileHolding;
   }
 
   /** Wurde in diesem Zug schon ein Teil platziert? */
@@ -221,7 +231,7 @@ export class BuildController {
   /** Rechte Maustaste losgelassen (oder Zug abgebrochen). */
   public endStroke(): void {
     this.strokeActive = false;
-    this.selectingPiece = false;
+    this.scrolledWhileHolding = false;
     this.placedInStroke = false;
     this.strokeDirection = null;
     this.lastCell = null;
@@ -234,36 +244,37 @@ export class BuildController {
   }
 
   /**
-   * Mausrad bei gehaltener rechter Maustaste: **reine Auswahl**.
+   * Mausrad bei gehaltener rechter Maustaste: **nur Auswahl**.
    *
    * Ab hier wird nichts mehr gebaut, bis die Taste losgelassen und neu
    * gedrueckt wird. Das Teil wechselt sofort (Wand -> Boden -> Rampe).
    */
   public cyclePiece(direction: 1 | -1): BuildPieceType {
-    if (this.strokeActive) this.selectingPiece = true;
+    if (this.strokeActive) this.scrolledWhileHolding = true;
     this.cycle(direction);
     this.restartStroke();
     return this.pieceType;
   }
 
   /**
-   * Soll jetzt gebaut werden? (Schonzeit vorbei, kein Auswahl-Modus)
+   * Soll jetzt der Turbo-Bau starten?
    *
-   * Der Aufrufer fragt das pro Frame; ein `true` ist der Bau-Befehl.
+   * Erst nach `BUILD_TURBO_DELAY_MS` (240 ms) Halten **ohne** Mausrad-Drehung.
+   * Der Aufrufer fragt das pro Frame; ein `true` ist der erste Bau-Befehl.
    */
   public wantsBuild(now = performance.now()): boolean {
-    if (!this.strokeActive || this.selectingPiece || this.placedInStroke) return false;
-    return now - this.pressedAt >= BUILD_GRACE_MS;
+    if (!this.strokeActive || this.scrolledWhileHolding || this.placedInStroke) return false;
+    return now - this.pressedAt >= BUILD_TURBO_DELAY_MS;
   }
 
   /**
-   * Beim Loslassen noch bauen? (schneller Klick ohne Mausrad-Drehung)
+   * Beim Loslassen noch bauen? (Klick ohne Mausrad-Drehung)
    *
-   * Wer die Taste vor Ablauf der Schonzeit loslaesst, hat normal geklickt -
-   * dann wird genau einmal gebaut.
+   * Wer die Taste vor Ablauf der 240 ms loslaesst, hat normal geklickt - dann
+   * wird genau einmal gebaut. Nach einer Mausrad-Drehung wird **nie** gebaut.
    */
   public shouldBuildOnRelease(): boolean {
-    return this.strokeActive && !this.selectingPiece && !this.placedInStroke;
+    return this.strokeActive && !this.scrolledWhileHolding && !this.placedInStroke;
   }
 
   /** Ein Teil wurde platziert - der Turbo-Takt uebernimmt. */
