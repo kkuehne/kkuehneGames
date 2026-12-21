@@ -202,10 +202,18 @@ mit Korken.
 
 ### Oberflaeche
 
+Die Silhouette folgt der Vorlage: **abgerundetes Gehaeuse** (Gehaeuse,
+Deckel und Pistolengriff als RoundedBoxGeometry mit Radius 25 mm), ein
+**runder Kuehlmantel** um den Lauf mit fuenf dunklen Lueftungsringen und eine
+**geschwungene Schulterstuetze** - ein 2D-Profil (Wangenauflage, Ruecken,
+Unterseite als Quadratics), das mit Bevel in die Breite extrudiert wird,
+statt eines geraden Kastens. Die Rundungen brechen das Licht weich.
+
 Stahl und Polymer tragen feine prozedurale Karten (Schleiflinien bzw.
-Griffkoernung, siehe *Grafik-Pipeline*), Messing spiegelt hart. Am Gehaeuse
-sitzen Lueftungsschlitze im Handschutz, Schraubenkoepfe mit Schlitz und eine
-fein gerippte Picatinny-Schiene - alles je Baugruppe zu einer Geometrie
+Griffkoernung, siehe *Grafik-Pipeline*); das dunkle Gehaeuse benutzt die
+finer gebuerstete darkSteel-Karte, Messing spiegelt hart (metalness 0,92 /
+roughness 0,18). Am Gehaeuse sitzen Schraubenkoepfe mit Schlitz und eine fein
+gerippte Picatinny-Schiene - alles je Baugruppe zu einer Geometrie
 verschmolzen.
 
 ### Gurt, Ladehebel und Huelsen

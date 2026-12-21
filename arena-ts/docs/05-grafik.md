@@ -86,6 +86,7 @@ Meter ausgelegt, eine Waffe ist deutlich kleiner.
 | --- | --- |
 | rushedSteel | feine waagerechte Schleiflinien, breitere Buendel, stumpfe Gebrauchsspuren, groessere Rauheitsflecken (polierte vs. matte Zonen) |
 | 	acticalPolymer | feine Griffkoernung (2-4 px), Formnaehte, kurze Riefen |
+| darkSteel | dieselbe Buerstung feiner und matter, staerkere Gebrauchsspuren - fuer Gehaeuse und Laufmantel, die fast schwarz sind |
 
 TextureFactory.weaponMaps() zeichnet beide einmal und teilt sie: jede
 WeaponMaterials-Instanz (je Traeger) erzeugt nur eigene Materialien, nicht

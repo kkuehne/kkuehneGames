@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
 
@@ -147,6 +148,7 @@ export class WeaponMaterials {
     // Polymer. Die Materialien bleiben je Traeger eigen (Farbe), die Texturen
     // nicht - sonst haette jeder Spieler seine eigene 512er-Karte.
     const steelMaps = TextureFactory.weaponMaps('steel');
+    const darkSteelMaps = TextureFactory.weaponMaps('darkSteel');
     const polymerMaps = TextureFactory.weaponMaps('polymer');
 
     this.steel = new THREE.MeshStandardMaterial({
@@ -169,10 +171,11 @@ export class WeaponMaterials {
       color: 0x2c333f,
       metalness: 0.82,
       roughness: 0.95,
-      roughnessMap: steelMaps.roughnessMap,
-      bumpMap: steelMaps.bumpMap,
-      bumpScale: steelMaps.bumpScale,
-      map: steelMaps.map,
+      // dunkler, feiner gebuersteter Stahl: eigene Karte mit mehr Struktur
+      roughnessMap: darkSteelMaps.roughnessMap,
+      bumpMap: darkSteelMaps.bumpMap,
+      bumpScale: darkSteelMaps.bumpScale,
+      map: darkSteelMaps.map,
       envMap: env,
       envMapIntensity: 1.0,
     });
@@ -317,6 +320,67 @@ export class WeaponMaterials {
 
 function box(width: number, height: number, depth: number, material: THREE.Material): THREE.Mesh {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+  mesh.castShadow = true;
+  return mesh;
+}
+
+/**
+ * Quader mit weichen Kanten.
+ *
+ * `radius` ist der Kantenradius; er muss kleiner als die halbe kleinste
+ * Kante sein, sonst frisst die Rundung das Bauteil. Das Licht bricht sich auf
+ * der Rundung - genau das laesst ein Gehaeuse wie gefraesten Stahl aussehen
+ * statt wie einen Karton.
+ */
+function roundedBox(
+  width: number,
+  height: number,
+  depth: number,
+  radius: number,
+  material: THREE.Material,
+  segments = 3
+): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new RoundedBoxGeometry(width, height, depth, segments, radius),
+    material
+  );
+  mesh.castShadow = true;
+  return mesh;
+}
+
+/**
+ * Geschwungene Schulterstuetze.
+ *
+ * Das Profil wird als 2D-Kurve gezeichnet (x = laengs, y = hoch), in die
+ * Breite extrudiert und mit einem Bevel versehen - Wangenauflage, Ruecken und
+ * Unterseite laufen dadurch in weichen Kurven statt in Geraden.
+ */
+function curvedStock(materials: WeaponMaterials): THREE.Mesh {
+  const shape = new THREE.Shape();
+  const x0 = 0.3;
+
+  shape.moveTo(x0, 0.055);
+  shape.quadraticCurveTo(x0 + 0.13, 0.088, x0 + 0.24, 0.058); // Wangenauflage
+  shape.quadraticCurveTo(x0 + 0.31, 0.038, x0 + 0.305, -0.03); // Ruecken
+  shape.quadraticCurveTo(x0 + 0.298, -0.088, x0 + 0.235, -0.092); // Kolben unten
+  shape.quadraticCurveTo(x0 + 0.11, -0.128, x0 + 0.015, -0.072); // Unterseite
+  shape.quadraticCurveTo(x0 - 0.012, -0.012, x0, 0.055);
+  shape.closePath();
+
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.1,
+    bevelEnabled: true,
+    bevelThickness: 0.012,
+    bevelSize: 0.012,
+    bevelSegments: 3,
+    curveSegments: 14,
+  });
+
+  // Extrusion laeuft in +Z; gedreht liegt die Dicke in X und das Profil in Z/Y.
+  geometry.rotateY(-Math.PI / 2);
+  geometry.translate(0.05, 0, 0);
+
+  const mesh = new THREE.Mesh(geometry, materials.polymer);
   mesh.castShadow = true;
   return mesh;
 }
@@ -1348,14 +1412,16 @@ function buildLmg(materials: WeaponMaterials): WeaponModel {
   root.position.z = -0.2;
 
   // --- Gehaeuse ----------------------------------------------------------
-  const receiver = box(0.2, 0.2, 0.66, materials.gunmetal);
+  // Gerundete Kanten (Radius 25 mm): das Licht laeuft ueber die Rundung, statt
+  // an einer harten Kante zu brechen.
+  const receiver = roundedBox(0.2, 0.2, 0.66, 0.025, materials.gunmetal, 4);
   receiver.position.set(0, 0, 0.08);
   root.add(receiver);
 
-  const cover = box(0.17, 0.05, 0.5, materials.polymer);
-  cover.position.set(0, 0.12, 0.06);
+  const cover = roundedBox(0.17, 0.06, 0.5, 0.025, materials.polymer, 3);
+  cover.position.set(0, 0.125, 0.06);
   root.add(cover);
-  rail(root, materials.gunmetal, 0.152, -0.08, 9, 0.05, 0.03);
+  rail(root, materials.gunmetal, 0.163, -0.08, 9, 0.05, 0.03);
 
   for (const side of [-1, 1]) {
     const panel = box(0.012, 0.13, 0.34, materials.polymer);
@@ -1363,20 +1429,25 @@ function buildLmg(materials: WeaponMaterials): WeaponModel {
     root.add(panel);
   }
 
-  // --- Handschutz --------------------------------------------------------
-  const handguard = box(0.15, 0.13, 0.3, materials.polymer);
-  handguard.position.set(0, -0.005, -0.36);
-  root.add(handguard);
+  // --- Runder Kuehlmantel um den Lauf ------------------------------------
+  // Offenes Rohr: man sieht den Lauf darin, die dunklen Ringe unterbrechen die
+  // Flaeche und lesen sich als Lueftungsschlitze.
+  const shroud = cylinder(0.088, 0.082, 0.36, materials.gunmetal, 20, true);
+  shroud.position.set(0, 0.004, -0.36);
+  root.add(shroud);
 
-  for (let index = 0; index < 3; index += 1) {
-    const rib = box(0.16, 0.02, 0.03, materials.gunmetal);
-    rib.position.set(0, 0.062, -0.26 - index * 0.09);
-    root.add(rib);
-  }
+  const shroudRear = torus(0.086, 0.009, materials.steel, 20);
+  shroudRear.position.set(0, 0.004, -0.185);
+  root.add(shroudRear);
 
-  // Lueftungsschlitze im Handschutz (Laufmantel) - beidseitig
-  for (const side of [-1, 1] as const) {
-    ventSlots(root, materials, side * 0.077, 0.0, -0.28, 3, 0.062);
+  const shroudFront = torus(0.083, 0.009, materials.steel, 20);
+  shroudFront.position.set(0, 0.004, -0.538);
+  root.add(shroudFront);
+
+  for (let index = 0; index < 5; index += 1) {
+    const ring = torus(0.089, 0.0075, materials.rubber, 20);
+    ring.position.set(0, 0.004, -0.235 - index * 0.062);
+    root.add(ring);
   }
 
   // --- Gestufter Lauf ----------------------------------------------------
@@ -1391,9 +1462,9 @@ function buildLmg(materials: WeaponMaterials): WeaponModel {
     root.add(step);
   }
 
-  // Ring zwischen Handschutz und Lauf in Spielerfarbe
-  const barrelRing = torus(0.058, 0.011, materials.accent, 16);
-  barrelRing.position.set(0, 0, -0.45);
+  // Ring am Kuehlmantel in Spielerfarbe
+  const barrelRing = torus(0.09, 0.011, materials.accent, 20);
+  barrelRing.position.set(0, 0.004, -0.56);
   root.add(barrelRing);
 
   // --- Braunes V-Zweibein unter dem Lauf ---------------------------------
@@ -1573,7 +1644,7 @@ function buildLmg(materials: WeaponMaterials): WeaponModel {
   root.add(rearLens);
 
   // --- Griff, Abzug, Kolben ---------------------------------------------
-  const grip = box(0.075, 0.2, 0.11, materials.polymer);
+  const grip = roundedBox(0.075, 0.2, 0.11, 0.025, materials.polymer, 3);
   grip.position.set(0, -0.17, 0.3);
   grip.rotation.x = -0.18;
   root.add(grip);
@@ -1587,12 +1658,12 @@ function buildLmg(materials: WeaponMaterials): WeaponModel {
   trigger.rotation.x = 0.2;
   root.add(trigger);
 
-  const stock = box(0.1, 0.13, 0.3, materials.polymer);
-  stock.position.set(0, -0.02, 0.45);
+  const stock = curvedStock(materials);
   root.add(stock);
 
-  const buttPad = box(0.108, 0.15, 0.035, materials.rubber);
-  buttPad.position.set(0, -0.02, 0.61);
+  const buttPad = roundedBox(0.104, 0.15, 0.028, 0.012, materials.rubber, 2);
+  buttPad.position.set(0, -0.012, 0.612);
+  buttPad.rotation.x = 0.05;
   root.add(buttPad);
 
   // --- Abgestufte Muendungsbremse ---------------------------------------

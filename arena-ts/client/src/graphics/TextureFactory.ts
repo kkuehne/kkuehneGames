@@ -34,7 +34,7 @@ const SIZE = 512;
  * Die Welt-Texturen sind auf Meter ausgelegt; Waffen sind deutlich kleiner und
  * bekommen eigene, feinere Karten (Schleiflinien, Griffkoernung).
  */
-export type WeaponSurface = 'steel' | 'polymer';
+export type WeaponSurface = 'steel' | 'darkSteel' | 'polymer';
 
 /** Fertige Karten einer Waffenoberflaeche (geteilt, nicht je Waffe neu). */
 export interface WeaponSurfaceMaps {
@@ -766,8 +766,21 @@ function grassTuft(): HTMLCanvasElement {
  * Buerstrich-Richtung), ein paar breitere Buendel und stumpfe
  * Gebrauchsspuren in Hoehe und Rauheit.
  */
-function brushedSteel(): SurfaceCanvases {
-  const rng = mulberry32(0x51a7e);
+interface SteelOptions {
+  seed?: number;
+  /** Kontrast der Schleiflinien (1 = voll) */
+  contrast?: number;
+  /** Grundrauheit: hoeher = matter */
+  roughBase?: number;
+  /** Staerke der groesseren Rauheitsflecken */
+  patch?: number;
+}
+
+function brushedSteel(options: SteelOptions = {}): SurfaceCanvases {
+  const rng = mulberry32(options.seed ?? 0x51a7e);
+  const contrast = options.contrast ?? 1;
+  const roughBase = options.roughBase ?? 92;
+  const patchStrength = options.patch ?? 0.22;
   const color = canvas();
   const height = canvas();
   const roughness = canvas();
@@ -779,7 +792,7 @@ function brushedSteel(): SurfaceCanvases {
   ctx.fillRect(0, 0, SIZE, SIZE);
   hctx.fillStyle = '#808080';
   hctx.fillRect(0, 0, SIZE, SIZE);
-  rctx.fillStyle = '#5c5c5c';
+  rctx.fillStyle = `rgb(${roughBase},${roughBase},${roughBase})`;
   rctx.fillRect(0, 0, SIZE, SIZE);
 
   // Zeile fuer Zeile eine feine Schleiflinie - heller oder dunkler,
@@ -790,11 +803,11 @@ function brushedSteel(): SurfaceCanvases {
     hctx.fillStyle = `rgba(${lineColor},${lineColor},${lineColor},0.55)`;
     hctx.fillRect(0, y, SIZE, 1);
 
-    const shift = 0.03 + rng() * 0.06;
+    const shift = (0.03 + rng() * 0.06) * contrast;
     ctx.fillStyle = tone > 0.5 ? `rgba(255,255,255,${shift})` : `rgba(52,62,76,${shift})`;
     ctx.fillRect(0, y, SIZE, 1);
 
-    const rough = 72 + Math.round(rng() * 46);
+    const rough = roughBase - 20 + Math.round(rng() * 46);
     rctx.fillStyle = `rgba(${rough},${rough},${rough},0.4)`;
     rctx.fillRect(0, y, SIZE, 1);
   }
@@ -863,7 +876,12 @@ function brushedSteel(): SurfaceCanvases {
     const polished = rng() > 0.45;
 
     const blur = rctx.createRadialGradient(x, y, 0, x, y, radius);
-    blur.addColorStop(0, polished ? 'rgba(26,26,26,0.22)' : 'rgba(190,190,190,0.18)');
+    blur.addColorStop(
+      0,
+      polished
+        ? `rgba(26,26,26,${patchStrength})`
+        : `rgba(190,190,190,${patchStrength * 0.82})`
+    );
     blur.addColorStop(1, 'rgba(0,0,0,0)');
     rctx.fillStyle = blur;
     rctx.beginPath();
@@ -941,6 +959,16 @@ function tacticalPolymer(): SurfaceCanvases {
   return { color, height, roughness };
 }
 
+/**
+ * Dunkler Waffenstahl: dieselbe Buerstung, aber feiner im Kontrast, matter
+ * und mit staerkeren Gebrauchsspuren. Fuer Gehaeuse und Laufmantel, die im
+ * Spiel fast schwarz sind - dort braucht es mehr Struktur, damit die
+ * abgerundeten Flaechen nicht zu einer Flaeche verschwimmen.
+ */
+function darkBrushedSteel(): SurfaceCanvases {
+  return brushedSteel({ seed: 0x7c4d1, contrast: 0.78, roughBase: 112, patch: 0.3 });
+}
+
 const BUILDERS: Record<ArenaSurface, () => SurfaceCanvases> = {
   concrete,
   metal,
@@ -992,7 +1020,12 @@ export class TextureFactory {
     const cached = TextureFactory.weaponMaterials.get(kind);
     if (cached) return cached;
 
-    const canvases = kind === 'polymer' ? tacticalPolymer() : brushedSteel();
+    const canvases =
+      kind === 'polymer'
+        ? tacticalPolymer()
+        : kind === 'darkSteel'
+          ? darkBrushedSteel()
+          : brushedSteel();
     const map = texture(canvases.color, THREE.SRGBColorSpace);
     const bumpMap = texture(canvases.height, THREE.NoColorSpace);
     const roughnessMap = texture(canvases.roughness, THREE.NoColorSpace);
@@ -1006,7 +1039,8 @@ export class TextureFactory {
       map,
       bumpMap,
       roughnessMap,
-      bumpScale: kind === 'polymer' ? 0.05 : 0.02,
+      bumpScale:
+        kind === 'polymer' ? 0.05 : kind === 'darkSteel' ? 0.016 : 0.02,
     };
 
     TextureFactory.textures.push(map, bumpMap, roughnessMap);
