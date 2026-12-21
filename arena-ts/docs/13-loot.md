@@ -19,16 +19,17 @@ alle Reichweiten/Timer und die Waffen-Freischaltung als Bitfeld.
   oder nach 30 Schaden durch Treffer. Sie spuckt 2–3 Drops 0,95 m davor aus,
   schließt nach 35 s und ist dann wieder befüllbar.
 - `LootManager` hält Items und Truhen, schreibt `loot`/`chests` ins Schema,
-  prüft jeden Tick die Aufhebe-Reichweite (1,3 m) und füllt drei feste
-  High-Ground-Spawns (Sniper auf der Ostplattform, Minigun auf der
-  Westplattform, Rakete auf der Nordbrücke) alle 22 s nach.
+  prüft jeden Tick die Aufhebe-Reichweite (1,3 m). Waffen kommen **nur noch
+  aus Truhen** (oder von besiegten Gegnern): jede Truhe würfelt ihre Waffe
+  beim Öffnen neu über `rollChestWeapon()` - gewichtet nach Seltenheit
+  (Pistole/Schrot häufig, Sniper/Minigun/Rakete selten).
 
-Die sechs Truhen stehen an festen Plätzen aus `ArenaLayout`: zwei im offenen
+Die Truhen stehen an festen Plätzen aus `ArenaLayout`: zwei im offenen
 Feld (Nord und Süd), je eine auf den Seitenplattformen, eine **versteckt im
 Tunnel** und die **goldene Truhe ganz oben auf dem Wachturm**. Goldene Truhen
-spucken immer drei Drops aus, darunter garantiert zwei Waffen in Legendär.
-Der erste Drop einer normalen Truhe ist ebenfalls immer eine Waffe – eine
-Truhe ohne Waffe wäre eine Enttäuschung.
+spucken immer drei Drops aus, die Waffe darin ist Legendär. Jede normale Truhe
+enthält ebenfalls genau eine Waffe - eine Truhe ohne Waffe wäre eine
+Enttäuschung.
 
 Gefallener Loot ist 0,7 s gesperrt (`armedAt`), damit man ihn sieht statt ihn
 im selben Tick einzusammeln.
@@ -38,7 +39,7 @@ geht an die Lebenspunkte. Der Schild startet bei 0, Loot füllt ihn.
 
 **Waffen**: Beim Spawn und nach jedem Tod gibt es **nur die Spitzhacke**
 (`weaponMask` Bit 64). Jede Schusswaffe kommt aus einer Truhe (dort liegt
-höchstens eine), einem festen Spawn oder von einem besiegten Gegner: der lässt
+höchstens eine, zufällig gewürfelt) oder von einem besiegten Gegner: der lässt
 seine Waffe in der Hand mit Restmunition fallen. Der Server lehnt gesperrte
 Wechsel ab (`weapon-locked`).
 

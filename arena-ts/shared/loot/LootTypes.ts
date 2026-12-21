@@ -99,7 +99,9 @@ export function unlockWeapon(mask: number, id: WeaponId): number {
  * (jede Truhe wuerfelt), die dicken Waffen sind seltener zu finden, weil sie
  * zusaetzlich an festen Spawns stehen.
  */
-export const CHEST_WEAPONS: readonly WeaponId[] = [
+export type ChestWeaponId = Exclude<WeaponId, 'pickaxe'>;
+
+export const CHEST_WEAPONS: readonly ChestWeaponId[] = [
   'pistol',
   'shotgun',
   'blaster',
@@ -108,6 +110,42 @@ export const CHEST_WEAPONS: readonly WeaponId[] = [
   'minigun',
   'rocket',
 ];
+
+/**
+ * Gewichte der Truhen-Waffen.
+ *
+ * Jede Truhe wuerfelt ihre Waffe selbst. Haeufige Waffen (Pistole, Schrot)
+ * kommen oefter, die dicken Waffen seltener - ohne feste Plaetze auf der Karte.
+ * Die Summe ist bewusst frei waehlbar; `rollChestWeapon` normiert sie.
+ */
+export const CHEST_WEAPON_WEIGHTS: Readonly<Record<ChestWeaponId, number>> = {
+  pistol: 24,
+  shotgun: 22,
+  blaster: 18,
+  lmg: 12,
+  sniper: 10,
+  minigun: 8,
+  rocket: 6,
+};
+
+/**
+ * Zufaellige Waffe fuer eine Truhe.
+ *
+ * `random` ist injizierbar, damit Tests mit einem festen Zufallsgenerator
+ * reproduzierbar pruefen koennen. Ohne Argument gilt `Math.random`.
+ */
+export function rollChestWeapon(random: () => number = Math.random): ChestWeaponId {
+  const entries = CHEST_WEAPONS.map((id) => ({ id, weight: CHEST_WEAPON_WEIGHTS[id] }));
+  const total = entries.reduce((sum, entry) => sum + entry.weight, 0);
+  let roll = Math.max(0, Math.min(0.999999, random())) * total;
+
+  for (const entry of entries) {
+    if (roll < entry.weight) return entry.id;
+    roll -= entry.weight;
+  }
+
+  return entries[entries.length - 1]?.id ?? 'pistol';
+}
 
 // --- Zahlen ---------------------------------------------------------------
 
@@ -129,26 +167,22 @@ export const LOOT = {
   shieldMax: 100,
   /** Lebensdauer eines temporaeren Drops (ms) */
   itemLifetimeMs: 30_000,
-  /** Nachschub-Intervall der festen High-Ground-Spawns (ms) */
-  fixedSpawnIntervalMs: 22_000,
   /** Ab diesem Abstand (m) faellt ein Item zu Boden (Anzeige-Y) */
   hoverHeight: 0.9,
   /** Truhe oeffnet sich, wenn sie so viel Schaden bekommt */
   chestHitPoints: 30,
   /**
-   * Mindestabstand (m) zwischen zwei Waffen-Quellen auf der Karte.
+   * Mindestabstand (m) zwischen zwei Waffen-Ankern auf der Karte.
    *
-   * Gilt fuer feste Waffen-Spawns untereinander: keine zwei Waffen in
-   * unmittelbarer Nachbarschaft, damit man nicht an einer Stelle alles
-   * einsammelt. Die Kartenfilterung nutzt den halben Kartenradius als
-   * Untergrenze (siehe `MapDraft.build`).
+   * Die Anker halten die Freiflaechen frei und markieren die frueheren
+   * High-Ground-Plaetze; Waffen selbst kommen zufaellig aus den Truhen.
    */
   weaponSourceSpacing: 26,
   /**
-   * Ab diesem Abstand (m) gilt eine Truhe als "neben einer Waffe".
+   * Ab diesem Abstand (m) gilt eine Truhe als "neben einem Waffen-Anker".
    *
-   * Solche Truhen werfen keine Waffe mehr ab - sonst laegen Waffe und
-   * Waffen-Truhe uebereinander.
+   * Die Markierung `weaponFree` bleibt als Karten-Info erhalten; fuer den
+   * Loot ist sie ohne Bedeutung, weil jede Truhe ihre Waffe zufaellig wuerfelt.
    */
   weaponChestSpacing: 12,
   /** Kein zweiter Waffen-Loot innerhalb dieses Umkreises (m) */

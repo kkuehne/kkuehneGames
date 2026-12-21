@@ -13,10 +13,12 @@
  */
 
 import {
+  CHEST_WEAPON_WEIGHTS,
   CHEST_WEAPONS,
   LOOT,
   STARTER_WEAPON_MASK,
   WEAPON_UNLOCK_BITS,
+  rollChestWeapon,
 } from '../shared/loot/LootTypes.ts';
 import { generateArenaMap } from '../shared/map/MapGenerator.ts';
 import { GameState, Player } from '../shared/schema/GameState.ts';
@@ -302,6 +304,38 @@ console.log('-- Maschinengewehr (lmg) --');
   check('1 ms vor Ablauf noch nicht fertig', weapon.isReloading === true);
   weapon.update(reloadEndsAt);
   check('am Ende der 2,6 s wieder voll', weapon.ammo === 50 && !weapon.isReloading, `${weapon.ammo}`);
+}
+
+// --- Truhen-Waffen: gewichteter Zufall -----------------------------------
+console.log('');
+console.log('-- Truhen-Waffen --');
+{
+  check(
+    'alle Truhen-Waffen haben ein Gewicht > 0',
+    CHEST_WEAPONS.every((id) => CHEST_WEAPON_WEIGHTS[id] > 0),
+    CHEST_WEAPONS.map((id) => `${id}:${CHEST_WEAPON_WEIGHTS[id]}`).join(', ')
+  );
+  check('Random 0 trifft die erste Waffe', rollChestWeapon(() => 0) === CHEST_WEAPONS[0], rollChestWeapon(() => 0));
+  check(
+    'Random fast 1 trifft die letzte Waffe',
+    rollChestWeapon(() => 0.999999) === CHEST_WEAPONS[CHEST_WEAPONS.length - 1],
+    rollChestWeapon(() => 0.999999)
+  );
+
+  // Fester Zufallsgenerator: ueber viele Zuege muessen alle Waffen vorkommen.
+  let seed = 123456789;
+  const random = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const rolled = new Set<string>();
+  for (let index = 0; index < 500; index += 1) rolled.add(rollChestWeapon(random));
+
+  check(
+    'alle Truhen-Waffen sind erreichbar',
+    CHEST_WEAPONS.every((id) => rolled.has(id)),
+    `${rolled.size} von ${CHEST_WEAPONS.length}`
+  );
 }
 
 console.log('');

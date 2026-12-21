@@ -145,26 +145,10 @@ function checkSpacing(label: string, map: ReturnType<typeof generateArenaMap> | 
   }
 
   check(
-    `${label}: feste Waffen halten ${spacing.toFixed(0)} m Abstand`,
+    `${label}: Waffen-Anker halten ${spacing.toFixed(0)} m Abstand`,
     map.lootSpawns.length < 2 || minDistance >= spacing,
-    `${map.lootSpawns.length} Spawns, naechster ${minDistance.toFixed(1)} m`
+    `${map.lootSpawns.length} Anker, naechster ${minDistance.toFixed(1)} m`
   );
-
-  const closeChests = map.chests.filter((chest) =>
-    map.lootSpawns.some((spot) => Math.hypot(spot.x - chest.x, spot.z - chest.z) < LOOT.weaponChestSpacing)
-  );
-  check(
-    `${label}: Truhen neben einer Waffe werfen keine Waffe ab`,
-    closeChests.every((chest) => chest.weaponFree === true),
-    `${closeChests.length} Truhen betroffen`
-  );
-
-  const wrong = map.chests.filter(
-    (chest) =>
-      chest.weaponFree === true &&
-      !map.lootSpawns.some((spot) => Math.hypot(spot.x - chest.x, spot.z - chest.z) < LOOT.weaponChestSpacing)
-  );
-  check(`${label}: weaponFree steht nur an Waffen-Truhen`, wrong.length === 0, `${wrong.length}`);
 }
 
 const toolMap = generateArenaMap(20261220);
@@ -195,11 +179,11 @@ console.log('-- Truhen (offene Welt) --');
     return count;
   };
 
+  check('keine festen Waffen-Spawns mehr', weaponCount() === 0, `${weaponCount()} Waffen zum Start`);
+
   let chestsChecked = 0;
   let chestsWithWeapon = 0;
   let maxPerChest = 0;
-  let weaponFreeChests = 0;
-  let weaponFreeWithWeapon = 0;
 
   for (const chest of map.chests) {
     const before = weaponCount();
@@ -213,23 +197,16 @@ console.log('-- Truhen (offene Welt) --');
     const gained = weaponCount() - before;
     maxPerChest = Math.max(maxPerChest, gained);
     if (gained > 0) chestsWithWeapon += 1;
-    if (chest.weaponFree) {
-      weaponFreeChests += 1;
-      if (gained > 0) weaponFreeWithWeapon += 1;
-    }
   }
 
   check('jede Truhe gibt hoechstens eine Waffe', maxPerChest <= 1, `max ${maxPerChest}`);
   check(
-    'Truhen ohne feste Waffe daneben geben eine Waffe',
-    chestsWithWeapon >= chestsChecked - weaponFreeChests,
-    `${chestsWithWeapon} von ${chestsChecked} (${weaponFreeChests} weaponFree)`
+    'jede Truhe gibt eine zufaellige Waffe',
+    chestsWithWeapon === chestsChecked,
+    `${chestsWithWeapon} von ${chestsChecked}`
   );
-  check('Waffen-Truhen werfen keine zweite Waffe', weaponFreeWithWeapon === 0,
-    `${weaponFreeWithWeapon} von ${weaponFreeChests}`);
-  check('es gibt Truhen mit fester Waffe daneben', weaponFreeChests > 0, `${weaponFreeChests}`);
 
-  // Keine zwei Waffen dicht beieinander (Truhen + feste Spawns gemischt)
+  // Keine zwei Waffen dicht beieinander (alle Truhen-Drops)
   const weapons = [...state.loot.values()].filter((item) => item.kind === 'weapon');
   let tooClose = 0;
   for (let i = 0; i < weapons.length; i += 1) {

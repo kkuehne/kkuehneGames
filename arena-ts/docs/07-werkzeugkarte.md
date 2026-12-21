@@ -49,9 +49,9 @@ schlägt fehl, sobald ein Weg blockiert ist.
 **Startpunkte und Truhen** sind exakt definiert und werden mitgeliefert:
 12 Spieler- und 6 Bot-Spawnpunkte im äußeren Ring (55–56 m vom Zentrum, ganze
 Meter, mindestens 3,2 m von jedem Prop entfernt) sowie sechs Truhen — die
-goldene auf der Turmspitze, je eine pro Bunker und pro Tunnel. Dazu kommen fünf
-feste Waffen-Spawns: Sniper, Minigun, Rakete, und je eine Waffe auf den beiden
-Sektor-Brücken.
+goldene auf der Turmspitze, je eine pro Bunker und pro Tunnel. Dazu kommen
+Waffen-Anker fuer freie Flaechen; welche Waffe aus einer Truhe faellt, wird
+beim Oeffnen zufaellig und gewichtet gewuerfelt.
 
 Alle Rampen liegen zwischen 25° und 38° und sind damit unter dem
 `maxSlopeClimbAngle` von 50° begehbar.
@@ -86,7 +86,7 @@ Meter weich in die Landschaft zurück.
 | Bauwerk-Boxen (Turm, Brücken, Bunker, Rampen) | kein Fundament im Hang, Rampenfüße auf 0 |
 | Laufwege | sandige Pfade, garantiert begehbar |
 | Startpunkte und Bot-Spawns | niemand startet im Gefälle |
-| Truhen und Waffen-Spawns | stehen exakt auf ihrer Höhe |
+| Truhen und Waffen-Anker | stehen exakt auf ihrer Höhe |
 
 Deckung und Deko (Felsen, Kisten, Container) werden dagegen **auf die
 Geländehöhe gesetzt** (`prop.y + getHeightAt`), damit nichts schwebt oder

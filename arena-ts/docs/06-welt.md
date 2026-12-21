@@ -54,8 +54,8 @@ Jede Festung (56 x 56 m Grundflaeche):
 - **Bergfried** mit zwei Terrassen (8 m und 16 m) und Goldkanten
 - **zwei Bruecken**: Wehrgang-Bruecke zwischen den Nordtuermen und ein Viadukt
   vom Bergfried-Gipfel dorthin
-- **vier goldene Truhen** (Gipfel, untere Terrasse, Bruecke, Turm) und vier
-  feste Waffen-Spawns (Sniper, Rakete, Minigun, Maschinengewehr)
+- **vier goldene Truhen** (Gipfel, untere Terrasse, Bruecke, Turm); die
+  Waffen darin werden beim Oeffnen zufaellig gewuerfelt
 
 ## Chunks im Client
 

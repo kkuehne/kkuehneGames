@@ -37,16 +37,14 @@ Ein Spieler traegt sie in **fuenf Slots** (`WEAPON_SLOT_COUNT`):
 
 Damit nicht alles an einer Stelle liegt:
 
-- **Hoechstens eine Waffe pro Truhe.** Der zweite Beutel ist Munition, Schild
-  oder Gesundheit - nie eine zweite Waffe.
-- Truhen, die naeher als `LOOT.weaponChestSpacing` (12 m) an einem **festen
-  Waffen-Spawn** stehen, bekommen `weaponFree` und werfen **keine** Waffe ab.
-  Waffe und Waffen-Truhe liegen also nie uebereinander.
-- Feste Waffen-Spawns halten `LOOT.weaponSourceSpacing` (26 m, mindestens 12 %
-  des Kartenradius) zueinander ein - der zuerst eingetragene Platz gewinnt,
-  damit derselbe Seed dieselbe Karte ergibt.
+- **Genau eine Waffe pro Truhe**, zufällig gewürfelt über
+  `rollChestWeapon()` (`CHEST_WEAPON_WEIGHTS`). Pistole und Schrotflinte sind
+  häufig, LMG/Sniper/Minigun selten, die Rakete am seltensten. Es gibt keine
+  festen Waffen-Spawns mehr - jede Runde verteilt die Waffen neu.
+- Der zweite Beutel ist Munition, Schild oder Gesundheit - nie eine zweite
+  Waffe.
 - Kein Waffen-Item landet innerhalb von `LOOT.weaponItemSpacing` (6 m) neben
-  einem anderen, auch nicht aus zwei benachbarten Truhen.
+  einem anderen; dann wirft die Truhe stattdessen Heilung ab.
 
 Die Schrotflinte ist die Nahkampf-Waffe: eine Garbe aus 12 Schroten macht auf
 kurze Distanz 144 Schaden (One-Shot) – ab 5 m verliert jedes Schrot linear bis

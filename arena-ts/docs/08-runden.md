@@ -23,7 +23,7 @@ als Altname mit demselben Wert im Schema, damit ältere Clients weiter funktioni
 Beim Wechsel wird die Rapier-Welt **neu gebaut**: alte Collider und
 Figurenkapseln verschwinden mit ihr, die Bots werfen Kapsel und Sensorik weg
 (`BotManager.resetWorld()`), das NavGrid entsteht aus der neuen Karte, der
-`LootManager` setzt Truhen und Waffen-Spawns neu. Clients erkennen den Wechsel
+`LootManager` setzt Truhen und Munitionskisten neu. Clients erkennen den Wechsel
 am `worldSeed` und bauen Welt, Physik, Minimap und Entity-Caches ebenfalls neu
 auf — auch wenn sie das Ereignis `round-started` nicht mitbekommen haben.
 

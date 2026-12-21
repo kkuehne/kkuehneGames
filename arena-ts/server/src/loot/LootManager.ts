@@ -4,10 +4,10 @@ import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
 import type { ArenaMap } from '@arena/shared/map/MapTemplates';
 import {
   AMMO_CRATE,
-  CHEST_WEAPONS,
   KILL_AMMO_DROP,
   LOOT,
   WEAPON_RARITY,
+  rollChestWeapon,
   type LootRarity,
 } from '@arena/shared/loot/LootTypes';
 import type { TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
@@ -22,17 +22,6 @@ import {
 } from './BaseLootItem.ts';
 import { LootChest } from './LootChest.ts';
 import { AmmoLoot, ammoCrateSites } from './AmmoLoot.ts';
-
-/** Ein fester Loot-Platz (hochgelegen, kommt nach einer Weile wieder). */
-interface FixedSpawn {
-  x: number;
-  y: number;
-  z: number;
-  weaponId: WeaponId;
-  rarity: LootRarity;
-  /** Zeitstempel, ab dem hier wieder etwas liegen darf */
-  nextAt: number;
-}
 
 /** Ein fester Platz fuer eine Munitionskiste (kommt nach einer Weile wieder). */
 interface AmmoSite {
@@ -55,7 +44,6 @@ interface AmmoSite {
 export class LootManager {
   private readonly items = new Map<string, BaseLootItem>();
   private readonly chests = new Map<string, LootChest>();
-  private readonly fixedSpawns: FixedSpawn[] = [];
   private readonly ammoSites: AmmoSite[] = [];
   private terrain: TerrainGenerator | null = null;
   private nextId = 1;
@@ -77,7 +65,6 @@ export class LootManager {
       this.state.chests.delete(id);
     }
 
-    this.fixedSpawns.length = 0;
     this.ammoSites.length = 0;
     this.terrain = terrain;
     this.loadMap(map);
@@ -85,7 +72,6 @@ export class LootManager {
 
   private loadMap(map: ArenaMap): void {
     this.createChests(map);
-    this.createFixedSpawns(map);
     this.createAmmoSites(map);
   }
 
@@ -293,26 +279,6 @@ export class LootManager {
       this.syncChest(chest);
     }
 
-    for (const spawn of this.fixedSpawns) {
-      if (now < spawn.nextAt) continue;
-      spawn.nextAt = now + LOOT.fixedSpawnIntervalMs;
-
-      // Keine zweite Waffe in unmittelbarer Naehe: dann wartet der Platz
-      if (this.weaponNearby(spawn.x, spawn.z)) continue;
-
-      this.spawn(
-        new WeaponLoot(
-          this.allocateId('spawn'),
-          spawn.x,
-          spawn.y,
-          spawn.z,
-          spawn.rarity,
-          0,
-          spawn.weaponId
-        )
-      );
-    }
-
     // Feste Munitionskisten: liegen dauerhaft, kommen nach dem Aufheben wieder
     for (const site of this.ammoSites) {
       if (now < site.nextAt) continue;
@@ -402,19 +368,6 @@ export class LootManager {
     schema.reopensAt = chest.reopensAt;
   }
 
-  private createFixedSpawns(map: ArenaMap): void {
-    // Hochgelegene Plaetze: nur ueber Rampen oder Bruecken erreichbar
-    for (const spot of map.lootSpawns) {
-      this.fixedSpawns.push({
-        x: spot.x,
-        y: spot.y,
-        z: spot.z,
-        weaponId: spot.weaponId,
-        rarity: WEAPON_RARITY[spot.weaponId],
-        nextAt: 0,
-      });
-    }
-  }
 
   /** Plaetze der festen Munitionskisten (Startpunkte und Holzkisten). */
   private createAmmoSites(map: ArenaMap): void {
@@ -424,17 +377,13 @@ export class LootManager {
   }
 
   /**
-   * Beute vor einer Truhe: Schild, Munitionskiste und **hoechstens eine**
-   * Waffe.
+   * Beute vor einer Truhe: Schild, Munitionskiste und **genau eine** Waffe.
    *
-   * Regeln (Karsten: "hoechstens eine Waffe pro Lootkiste, keine weitere Waffe
-   * in unmittelbarer Umgebung"):
-   *
-   * - genau ein Waffen-Drop pro Truhe, nie zwei
-   * - `weaponFree`-Truhen (feste Waffe steht daneben) werfen keine Waffe ab,
-   *   sondern Gesundheit
-   * - liegt im Umkreis `LOOT.weaponItemSpacing` schon eine Waffe am Boden,
-   *   faellt keine zweite dazu
+   * Jede Truhe wuerfelt ihre Waffe selbst (`rollChestWeapon`, gewichtet nach
+   * Seltenheit). Auch Truhen an ehemaligen Waffen-Ankern werfen eine Waffe ab -
+   * feste Waffen-Spawns gibt es nicht mehr. Nur wenn im Umkreis
+   * `LOOT.weaponItemSpacing` schon eine Waffe liegt, kommt stattdessen Heilung,
+   * damit sich Drops nicht stapeln.
    */
   private dropChestLoot(chest: LootChest, now: number): void {
     const golden = chest.tier === 'golden';
@@ -456,10 +405,8 @@ export class LootManager {
       now
     );
 
-    const weaponAllowed = !chest.weaponFree && !this.weaponNearby(base.x, base.z);
-
-    if (weaponAllowed) {
-      const weaponId = CHEST_WEAPONS[Math.floor(Math.random() * CHEST_WEAPONS.length)] ?? 'sniper';
+    if (!this.weaponNearby(base.x, base.z)) {
+      const weaponId = rollChestWeapon();
       const rarity: LootRarity = golden ? 'legendary' : WEAPON_RARITY[weaponId];
 
       this.spawn(

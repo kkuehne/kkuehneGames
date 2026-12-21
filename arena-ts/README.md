@@ -87,7 +87,7 @@ Alle Testbefehle (deterministisch und live) stehen in [docs/18-tests.md](docs/18
 - **Ausdauer 0-100**: Sprinten (-18/s) und schwere Waffen im Stehen kosten;
   liegend/aufgelegt regeneriert sie mit 22/s. Unter 15 % kein Sprint.
 - Start nur mit der **Spitzhacke**; Pistole, Schrotflinte und alles andere kommt aus
-  Truhen, festen Karten-Spawns oder von besiegten Gegnern.
+  Truhen (zufaellig gewuerfelt) oder von besiegten Gegnern.
 - Fuenf Waffen-Slots: Slot 1 startet mit der Spitzhacke, Slots 2-5 nehmen Waffen
   auf. **Alles** ist ablegbar (auch die Spitzhacke): **[G]** wirft die Waffe in der
   Hand vor dich, **[E]** tauscht sie an einer Bodenwaffe.
