@@ -56,17 +56,24 @@ export class ProjectileEntity {
   private smokeTimer = 0;
   private initialized = false;
 
+  /** Zusatz-Optik: MG-Leuchtspur (und ob sie "hell" sein soll). */
+  private readonly lmgTracer: boolean;
+  private readonly lmgBright: boolean;
+
   constructor(
     scene: THREE.Scene,
     kind: ProjectileKind,
     color: number,
     camera: THREE.Camera,
-    ribbons: Set<RibbonTrail>
+    ribbons: Set<RibbonTrail>,
+    options: { lmg?: boolean; bright?: boolean } = {}
   ) {
     this.scene = scene;
     this.kind = kind;
     this.camera = camera;
     this.ribbons = ribbons;
+    this.lmgTracer = options.lmg === true;
+    this.lmgBright = options.bright === true;
     this.build(color);
   }
 
@@ -133,6 +140,12 @@ export class ProjectileEntity {
 
   // --- Aufbau -------------------------------------------------------------
   private build(color: number): void {
+    // MG: kraeftige gold-orange Leuchtspur statt der kleinen Pistolenkugel
+    if (this.lmgTracer) {
+      this.buildLmgTracer();
+      return;
+    }
+
     switch (this.kind) {
       case 'tracer':
         this.buildSniper();
@@ -167,6 +180,47 @@ export class ProjectileEntity {
     const mesh = new THREE.Mesh(geometry, material);
     this.track(geometry, material);
     this.group.add(mesh);
+  }
+
+  /**
+   * Maschinengewehr: langgezogener gold-orange Streak.
+   *
+   * Der Kern sitzt vorne, dahinter laeuft ein duenner Zylinder als Streak, dazu
+   * ein breites Leuchtband. Jeder dritte Schuss (`bright`) ist deutlich heller
+   * und breiter - so sieht man im Dauerfeuer den Rhythmus der Salve.
+   */
+  private buildLmgTracer(): void {
+    const bright = this.lmgBright;
+
+    const coreGeometry = new THREE.SphereGeometry(bright ? 0.075 : 0.06, 8, 6);
+    const coreMaterial = new THREE.MeshBasicMaterial({ color: 0xfff4d0 });
+    const core = new THREE.Mesh(coreGeometry, coreMaterial);
+    this.track(coreGeometry, coreMaterial);
+    this.group.add(core);
+
+    const streakLength = bright ? 1.5 : 1.1;
+    const streakGeometry = cylinderAlongZ(bright ? 0.022 : 0.016, 0.008, streakLength, 6);
+    const streakMaterial = new THREE.MeshBasicMaterial({
+      // HDR-Farben: der Streak soll im Bloom gluehen
+      color: new THREE.Color(0xffb347).multiplyScalar(bright ? 2.4 : 1.5),
+      transparent: true,
+      opacity: bright ? 0.95 : 0.8,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const streak = new THREE.Mesh(streakGeometry, streakMaterial);
+    streak.position.z = -streakLength * 0.45;
+    this.track(streakGeometry, streakMaterial);
+    this.group.add(streak);
+
+    this.createTrail({
+      color: bright ? 0xffe6a8 : 0xffb347,
+      width: bright ? 0.14 : 0.09,
+      life: bright ? 0.22 : 0.16,
+      opacity: bright ? 0.95 : 0.7,
+      taper: 0.6,
+      maxPoints: 6,
+    });
   }
 
   /** Schrot: dunkle Kugel mit feiner Luftspur. */

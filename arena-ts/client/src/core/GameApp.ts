@@ -213,6 +213,8 @@ export class GameApp {
 
   private readonly entities = new Map<string, PlayerEntity>();
   private readonly projectiles = new Map<string, ProjectileEntity>();
+  /** Schusszaehler je Schuetze fuer den hellen MG-Tracer (jeder 3. Schuss) */
+  private readonly lmgShotCounters = new Map<string, number>();
   /** Loot-Items und Truhen aus dem Serverzustand */
   private readonly lootEntities = new Map<string, LootEntity>();
   private readonly chestEntities = new Map<string, ChestEntity>();
@@ -321,7 +323,11 @@ export class GameApp {
     this.viewWeapon.group.rotation.set(0.02, 0.06, 0);
     this.viewWeapon.group.scale.setScalar(0.85);
     // Leere Huelsen landen im VfxManager (nur das MG hat eine Auswurfklappe)
-    this.viewWeapon.onCasing = (position, velocity) => this.vfx.ejectCasing(position, velocity);
+    this.viewWeapon.onCasing = (position, velocity) => {
+      this.vfx.ejectCasing(position, velocity);
+      // winziger Rauch-Puff am Auswurf
+      this.vfx.casingPuff(position);
+    };
     this.camera.add(this.viewWeapon.group);
 
     this.camera3d = new CameraController(this.camera);
@@ -837,6 +843,13 @@ export class GameApp {
       entity.weapon.onShot();
       if (getWeaponStats(message.weaponId).melee) return;
       const point = entity.weapon.muzzleWorldPosition(new THREE.Vector3());
+
+      if (message.weaponId === 'lmg') {
+        const direction = new THREE.Vector3(0, 0, -1).applyQuaternion(entity.group.quaternion);
+        this.vfx.lmgMuzzleBlast(point, direction);
+        return;
+      }
+
       this.vfx.muzzleFlash(
         point,
         muzzleFlashColor(message.weaponId),
@@ -1021,6 +1034,7 @@ export class GameApp {
         entity.weapon.onCasing = (position, velocity) => {
           if (position.distanceToSquared(this.position) > 45 * 45) return;
           this.vfx.ejectCasing(position, velocity);
+          this.vfx.casingPuff(position);
         };
 
         if (entity.isLocal) {
@@ -1115,6 +1129,14 @@ export class GameApp {
     if (hudDue) this.updateActionBar();
     this.updateTrigger(delta);
     this.viewWeapon.update(delta);
+
+    // Ende einer langen MG-Salve: leichter Pulverdampf an der Laufspitze
+    const smokeSource = this.firstPerson
+      ? this.viewWeapon
+      : this.localEntity?.weapon ?? this.viewWeapon;
+    if (smokeSource.consumeBurstEnd()) {
+      this.vfx.powderSmoke(smokeSource.muzzleWorldPosition(new THREE.Vector3()));
+    }
 
     // Waffenwucht: Traegheit beim Umsehen, Wippen beim Laufen
     const input = this.input;
@@ -1715,13 +1737,26 @@ export class GameApp {
       let entity = this.projectiles.get(key);
       if (!entity) {
         const kind = isProjectileKind(projectile.kind) ? projectile.kind : 'bullet';
+        // MG-Geschosse bekommen eine gold-orange Leuchtspur; jeder dritte
+        // Schuss eines Schuetzen ist besonders hell.
+        const lmg = projectile.weaponId === 'lmg';
+        let bright = false;
+        if (lmg) {
+          const count = (this.lmgShotCounters.get(projectile.ownerId) ?? 0) + 1;
+          this.lmgShotCounters.set(projectile.ownerId, count);
+          bright = count % 3 === 0;
+        }
         entity = new ProjectileEntity(
           this.scene,
           kind,
           projectile.color,
           this.camera,
-          this.ribbons
+          this.ribbons,
+          { lmg, bright }
         );
+        // Ohne diesen Schritt haengt die Gruppe in keiner Szene und nur die
+        // Leuchtbaender waeren zu sehen (Kugeln/Tracer blieben unsichtbar).
+        this.scene.add(entity.group);
         this.projectiles.set(key, entity);
       }
 
@@ -1847,6 +1882,15 @@ export class GameApp {
     attachment.onShot();
     if (getWeaponStats(weaponId).melee) return;
     const point = attachment.muzzleWorldPosition(new THREE.Vector3());
+
+    // MG: sternfoermiges Feuer am Modell, dazu Gasblitze und warmes Licht
+    if (weaponId === 'lmg') {
+      const direction = new THREE.Vector3();
+      this.camera.getWorldDirection(direction);
+      this.vfx.lmgMuzzleBlast(point, direction);
+      return;
+    }
+
     this.vfx.muzzleFlash(point, muzzleFlashColor(weaponId), muzzleLightPeak(weaponId));
   }
 

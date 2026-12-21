@@ -48,6 +48,19 @@ export class WeaponAnimator {
   private readonly beltRest = new THREE.Vector3();
   private visibleLinks = -1;
 
+  // --- Laufhitze und Salven -------------------------------------------------
+  /** 0..1 - steigt pro Schuss, kuehlt dauerhaft wieder ab */
+  private barrelHeat = 0;
+  /** Schuesse in der laufenden Salve (fuer den Dampfstoß am Ende) */
+  private burstShots = 0;
+  private lastShotTime = Number.NEGATIVE_INFINITY;
+  private burstEndPending = false;
+
+  /** Ab so vielen Schuessen gilt eine Salve als "lang" (Dampf am Lauf). */
+  private static readonly LONG_BURST_SHOTS = 8;
+  /** Pause, ab der eine Salve als beendet gilt (s). */
+  private static readonly BURST_PAUSE = 0.26;
+
   public setModel(model: WeaponModel | null): void {
     this.model = model;
     this.charge = 0;
@@ -55,6 +68,9 @@ export class WeaponAnimator {
     this.swingX = 0;
     this.swingZ = 0;
     this.visibleLinks = -1;
+    this.barrelHeat = 0;
+    this.burstShots = 0;
+    this.burstEndPending = false;
 
     if (model?.belt) this.beltRest.copy(model.belt.pivot.position);
 
@@ -66,6 +82,11 @@ export class WeaponAnimator {
     if (model?.lens) {
       model.lens.emissiveIntensity = 1.1;
       model.lens.roughness = 0.06;
+    }
+
+    // Lauf kalt starten (das Material wird je Traeger geteilt)
+    if (model?.heatBarrel) {
+      model.heatBarrel.emissiveIntensity = 0;
     }
 
     this.applyBelt();
@@ -92,7 +113,28 @@ export class WeaponAnimator {
   public onShot(roundFraction = 0): void {
     this.charge = 1;
     this.feedKick = Math.min(1, this.feedKick + 0.5);
+    // Dauerfeuer heizt den Lauf: nach ~18 Schuessen ist er rot
+    this.barrelHeat = Math.min(1, this.barrelHeat + 0.055);
+    this.burstShots += 1;
+    this.lastShotTime = this.time;
     if (roundFraction > 0) this.setAmmoRatio(this.ammoRatio - roundFraction);
+  }
+
+  /** 0..1 - wie heiss der Lauf gerade ist (Tests/HUD). */
+  public get heatRatio(): number {
+    return this.barrelHeat;
+  }
+
+  /**
+   * Einmalig true, wenn eine lange Salve gerade endet.
+   *
+   * Der Aufrufer (GameApp) spawnt dann Pulverdampf an der Laufspitze - der
+   * Animator kennt keine Weltkoordinaten.
+   */
+  public consumeBurstEnd(): boolean {
+    if (!this.burstEndPending) return false;
+    this.burstEndPending = false;
+    return true;
   }
 
   public update(delta: number): void {
@@ -105,6 +147,8 @@ export class WeaponAnimator {
     this.updateBelt(dt, model);
     this.updateCharge(dt, model);
     this.updateLens(model);
+    this.updateBarrelHeat(dt, model);
+    this.updateBurstEnd();
   }
 
   // --- Gurt ---------------------------------------------------------------
@@ -176,5 +220,28 @@ export class WeaponAnimator {
     // Zwei langsame Wellen: die Verguetung "wandert" ueber das Glas
     lens.emissiveIntensity = 1.05 + Math.sin(this.time * 2.1) * 0.22 + Math.sin(this.time * 6.7) * 0.06;
     lens.roughness = 0.05 + (Math.sin(this.time * 1.6 + 0.4) + 1) * 0.02;
+  }
+
+  // --- Laufhitze ----------------------------------------------------------
+
+  /** Kuehlt den Lauf ab und schiebt die Emissive-Stufe nach. */
+  private updateBarrelHeat(dt: number, model: WeaponModel): void {
+    const material = model.heatBarrel;
+    if (!material) return;
+
+    this.barrelHeat = Math.max(0, this.barrelHeat - dt * 0.3);
+    // bewusst dezent: der Lauf soll gluehen, nicht als Lampe wirken
+    material.emissiveIntensity = this.barrelHeat * 0.5;
+    // dunkelrot -> orange, ohne ins Gelb-Weisse zu kippen
+    material.emissive.setRGB(0.85, 0.03 + this.barrelHeat * 0.22, 0.01);
+  }
+
+  /** Erkennt das Ende einer langen Salve (Pause nach >= 8 Schuessen). */
+  private updateBurstEnd(): void {
+    if (this.burstShots < WeaponAnimator.LONG_BURST_SHOTS) return;
+    if (this.time - this.lastShotTime < WeaponAnimator.BURST_PAUSE) return;
+
+    this.burstShots = 0;
+    this.burstEndPending = true;
   }
 }

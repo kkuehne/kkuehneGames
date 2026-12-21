@@ -114,6 +114,14 @@ export class WeaponAttachment {
     this.animator.setMotion(ratio);
   }
 
+  /**
+   * Ende einer langen MG-Salve? Einmalig true - der Aufrufer setzt dann den
+   * Pulverdampf an die Laufspitze (Weltkoordinaten kennt nur er).
+   */
+  public consumeBurstEnd(): boolean {
+    return this.animator.consumeBurstEnd();
+  }
+
   /** Drehwinkel des Laufbuendels (Radiant). Nur die Minigun hat eines. */
   public setSpin(angle: number): void {
     if (this.model?.spin) this.model.spin.rotation.z = angle;

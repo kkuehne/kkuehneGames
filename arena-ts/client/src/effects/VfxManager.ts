@@ -311,6 +311,117 @@ export class VfxManager {
     }
   }
 
+  // --- Maschinengewehr ------------------------------------------------------
+
+  /**
+   * Muendungsblitz des MGs (Weltkoordinaten).
+   *
+   * Ein warmes Licht aus dem Pool beleuchtet den runden Kuehlmantel von aussen,
+   * dazu zwei kurze Gasblitze quer zur Schussrichtung - genau dort sitzen die
+   * Auslassschlitze der Muendungsbremse. Der Stern selbst steckt als Mesh am
+   * Waffenmodell (`buildLmgFlash`) und dreht sich mit jedem Schuss zufaellig.
+   */
+  public lmgMuzzleBlast(point: THREE.Vector3, direction: THREE.Vector3): void {
+    this.muzzleFlash(point, 0xffb066, 26, 0.07);
+
+    const side = new THREE.Vector3(-direction.z, 0, direction.x);
+    if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+    side.normalize();
+
+    for (const sign of [-1, 1] as const) {
+      const material = new THREE.MeshBasicMaterial({
+        // HDR: die Gasblitze sollen im Bloom kurz aufleuchten
+        color: new THREE.Color(0xffb46a).multiplyScalar(2.2),
+        transparent: true,
+        opacity: 0.8,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), material);
+      mesh.position.copy(point).addScaledVector(side, sign * 0.12);
+      this.scene.add(mesh);
+
+      this.puffs.push({
+        mesh,
+        material,
+        velocity: side.clone().multiplyScalar(sign * 2.4).setY(0.6),
+        life: 0,
+        maxLife: 0.15,
+        grow: 3.4,
+        baseOpacity: 0.8,
+      });
+    }
+  }
+
+  /**
+   * Leichter Pulverdampf an der Laufspitze.
+   *
+   * Kommt, wenn eine lange Salve endet: fuenf kleine Schwaden steigen langsam
+   * auf, wachsen und verblassen - heisser Lauf, der ausdampft.
+   */
+  public powderSmoke(point: THREE.Vector3): void {
+    for (let puff = 0; puff < 5; puff += 1) {
+      const material = new THREE.MeshBasicMaterial({
+        color: 0xeef2f7,
+        transparent: true,
+        opacity: 0.14,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), material);
+      mesh.position
+        .copy(point)
+        .add(
+          new THREE.Vector3(
+            (Math.random() - 0.5) * 0.1,
+            (Math.random() - 0.5) * 0.06,
+            (Math.random() - 0.5) * 0.1
+          )
+        );
+      this.scene.add(mesh);
+
+      this.puffs.push({
+        mesh,
+        material,
+        velocity: new THREE.Vector3(
+          (Math.random() - 0.5) * 0.35,
+          0.5 + Math.random() * 0.45,
+          (Math.random() - 0.5) * 0.35
+        ),
+        life: 0,
+        maxLife: 1.4 + Math.random() * 0.7,
+        grow: 2.2,
+        baseOpacity: 0.14,
+      });
+    }
+  }
+
+  /** Winziger weisser Rauch-Puff beim Auswurf einer Messinghuelse. */
+  public casingPuff(point: THREE.Vector3): void {
+    const material = new THREE.MeshBasicMaterial({
+      color: 0xeef2f8,
+      transparent: true,
+      opacity: 0.3,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 5), material);
+    mesh.position.copy(point);
+    this.scene.add(mesh);
+
+    this.puffs.push({
+      mesh,
+      material,
+      velocity: new THREE.Vector3(
+        (Math.random() - 0.5) * 0.3,
+        0.25 + Math.random() * 0.2,
+        (Math.random() - 0.5) * 0.3
+      ),
+      life: 0,
+      maxLife: 0.38,
+      grow: 3,
+      baseOpacity: 0.3,
+    });
+  }
+
   /**
    * Leere Patronenhuelse auswerfen (Maschinengewehr).
    *

@@ -217,6 +217,30 @@ roughness 0,18). Am Gehaeuse sitzen Schraubenkoepfe mit Schlitz und eine fein
 gerippte Picatinny-Schiene - alles je Baugruppe zu einer Geometrie
 verschmolzen.
 
+### Schuss-Effekte (lmg)
+
+Was beim Abdruecken am MG passiert, verteilt sich auf vier Stellen:
+
+- **Muendungsfeuer** (`buildLmgFlash`): sternfoermig - sieben Strahlen quer
+  zur Schussrichtung, ein Hauptstrahl nach vorn, gluehender Kern und zwei
+  Gasblitze seitlich aus der Bremse. `WeaponAttachment.onShot()` dreht den
+  Stern bei jedem Schuss zufaellig, keine Salve sieht wie die andere aus.
+- **Licht und Gas** (`VfxManager.lmgMuzzleBlast`): warmes Licht aus dem
+  Blitz-Pool (kein neues Licht in der Szene) plus zwei kurze Gas-Schwaden
+  quer zur Schussrichtung; das Licht streicht ueber den runden Kuehlmantel.
+- **Laufhitze** (`WeaponAnimator`): jeder Schuss legt Hitze zu, der Lauf
+  im Kuehlmantel glueht dunkelrot-orange (max. Emissive 0,5) und kuehlt mit
+  ~0,3 pro Sekunde wieder ab. Nach 8+ Schuessen ohne Pause meldet der
+  Animator das **Salvenende**; `GameApp` setzt dann fuenf leichte
+  Pulverdampf-Schwaden an die Laufspitze (`VfxManager.powderSmoke`).
+- **Leuchtspur** (`ProjectileEntity`): MG-Geschosse sind gold-orange
+  Streaks mit hellem Kern und Leuchtband; jeder dritte Schuss eines
+  Schuetzen ist breiter und heller. Die Huelsen bekommen beim Auswurf einen
+  winzigen weissen Rauch-Puff (`VfxManager.casingPuff`).
+
+Nebenbei behoben: die Projektli-Gruppe wurde nie in die Szene gehaengt -
+sichtbar waren bisher nur die Leuchtbaender, nicht der Kern.
+
 ### Klang (AudioManager)
 
 Das MG hat ein eigenes Synthese-Profil (`client/src/audio/AudioManager.ts`),

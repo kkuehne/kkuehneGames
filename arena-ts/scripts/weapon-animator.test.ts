@@ -29,6 +29,7 @@ function makeModel(linkCount = 15): {
   pivot: THREE.Object3D;
   charge: THREE.Object3D;
   lens: THREE.MeshStandardMaterial;
+  barrel: THREE.MeshStandardMaterial;
 } {
   const pivot = new THREE.Object3D();
   pivot.position.set(0.1, 0.03, 0.01);
@@ -55,6 +56,13 @@ function makeModel(linkCount = 15): {
     roughness: 0.06,
   });
 
+  // Innenlauf, der bei Dauerfeuer glueht
+  const barrel = new THREE.MeshStandardMaterial({
+    color: 0x2c333f,
+    emissive: 0xff3a00,
+    emissiveIntensity: 0,
+  });
+
   const model = {
     root: new THREE.Group(),
     muzzle: new THREE.Object3D(),
@@ -79,9 +87,10 @@ function makeModel(linkCount = 15): {
     chargeTravel: 0.085,
     lens,
     ejectPort: new THREE.Object3D(),
+    heatBarrel: barrel,
   } as WeaponModel;
 
-  return { model, links, pivot, charge, lens };
+  return { model, links, pivot, charge, lens, barrel };
 }
 
 function visibleLinks(links: THREE.Object3D[]): number {
@@ -183,6 +192,58 @@ console.log('-- Gurt pendelt --');
   check('im Stand pendelt der Gurt nur leicht', stillAngle < 0.12, stillAngle.toFixed(3));
   check('im Laufen deutlich staerker', maxWalk > 0.2, maxWalk.toFixed(3));
   check('Pendel bleibt in plausiblen Grenzen', maxWalk < 0.6, maxWalk.toFixed(3));
+}
+
+// --- Laufhitze -----------------------------------------------------------
+console.log('');
+console.log('-- Laufhitze --');
+{
+  const { model, barrel } = makeModel();
+  const animator = new WeaponAnimator();
+  animator.setModel(model);
+
+  check('kalt: keine Emissive-Stufe', barrel.emissiveIntensity === 0, String(barrel.emissiveIntensity));
+
+  for (let shot = 0; shot < 10; shot += 1) animator.onShot(1 / 50);
+  animator.update(1 / 60);
+  const warm = barrel.emissiveIntensity;
+  check('nach 10 Schuessen glueht der Lauf', warm > 0.2 && warm < 1, String(warm));
+
+  for (let shot = 0; shot < 10; shot += 1) animator.onShot(1 / 50);
+  animator.update(1 / 60);
+  check('nach 20 Schuessen heller', barrel.emissiveIntensity > warm, `${warm} -> ${barrel.emissiveIntensity}`);
+  check('Hitze bleibt gedeckelt (max 1)', animator.heatRatio <= 1, String(animator.heatRatio));
+
+  // Abkuehlen: 4 s ohne Schuss
+  for (let frame = 0; frame < 240; frame += 1) animator.update(1 / 60);
+  check('nach 4 s wieder kalt', barrel.emissiveIntensity < 0.02, String(barrel.emissiveIntensity));
+  check('Hitze auf 0', animator.heatRatio === 0, String(animator.heatRatio));
+}
+
+// --- Salvenende (Pulverdampf) --------------------------------------------
+console.log('');
+console.log('-- Salvenende --');
+{
+  const { model } = makeModel();
+  const animator = new WeaponAnimator();
+  animator.setModel(model);
+
+  // Kurze Salve: kein Dampf
+  for (let shot = 0; shot < 5; shot += 1) {
+    animator.onShot(1 / 50);
+    animator.update(0.145);
+  }
+  for (let frame = 0; frame < 30; frame += 1) animator.update(1 / 60);
+  check('kurze Salve meldet kein Ende', animator.consumeBurstEnd() === false);
+
+  // Lange Salve (12 Schuesse), dann Pause
+  for (let shot = 0; shot < 12; shot += 1) {
+    animator.onShot(1 / 50);
+    animator.update(0.145);
+  }
+  for (let frame = 0; frame < 30; frame += 1) animator.update(1 / 60);
+  check('lange Salve meldet genau einmal Ende', animator.consumeBurstEnd() === true);
+  check('das Signal ist danach weg', animator.consumeBurstEnd() === false);
 }
 
 console.log('');

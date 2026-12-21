@@ -131,6 +131,12 @@ export class WeaponMaterials {
   public readonly core: THREE.MeshStandardMaterial;
   /** Minigun-Laeufe: gluehen mit der Hitze */
   public readonly heat: THREE.MeshStandardMaterial;
+  /**
+   * Innenlauf des MGs: dunkelrot-orange Gluehen bei Dauerfeuer.
+   * Kalt sieht das Material aus wie Gunmetal - erst die Emissive-Stufe macht
+   * es sichtbar (siehe WeaponAnimator).
+   */
+  public readonly barrelGlow: THREE.MeshStandardMaterial;
   /** Roter Sprengkopf der Rakete */
   public readonly warhead: THREE.MeshStandardMaterial;
   /** Braunes Holz (Zweibein des MGs, Griffschalen) */
@@ -246,6 +252,18 @@ export class WeaponMaterials {
       alphaTest: 0.45,
     });
 
+    this.barrelGlow = new THREE.MeshStandardMaterial({
+      // kalt wie Gunmetal ...
+      color: 0x2c333f,
+      metalness: 0.82,
+      roughness: 0.42,
+      // ... und heiss ueber die Emissive-Stufe (Animator faehrt sie hoch)
+      emissive: 0xff3a00,
+      emissiveIntensity: 0,
+      envMap: env,
+      envMapIntensity: 1.0,
+    });
+
     this.warhead = new THREE.MeshStandardMaterial({
       color: 0xd8453a,
       metalness: 0.35,
@@ -299,6 +317,7 @@ export class WeaponMaterials {
       this.lens,
       this.core,
       this.heat,
+      this.barrelGlow,
       this.warhead,
       this.wood,
       this.brass,
@@ -661,6 +680,8 @@ export interface WeaponModel {
   readonly lens?: THREE.MeshStandardMaterial | null;
   /** Auswurfklappe in lokalen Koordinaten (Huelsen fliegen nach rechts) */
   readonly ejectPort?: THREE.Object3D | null;
+  /** Innenlauf, der bei Dauerfeuer glueht (Maschinengewehr) */
+  readonly heatBarrel?: THREE.MeshStandardMaterial | null;
 }
 
 /** Muendungsfeuer: zwei Kegel plus Kern, additiv und ohne Tiefenschreiben. */
@@ -699,6 +720,58 @@ function buildFlash(materials: WeaponMaterials, color: number, scale: number): T
   });
 
   group.scale.setScalar(scale);
+  group.visible = false;
+  return group;
+}
+
+/**
+ * Sternfoermiges Muendungsfeuer des Maschinengewehrs.
+ *
+ * Sieben Strahlen quer zur Schussrichtung, ein Hauptstrahl nach vorn, ein
+ * gluehender Kern und zwei seitliche Gasblitze aus der Muendungsbremse.
+ * `WeaponAttachment.onShot()` dreht die Gruppe bei jedem Schuss zufaellig um
+ * die Schussachse - dadurch sieht keine Salve wie die andere aus.
+ */
+function buildLmgFlash(materials: WeaponMaterials): THREE.Group {
+  materials.flash.color.setHex(0xffc46e);
+
+  const group = new THREE.Group();
+  group.name = 'muzzleFlash';
+
+  const core = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), materials.flash);
+  group.add(core);
+
+  // Stern: Strahlen in der Ebene quer zum Lauf
+  const rays = 7;
+  for (let index = 0; index < rays; index += 1) {
+    const angle = (index / rays) * Math.PI * 2;
+    const ray = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.18, 5), materials.flash);
+    ray.position.set(Math.cos(angle) * 0.11, Math.sin(angle) * 0.11, 0);
+    // Kegel zeigt +Y; um Z gedreht zeigt die Spitze nach aussen
+    ray.rotation.z = angle - Math.PI / 2;
+    group.add(ray);
+  }
+
+  // Hauptstrahl nach vorn (-Z)
+  const forward = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.34, 6), materials.flash);
+  forward.rotation.x = -Math.PI / 2;
+  forward.position.set(0, 0, -0.17);
+  group.add(forward);
+
+  // Gasblitze aus den Seiten der Muendungsbremse
+  for (const side of [-1, 1] as const) {
+    const jet = new THREE.Mesh(new THREE.ConeGeometry(0.019, 0.15, 5), materials.flash);
+    jet.rotation.z = side * (Math.PI / 2) + side * 0.15;
+    jet.position.set(side * 0.1, 0.005, 0.05);
+    group.add(jet);
+  }
+
+  group.traverse((child) => {
+    child.castShadow = false;
+    child.receiveShadow = false;
+    child.renderOrder = 4;
+  });
+
   group.visible = false;
   return group;
 }
@@ -1457,7 +1530,8 @@ function buildLmg(materials: WeaponMaterials): WeaponModel {
     [0.032, 0.16, -0.85],
   ];
   for (const [radius, length, z] of barrelSteps) {
-    const step = cylinder(radius, radius, length, materials.gunmetal, 12);
+    // Innenlauf in gluehfähigem Material: kalt wie Gunmetal, heiss dunkelrot
+    const step = cylinder(radius, radius, length, materials.barrelGlow, 12);
     step.position.set(0, 0, z);
     root.add(step);
   }
@@ -1704,14 +1778,15 @@ function buildLmg(materials: WeaponMaterials): WeaponModel {
   muzzle.position.set(0, 0, -1.02);
   root.add(muzzle);
 
-  const flash = buildFlash(materials, muzzleFlashColor('lmg'), 1.25);
+  // Sternfoermiges Muendungsfeuer statt eines einfachen Kegels
+  const flash = buildLmgFlash(materials);
   muzzle.add(flash);
 
   return {
     root,
     muzzle,
     flash,
-    flashScale: 1.25,
+    flashScale: 1.15,
     spin: null,
     heat: null,
     slide: null,
@@ -1731,6 +1806,7 @@ function buildLmg(materials: WeaponMaterials): WeaponModel {
     chargeTravel: 0.085,
     lens: materials.lens,
     ejectPort,
+    heatBarrel: materials.barrelGlow,
   };
 }
 
