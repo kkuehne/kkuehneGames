@@ -145,17 +145,24 @@ try {
   check('zweiter Turbo-Auftrag nach 160 ms geht durch', state.buildings.size === 2,
     String(state.buildings.size));
 
+  // --- 85-ms-Takt: 90 ms nach dem letzten Auftrag baut es schon weiter ------
+  await sleep(90);
+  build(-Math.PI / 2, true);
+  await waitFor(() => state.buildings.size >= 3, 3000);
+  check('Turbo-Takt: 90 ms nach dem letzten Auftrag baut der naechste', state.buildings.size === 3,
+    `${state.buildings.size} / ${rejections.join(',')}`);
+
   // Ein normaler Einzelklick direkt danach haengt an der normalen 180-ms-Bremse
   build(Math.PI, false);
   await waitFor(() => rejections.includes('cooldown'), 2000);
   check('Einzelklick im Turbo-Takt wird gebremst', rejections.includes('cooldown'),
     rejections.join(','));
-  check('und baut nichts', state.buildings.size === 2, String(state.buildings.size));
+  check('und baut nichts', state.buildings.size === 3, String(state.buildings.size));
 
   await sleep(220);
   build(Math.PI, true);
-  await waitFor(() => state.buildings.size >= 3, 3000);
-  check('nach der Bremse baut der Turbo weiter', state.buildings.size === 3, String(state.buildings.size));
+  await waitFor(() => state.buildings.size >= 4, 3000);
+  check('nach der Bremse baut der Turbo weiter', state.buildings.size === 4, String(state.buildings.size));
 
   // --- Ohne Halt: schwebendes Feld ---------------------------------------
   // Erst die Bremse abwarten - sonst antwortet sie mit 'cooldown' statt 'kein-halt'.
@@ -164,7 +171,7 @@ try {
   room.send('build', { type: 'floor', gridX: 6, gridY: 3, gridZ: 6, rotationY: 0 });
   await waitFor(() => rejections.length > 0, 3000);
   check('Feld ohne Stuetzpunkt wird abgelehnt', rejections.includes('kein-halt'), rejections.join(','));
-  check('schwebendes Feld steht nicht im Schema', state.buildings.size === 3, String(state.buildings.size));
+  check('schwebendes Feld steht nicht im Schema', state.buildings.size === 4, String(state.buildings.size));
 
   // --- Stapeln: Platte ueber der eigenen Wand ----------------------------
   // Das Feld liegt eine Etage ueber der Wand und teilt sich mit ihr eine Kante -
@@ -172,10 +179,10 @@ try {
   await sleep(260);
   rejections.length = 0;
   room.send('build', { type: 'floor', gridX: 0, gridY: 4, gridZ: 0, rotationY: 0 });
-  await waitFor(() => state.buildings.size >= 4 || rejections.length > 0, 3000);
+  await waitFor(() => state.buildings.size >= 5 || rejections.length > 0, 3000);
   check(
     'zweite Etage ueber eigener Wand wird gebaut',
-    state.buildings.size === 4,
+    state.buildings.size === 5,
     `${state.buildings.size} / ${rejections.join(',')}`
   );
 

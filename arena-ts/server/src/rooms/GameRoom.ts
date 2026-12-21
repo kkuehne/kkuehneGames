@@ -255,6 +255,16 @@ const WORLD_ACTIVITY = {
 const ASSIST_WINDOW_MS = 8_000;
 
 /**
+ * Toleranz auf dem Bau-Takt (ms).
+ *
+ * Der Client taktet den Turbo-Bau exakt auf `TURBO_BUILD_INTERVAL_MS`, aber
+ * zwei Nachrichten kommen nie mit exakt demselben Abstand an. Ohne diese
+ * Toleranz wuerde ein um 2 ms zu frueh ankommender Auftrag als `cooldown`
+ * abprallen - und als Fehlermeldung im HUD aufblitzen.
+ */
+const BUILD_INTERVAL_TOLERANCE_MS = 10;
+
+/**
  * GameRoom - die Spielregeln.
  *
  * Der Server ist die Wahrheit: Bewegung der Clients wird uebernommen (der Client
@@ -1781,7 +1791,10 @@ export class GameRoom extends Room<GameState> {
       ? Math.min(buildIntervalMs(buffed), TURBO_BUILD_INTERVAL_MS)
       : buildIntervalMs(buffed);
     const last = this.lastBuildAt.get(player.id) ?? 0;
-    if (now - last < interval) {
+    // Kleine Toleranz nur beim Turbo: der Client taktet selbst, Jitter soll
+    // nicht als Bremse wirken. Einzelklicks bleiben auf dem harten Takt.
+    const grace = turbo ? BUILD_INTERVAL_TOLERANCE_MS : 0;
+    if (now - last < interval - grace) {
       this.clients.getById(client.sessionId)?.send('build-rejected', { reason: 'cooldown' });
       return;
     }
