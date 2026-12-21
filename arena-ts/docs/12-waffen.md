@@ -1,0 +1,226 @@
+# Waffen-System
+
+_Arena TS - Dokumentation._
+
+Zurueck zur [README](../README.md) · vorher: [11-teams.md](11-teams.md) · weiter: [13-loot.md](13-loot.md)
+
+Von der Spitzhacke bis zum Maschinengewehr: Werte, Ballistik, Munition, Modell und Wucht.
+
+Sieben Schusswaffen plus Spitzhacke, definiert in `shared/weapons/WeaponTypes.ts` (`WeaponStats`).
+Ein Spieler traegt sie in **vier Slots** (`WEAPON_SLOT_COUNT`):
+
+- **Slot 1** ist die immer verfuegbare **Spitzhacke** (Nahkampf, Truhen, unendlich).
+- **Slots 2-4** nehmen Schusswaffen auf, so wie man sie findet: beim Spawn liegt
+  nur die Spitzhacke im Gepaeck, jede Schusswaffe kommt aus einer Truhe, einem
+  festen Spawn oder von einem besiegten Gegner. **Dieselbe Waffe darf mehrfach
+  liegen** - zwei Schrotflinten sind zwei Slots mit eigener Munition und eigenem
+  Nachladezustand.
+- Tasten **1-4** waehlen den Slot (nicht die Waffe), das Mausrad laeuft ueber die
+  belegten Slots.
+- Sind alle Slots belegt, bleibt eine weitere Waffe **liegen**. **[G]** legt die
+  Waffe in der Hand ab, **[E]** tauscht sie direkt gegen die am Boden.
+- Beim Tod und zu Rundenbeginn kommt nur die **Spitzhacke** zurueck: wer eben
+  gestorben ist, muss neu looten.
+
+| Waffe | Schaden | Feuerrate | Tempo | Magazin | Ballistik |
+| --- | --- | --- | --- | --- | --- |
+| **Spitzhacke** | 35 (60 Struktur) | 450 ms | 2,6 m | ∞ | Nahkampf-Raycast, oeffnet Truhen in einem Schlag |
+| **Pistole** | 13 | 240 ms | 55 | 12 | Notnagel: acht Treffer pro Abschuss, Abfall ab 14 m auf 65 % - 54 DPS |
+| **Schrotflinte** | 12 × 12 | 900 ms | 30 | 6 | Garbe 144, starker Fall, ab 16 m nur 15 % - 160 DPS nah |
+| **Blaster** | 12 | 100 ms | 46 | 24 | gerade, kein Abfall, Dauerfeuer - 120 DPS |
+| **Maschinengewehr** | 15 | 145 ms | 82 | 50 | sofort feuerbereit, leichter Zoom (FOV 52), Lauftempo 0,94x - 103 DPS |
+| **Scharfschuetze** | 105 | 1450 ms | 120 | 5 | One-Shot, deutlicher Bullet Drop, nur im Scope praezise |
+| **Minigun** | 9 | 55 ms | 80 | 200 | 450 ms Anlauf, Durchschlag durch eine Wand - 164 DPS |
+| **Raketenwerfer** | 125 + Splash | 1600 ms | 18 → 60 | 3 | Parabel + Zuendung, ein Treffer toetet, 5,5 m Radius |
+
+## Waffen auf der Karte
+
+Damit nicht alles an einer Stelle liegt:
+
+- **Hoechstens eine Waffe pro Truhe.** Der zweite Beutel ist Munition, Schild
+  oder Gesundheit - nie eine zweite Waffe.
+- Truhen, die naeher als `LOOT.weaponChestSpacing` (12 m) an einem **festen
+  Waffen-Spawn** stehen, bekommen `weaponFree` und werfen **keine** Waffe ab.
+  Waffe und Waffen-Truhe liegen also nie uebereinander.
+- Feste Waffen-Spawns halten `LOOT.weaponSourceSpacing` (26 m, mindestens 12 %
+  des Kartenradius) zueinander ein - der zuerst eingetragene Platz gewinnt,
+  damit derselbe Seed dieselbe Karte ergibt.
+- Kein Waffen-Item landet innerhalb von `LOOT.weaponItemSpacing` (6 m) neben
+  einem anderen, auch nicht aus zwei benachbarten Truhen.
+
+Die Schrotflinte ist die Nahkampf-Waffe: eine Garbe aus 12 Schroten macht auf
+kurze Distanz 144 Schaden (One-Shot) – ab 5 m verliert jedes Schrot linear bis
+16 m auf 15 % (1,8). Dafür 900 ms zwischen den Schüssen, und der Träger läuft
+6 % schneller, um den Nahkampf zu erzwingen. Der Blaster ist das Gegenteil: viele
+schnelle Schüsse ohne Abfall. Die Pistole ist der Notnagel: 13 Schaden, acht
+Treffer pro Abschuss (54 DPS). Der Sniper tötet mit einem Treffer, ist ohne
+Zielfernrohr aber unbrauchbar gestreut.
+
+## Ballistik pro Projektil
+
+Jedes Projektil trägt seine eigenen Werte im Schema (`gravityScale`, `acceleration`,
+`maxSpeed`, `damageFalloffStart/End/Min`, `distance`, `kind`, `explosionRadius`).
+Der Server rechnet pro Tick und pro Projektil:
+
+1. **Beschleunigung** entlang der Flugrichtung (Rakete: 18 → 52 Einheiten/s).
+2. **Deckel** auf `maxSpeed`.
+3. **Schwerkraft** als `-9,81 × gravityScale` auf `vy` (Sniper 0,5 · Schrot 1,6 ·
+   Blaster 0).
+4. **Schadensabfall** über die zurückgelegte Strecke: linear von `start` bis `end`
+   auf `min`.
+
+Treffer laufen weiter über einen Raycast pro Tick (kein Tunneln), die Strecke bis
+zum Treffer zählt in den Abfall. Raketen lösen beim Aufschlag eine Druckwelle aus:
+am Zentrum 55 % des Basisschadens, linear auf 0 am Radiusrand, für Spieler.
+Clients bekommen dafür das Ereignis `explosion`. Vor dem Splash-Schaden prüft der
+Server per Raycast, ob eine Kiste, ein Bauteil oder ein anderer Körper zwischen
+Explosion und Ziel liegt — Deckung blockt die Druckwelle.
+
+**Gebaute Bauteile im Radius verschwinden sofort.** Für sie zählt der *nächste
+Punkt* der Box, nicht der Mittelpunkt (`distanceToBounds`): eine 4 m breite Wand,
+deren Mitte 6 m entfernt ist, liegt mit ihrer Kante trotzdem im 4,5-m-Radius und
+wird zerstört. Wände, Böden und Rampen fallen dabei gemeinsam — inklusive
+Rapier-Collider. Wer auf einem zerstörten Boden oder einer Rampe stand, fällt im
+nächsten Physikschritt herunter. Die statischen Arena-Kisten und der Arena-Boden
+sind keine Bauteile und bleiben unzerstörbar.
+
+**Durchschlag:** Der Strahl *kann* hinter einem Bauteil weiterlaufen
+(`traceShot`, `PIERCE_RETENTION = 0,6`). Nur die **Minigun** nutzt das
+(`pierce = 1`, 60 % Restenergie) — sie ist die Waffe gegen Kisten und
+turtelnde Bots. Die anderen fünf stoppen an der ersten Wand, Schrot
+eingeschlossen, und schützen dahinter. Der Mechanismus bleibt für spätere
+Waffen (z. B. panzerbrechend) im Code und ist getestet.
+
+Punkte gibt es pro **Eliminierung genau einen** (nie für Eigenbeschuss). Der
+Client schickt beim Schuss `zoom: true/false` mit; nur die Sniper wertet das aus
+(`hipfireSpread` 0,045 ohne Scope gegen 0,001 im Scope).
+
+## Munition, Trockenklick und Auto-Wechsel
+
+Jede Schusswaffe hat **Magazin + Reserve** (`reserveAmmo` in `WeaponStats`,
+`reserveAmmo` im Spieler-Schema). Nachladen verschiebt nur Munition aus der
+Reserve ins Magazin; ohne Reserve passiert nichts. Ist beides leer, spielt der
+Server das `dry-fire`-Ereignis (trockener Klick), der Client zeigt **KEINE
+MUNITION!** und färbt die Anzeige rot. Nach **450 ms** wechselt der Server
+automatisch auf die nächste geladene Schusswaffe – oder auf die Spitzhacke,
+wenn alle leer sind.
+
+Eliminierte Spieler und Bots lassen ein kleines `AmmoLoot`-Paket fallen
+(`KILL_AMMO_DROP`, 5 Schuss je Waffe, 22 s Lebensdauer). Feste Munitionskisten
+und Truhen füllen dagegen die Reserve auf.
+
+Zusaetzlich faellt die **Waffe in der Hand** des Gefallenen vor ihm auf den
+Boden (`WeaponLoot` mit Restmunition, 900 ms Sperre) - wer den Kampf gewinnt,
+kann also mit der Beute des Gegners weiterziehen. Damit sind alle Schusswaffen
+auf drei Wegen zu finden: Truhe, fester Karten-Spawn oder besiegter Gegner.
+
+## Server
+
+```
+BaseWeapon          tryFire() · reload() · update() · spawnProjectiles() [abstrakt]
+├── PickaxeWeapon   unendlich, kein Projektil (Nahkampf-Raycast im Raum)
+├── PistolWeapon    ein präziser Schuss
+├── ShotgunWeapon   5 Projektile mit weiter Streuung
+├── BlasterWeapon   ein sehr schnelles Projektil
+├── SniperWeapon    ein Schuss, hoher Rückstoß
+├── MinigunWeapon   450 ms Anlauf, dann Dauerfeuer
+└── RocketWeapon    langsamer Start, Explosion beim Aufschlag
+WeaponInventory     haelt alle acht + activeWeaponId, switchTo() · fallbackWeapon() · reset()
+```
+
+Jeder Spieler hat im `GameRoom` eine `WeaponInventory`. Sie entscheidet über
+Munition und Nachladen; der Raum fragt nur `tryFire()` und schreibt das Ergebnis
+in das Schema. Bei leerem Magazin und vorhandener Reserve wird automatisch
+nachgeladen; ohne beides greift der Trockenklick/Auto-Wechsel. Beim Respawn ist
+**beim Spawn nur die Spitzhacke.** Jede Schusswaffe - auch Pistole und
+Schrotflinte - kommt aus einer Truhe, einem festen Karten-Spawn oder von einem
+besiegten Gegner. Das Inventar hat vier Slots: Slot 1 ist die Spitzhacke (fest,
+nicht ablegbar), die Slots 2-4 nehmen Schusswaffen auf (doppelt erlaubt).
+
+- **[G]** legt die Waffe in der Hand vor dem Spieler ab: ein `WeaponLoot` mit
+  ihrem aktuellen Magazin **und** ihrer Reserve. Wer sie wieder aufhebt, hat
+  genau so viel Munition wie beim Ablegen. Die Spitzhacke bleibt im Gepaeck.
+- **Volle Slots**: eine neue Waffe bleibt liegen, im HUD steht
+  `[G] Waffe ablegen, um aufzunehmen`. **[E]** tauscht direkt - die Waffe in
+  der Hand faellt an den Boden, die gefundene wandert in den freien Slot.
+- **Respawn** setzt wieder auf die Spitzhacke zurueck: Waffen sind Beute, kein
+  Besitz.
+
+## Schema
+
+`Player` trägt fünf Waffenfelder, die automatisch zu allen Clients laufen:
+`currentWeaponId`, `ammo`, `reserveAmmo`, `isReloading`, `reloadEndsAt` – dazu `skinId`,
+`accentColor` und `backpackId` für das Aussehen (siehe *Charaktere*). Aus `reloadEndsAt`
+berechnet der Client seinen Fortschrittsbalken, ohne eigene Timer-Logik.
+`Projectile` trägt Geschwindigkeit (`vx/vy/vz`), Ballistik, Flugstrecke, Optik-Typ
+und Explosionsradius – deshalb fliegt und trifft jede Kugel anders.
+
+## Client
+
+`WeaponMeshFactory` baut die Modelle aus Primitiven zusammen, `WeaponAttachment`
+hängt sie an die `PlayerEntity` und animiert sie:
+
+- **PBR-Materialien**: gebürsteter Stahl (metalness 0,85 / roughness 0,25),
+  Gunmetal, mattes Taktik-Polymer (0,1 / 0,8), leuchtende Linsen und Kerne.
+  Eine kleine prozedurale Umgebungskarte (Canvas, keine Bilddatei) sorgt dafür,
+  dass Metall überhaupt reflektiert.
+- **Baugruppen**: geneigter Griff, Abzugsbügel, Magazin, Picatinny-Schiene,
+  hohle Laufmündung – je Waffe anders zusammengesetzt.
+- **Mechanik**: Pistolenschlitten fährt zurück (85 ms), Schrotflinte repetiert
+  den Vorderschaft (420 ms), Sniper zieht den Kammerstengel, Minigun dreht sechs
+  gelochte Kühlmanschetten (Lochmuster als AlphaMap), die mit der Hitze glühen.
+- **Raketenwerfer**: roter Sprengkopf sichtbar in der Mündung, verschwindet beim
+  Schuss und kommt erst nach dem Nachladen zurück.
+- **Mündungsfeuer**: 3D-Kegel plus Lichtblitz (~45 ms) je Waffe; das Licht kommt
+  aus einem festen Pool in `VfxManager`, weil jedes neue Licht in der Szene alle
+  Shader neu bauen würde.
+
+`Hud` zeigt Name, Munition und einen Nachladebalken unten rechts.
+
+## Maschinengewehr (lmg)
+
+| Wert | Zahl |
+| --- | --- |
+| Schaden | 15 pro Schuss |
+| Feuerrate | 145 ms (Dauerfeuer, ~6,9 Schuss/s) |
+| Magazin | 50 Schuss, 150 in Reserve |
+| Nachladen | 2600 ms |
+| Anlauf | **keiner** - der erste Schuss faellt sofort |
+| Visier | `zoomFov` 52 (leichtes Zoomen mit F) |
+| Lauftempo | 0,94x |
+
+`server/src/weapons/LmgWeapon.ts` leitet direkt von `BaseWeapon` ab und
+verbraucht nur Munition und Feuerrate - Anlauf und Ueberhitzung bleiben der
+Minigun vorbehalten. Das Modell in `client/src/weapons/WeaponMeshFactory.ts`
+folgt der Skizze: schweres dunkelgraues Gehaeuse, gestufter Lauf, braunes
+V-Zweibein unter dem Lauf, gold-kupferner Patronengurt an der Seite und ein
+aufgesetztes Visier/Zielfernrohr. Waffen-Loot am Boden benutzt dasselbe Modell
+in klein (`client/src/entities/LootEntity.ts`), damit man ein MG schon aus der
+Ferne erkennt; Schild- und Heiltrank sind dort eine bauchige blaue Glasflasche
+mit Korken.
+
+Das MG verteilt sich ueber die Karte: Nordterrasse der Plateau-Arena,
+Nordwest-Turm jeder Festung, Sektor-Bruecken der Werkzeugkarte und als
+Truhen-Beute (`CHEST_WEAPONS`).
+
+## Wucht ("Game Juice")
+
+`WeaponJuice` legt pro Frame einen Versatz auf die Ruhepose des Waffenmodells:
+Rückstoß in die Schulter samt hochschlagendem Lauf (Feder statt linearer
+Kurve), Trägheit beim Umsehen, Absacken nach einer Landung und eine
+Nachlade-Kippbewegung, bei der das Magazin aus dem Griff fährt und wieder
+einrastet. Beim Laufen wippt die Waffe leicht mit.
+
+`CameraController` setzt Kamera und Wucht: Trauma-Shake (Wert 0..1, quadratisch
+als Amplitude, gedeämpft abklingend) bei Schüssen und nahen Explosionen sowie
+ein FOV-Zucken von ~90 ms bei Shotgun, Sniper und Raketenwerfer. Der
+Blick-Rückstoß kommt aus `WeaponFeel`.
+
+`AudioManager` synthetisiert alle Geräusche ohne Audiodateien: Schüsse mit
+Bass-Punch (Sinus fällt z. B. von 96 Hz auf 38 Hz), metallisches Klacken beim
+Nachladen (Shotgun-Repetieren, Sniper-Kammer) und ein kurzer Ton für den
+Hitmarker. Der Minigun-Motor und das Zischen bleiben in `WeaponAudio`, das den
+AudioContext von hier bekommt.
+
+Treffer bestätigt das HUD mit einem Hitmarker-Kreuz am Fadenkreuz (150 ms,
+bei einer Elimination rot).

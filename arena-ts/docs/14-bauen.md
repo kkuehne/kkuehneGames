@@ -1,0 +1,178 @@
+# Bau-System
+
+_Arena TS - Dokumentation._
+
+Zurueck zur [README](../README.md) · vorher: [13-loot.md](13-loot.md) · weiter: [15-physik.md](15-physik.md)
+
+Turbo-Bau, Schnellbau, Raster, Stuetzpunkte, Rampen und Kollision.
+
+Wie in Fortnite: Wände, Böden und Rampen aus dem Stand bauen, um Deckung zu
+schaffen oder auf Kisten und Bauwerke zu kommen.
+
+| Taste | Wirkung |
+| --- | --- |
+| **B** oder **Q** | Baumodus an/aus |
+| **N** | Schwierigkeit der KI durchschalten |
+| **1 / 2 / 3** oder **Y / X / C** | Wand · Boden · Rampe |
+| **Mausrad** | Bauteil durchschalten (im Waffenmodus: Waffe) |
+| **R** | Bauteil um 90° drehen (im Waffenmodus: nachladen) |
+| **Linksklick** | bauen (im Waffenmodus: schießen) · **gehalten** = Turbo-Bau |
+| **Rechtsklick halten** | Drehen (wie R); im Waffenmodus Schnellbau |
+
+## Turbo-Bau (gehaltene Maustaste)
+
+Im Baumodus baut ein **Klick** ein Teil. Bleibt die linke Maustaste gedrückt,
+baut der Client alle **150 ms** (`TURBO_BUILD_INTERVAL_MS`) das aktuelle Zielfeld
+nach. Beim Laufen und Schwenken wandert das Feld von selbst weiter — eine Wand
+oder ein Boden entsteht also im Rutsch, ohne Einzelklicks. Ungültige Felder
+(belegt, ohne Halt, außerhalb der Arena) werden übersprungen; der Server sieht
+nur echte Aufträge.
+
+Der Server hat zwei Takte: **180 ms** für Einzelklicks (`BUILD_INTERVAL_MS`) und
+**150 ms** für Aufträge mit `turbo: true`. Das Baupaket verkürzt beide auf 99 ms.
+Ohne den zweiten Takt würde jeder zweite Turbo-Auftrag an der Bremse hängen.
+
+## Schnellbau per Rechtsklick
+
+Rechtsklick **halten** zeigt immer die grün/rote Bauvorschau, ohne den Waffenmodus
+zu verlassen — auch mit Sniper oder Minigun. Zielfernrohr und Vorwärmen liegen auf
+**Shift**. Während der Vorschau:
+
+- **Mausrad** wechselt Wand → Boden → Rampe (im Waffenmodus sonst die Waffe)
+- **R** dreht um 90° (im Waffenmodus sonst nachladen)
+- **1/2/3** oder **Y/X/C** wählen ebenfalls ein Bauteil, ohne den Baumodus zu öffnen
+
+**Loslassen baut.** Geht dabei der Fokus oder der Pointer Lock verloren, wird die
+Vorschau verworfen und nichts gebaut — kein Fehlklick beim Alt-Tab. Im Baumodus
+dreht Rechtsklick stattdessen; gebaut wird dort mit Linksklick.
+
+Das Zielfeld liegt 3,8 m vor dem **Auge**, entlang des ganzen Blickvektors –
+waagerecht also 3,8 m × cos(Neigung), in der Höhe kommt die Neigung dazu. Damit
+kann man sich über Rampen und Bodenplatten nach oben bauen. Die Rechnung steht in
+`shared/building/BuildSnapping.ts` und läuft **auf Client und Server identisch**:
+der Client schickt seine Blickdaten (`yaw`, `pitchUp`) mit, der Server rechnet
+dasselbe Feld nach, statt dem Client zu glauben.
+
+| Blick | Bodenplatte rastet ein |
+| --- | --- |
+| flach | nächstgelegene Etage: `Math.round(aimY / GRID_HEIGHT)` |
+| steil nach unten (< 35°) | auf der Etage **unter den Füßen** – Abfangen im Fall |
+| nach oben (> 25°) | mindestens **eine Etage höher** |
+| oberes Rampenende | **eine Etage über der Rampe** (`gridY + 1`) |
+
+Beim Hochlaufen einer Rampe liegt der Zielpunkt am oberen Ende schon auf der
+nächsten Etage – die Platte landet dort und nicht unten auf dem Boden. Zusätzlich
+kennt das Einrasten die Rampe selbst (`BuildNeighbourhood.rampLevelAt`): steht man
+oben auf ihr, gilt `Rampenetage + 1` auch bei steilem Blick nach unten. Wände und
+Rampen bleiben bewusst auf der eigenen Fußebene und eine Zelle voraus; dort zählt
+der Blickwinkel nicht mit, sonst würde man beim Schrägschauen in die eigene Zelle
+bauen.
+
+## Runterbauen an der Abbruchkante
+
+Zeigt der Blick **steiler als 30° nach unten** (`RAMP_DOWN_DEG`) und ist eine
+**Rampe** gewählt, rastet sie eine Etage tiefer ein (`gridY - 1`) und richtet sich
+selbst aus: die hohe Kante zeigt zum Spieler, die niedrige nach vorn — man läuft
+die Kante also hinunter statt daran zu hängen. Wände und Böden behalten ihre
+bisherige Höhe; die Drehung der Rampe kommt aus `rampDownRotation(yaw)` und wird
+im selben Feld an den Server geschickt.
+
+Wichtig für die Höhen: `pitchUp` in `shared/` zählt **positiv nach oben**.
+`InputController.pitch` zählt positiv nach unten und wird erst an der Grenze
+umgedreht (`BuildController.computeAim`).
+
+| Bauteil | HP | Form |
+| --- | --- | --- |
+| **Wand** | 300 | 4 × 4, 0,3 dick, blockiert Bewegung |
+| **Boden** | 240 | 4 × 4, begehbar |
+| **Rampe** | 300 | 45°-Schräge über ein Feld, begehbar |
+
+Die Haltbarkeit ist gegen die Waffen im Spiel gerechnet: Blaster 120 DPS,
+Schrotflinte 144 pro Salve, Pistole 82 DPS. Eine Wand hält damit 2,5 s
+Blasterfeuer, drei Schrot-Salven oder 17 Pistolentreffer aus - ein einzelner
+Treffer reißt keine Deckung mehr ein. Raketen löschen Bauteile im Radius
+weiterhin sofort (Druckwelle, siehe oben).
+
+## Raster
+
+`GRID_SIZE = 4`. Waagerecht rasten Bauteile auf den **Rasterlinien** ein (Feld `g`
+liegt bei `g × 4`), damit ein Teil genau dort steht, wohin man zielt. Senkrecht wird
+in Stufen geschichtet: Feld 0 = 0 bis 4, Feld 1 = 4 bis 8. Pro Feld ist **ein**
+Bauteil erlaubt; der Server lehnt belegte Felder mit `belegt` ab, ebenso Felder
+ausserhalb der Arena (`ausserhalb`) und mehr als 240 Teile (`limit`).
+
+Das Raster reicht bis zum Kartenrand: 60 m Halbbreite / 4 m = 15 Felder je
+Seite, also Feld -15 bis 14 — beide Kanten liegen exakt auf der Arenakante.
+
+## Verbindungs-Prüfung (Stützpunkte)
+
+Ein Bauteil hängt nicht in der Luft. `shared/building/BuildSupport.ts` beantwortet
+die Frage „darf hier gebaut werden?“ mit vier Quellen:
+
+| Stützpunkt | Bedingung |
+| --- | --- |
+| **Boden** | Etage 0 |
+| **Gelände** | Feld liegt bis 0,9 m (`SUPPORT_TERRAIN_TOLERANCE`) über der Geländehöhe |
+| **Statik** | Deck, Mauer oder Kiste der Karte — der Raum fragt seine Rapier-Welt per Strahl durch die Zellsäule |
+| **Bauteil** | direkt darunter, waagerecht daneben auf derselben Etage, oder als **Kante** eine Etage tiefer (Dach auf Wänden, Platte über der Rampe) |
+
+Wände brauchen eine Fläche unter sich oder eine Wand neben sich — eine bloße
+Kante trägt sie nicht. Client und Server rufen dieselbe Funktion auf: die
+Vorschau ist **rot**, wo der Server mit `kein-halt` ablehnen würde, und der
+Turbo-Bau überspringt solche Felder.
+
+## Weiche Vorschau und Einrast-Animation (Client)
+
+- `BuildPreview` springt nicht mehr von Rasterpunkt zu Rasterpunkt, sondern zieht
+  mit einem **60-ms-Lerp** (`BUILD_PREVIEW_LERP_MS`) hinterher. Beim Laufen und
+  Schwenken wirkt das Bauen dadurch butterweich; ungültige Plätze sind rot und
+  etwas blasser, gültige grün.
+- `BuildingView` lässt jedes neue Teil in **80 ms** (`BUILD_PIECE_SNAP_MS`) von
+  82 % auf 100 % wachsen — ein kurzes Einrasten statt eines ploppenden Quaders.
+  Der Maßstab läuft pro Frame in `BuildingView.update(now)`.
+
+## Server
+
+`BuildingPiece` haelt Rasterposition, Drehung und HP. `BuildingSystem` verwaltet
+alle Teile: `place()` prueft das Feld, `damageAtPoint()` wendet Projektil-Schaden an
+und entfernt das Teil bei 0 HP. Traegt die Nachricht Blickdaten, rechnet `place()`
+das Feld mit `snapBuildTarget()` aus `shared/` neu – dieselbe Funktion wie die
+Vorschau des Clients. Mit `requireSupport` lehnt es zusätzlich Felder ohne
+Stützpunkt ab (`kein-halt`); `rampLevelAt()` liefert die Rampenetage fürs
+Hoch-Snapping. Die Client-Darstellung laeuft als
+`MapSchema<BuildingPieceSchema>` im `GameState` – neue und zerstoerte Teile kommen
+somit ohne Zusatznachricht bei allen an.
+
+## Client
+
+- `BuildController` – Modus, Bauteil, Drehung, Zielfeld vor der Figur (Blickdaten
+  für `snapBuildTarget()`; eine abwärts gerichtete Rampe bringt ihre Drehung mit)
+- `BuildPreview` – halbtransparentes Modell, grün wenn frei **und** getragen, rot sonst
+- `BuildingView` – Modelle der platzierten Teile, faerbt sie nach HP ein, 80-ms-Einrasten
+- Physik: `sampleBuildingSurface()` liefert die begehbare Flaeche, `moveAlongSurfaces()`
+  schiebt entlang steiler Kanten, `resolvePieceCollisions()` schiebt aus Wänden heraus
+
+## Rampen und Kollision
+
+Die Rampe ist eine 45°-Schräge über ein Feld: an der einen Kante auf Bodenhöhe, an
+der anderen eine Rasterhöhe (4) darüber. Die Lauffläche ist eine **Höhenfunktion**,
+keine Physik-Simulation – das reicht, um flüssig hoch- und runterzulaufen:
+
+| Konstante | Wert | Zweck |
+| --- | --- | --- |
+| `STEP_HEIGHT` | 0,65 | höhere Stufen werden nicht bestiegen, sondern blockieren |
+| `SNAP_DOWN_DISTANCE` | 0,90 | bergab bleibt man am Boden kleben statt zu hüpfen |
+
+Drei Details, die das Laufen flüssig machen:
+
+1. **Kein Hochteleportieren.** `sampleBuildingSurface()` bewertet Flächen aus Sicht
+der Füße: liegt eine Fläche mehr als `STEP_HEIGHT` über einem, wird sie nicht
+genommen, sondern die Bewegung blockiert. Sonst würde man an der hohen Rampenkante
+vier Einheiten nach oben springen.
+2. **Entlangrutschen.** `moveAlongSurfaces()` versucht erst den vollen Schritt, dann
+einzeln X und Z – man bleibt also nicht hart an einer Kante hängen.
+3. **Kleben bergab.** Wer den Bodenkontakt hatte und höchstens `SNAP_DOWN_DISTANCE`
+über der Fläche liegt, wird auf sie gesetzt, statt zu fallen.
+
+Die Höhe wird ausserhalb der Grundfläche auf die Kante geklemmt und **nicht**
+fortgeschrieben – daneben steht man auf dem Boden, nicht auf der verlängerten Schräge.

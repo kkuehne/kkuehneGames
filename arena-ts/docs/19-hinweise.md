@@ -1,0 +1,66 @@
+# Hinweise, Performance und Ideen
+
+_Arena TS - Dokumentation._
+
+Zurueck zur [README](../README.md) · vorher: [18-tests.md](18-tests.md)
+
+Betriebsnotizen (pnpm, Decorators, Firewall, Standby), die Performance-Schrauben und offene Ideen.
+
+## Hinweise
+
+- **pnpm 11** verlangt eine Freigabe für Build-Skripte. Sie steht als `allowBuilds`
+  in `pnpm-workspace.yaml` (esbuild braucht sein Postinstall). Ändern mit
+  `pnpm approve-builds`.
+- **tsx und Decorators:** Der Server startet mit
+  `tsx --tsconfig ../tsconfig.base.json`. Ohne den Flag würde esbuild die
+  Schema-Decorators als ES-Decorators übersetzen und Colyseus bricht beim Start ab.
+- **Firewall:** Beim ersten Start fragt Windows nach Netzzugriff – private
+  Netzwerke erlauben, sonst erreichen andere Geräte Port 2567 nicht.
+- **Standby:** `pnpm dev` hält den Rechner wach (siehe *Laptop bleibt wach*);
+  einzeln geht das mit `pnpm keep-awake`.
+- **Nur fürs Heimnetz:** keine Anmeldung, kein Anti-Cheat. Wer im WLAN ist, spielt mit.
+- Three.js liegt im Client-Bundle, es braucht kein CDN und kein Internet.
+- Die große Karte kostet wenig: Bauwerke und Deckung laufen über
+  `InstancedMesh` (ein Draw-Call je Bauart), die Minimap backt ihre Umrisse
+  einmal je Karte in ein Offscreen-Canvas.
+
+## Performance: was ein normaler Laptop braucht
+
+Die Karte ist 480 x 480 m groß und voller Einzelsteine. Vier Stellschrauben
+halten die Frame-Zeit klein:
+
+| Was | Vorher | Jetzt |
+| --- | --- | --- |
+| Pixeldichte | `devicePixelRatio` bis 2 | `Math.min(dpr, 1.5)` (`MAX_PIXEL_RATIO`) |
+| Bloom | volle Fenstergröße | halbe (`BLOOM_SCALE` 0,5) |
+| Schattenkarte | 2048, jeder Frame neu | 1024, statisch (`shadowMap.autoUpdate = false`) |
+| Bauwerks-Draw-Calls | 86 (ein `InstancedMesh` je Steinmaß) | 14 (je Material und Schattenflag eine verschmolzene Geometrie) |
+| Sichtweite | `camera.far` 1100, Nebel bis 760 m | `camera.far` 240, Nebel 150 → 240 m |
+| HUD / Minimap | 60 Hz | 12,5 Hz (`HUD_INTERVAL`) |
+
+**Verschmelzen statt instanzieren.** `WorldRenderer.buildStructures()` hängt
+jede Box mit `applyMatrix4` in Weltkoordinaten und fügt sie je Material mit
+`mergeGeometries` (`three/examples/jsm/utils/BufferGeometryUtils.js`) zu einer
+Geometrie zusammen. 378 Blöcke aller Ring-, Bogen-, Tunnel- und
+Plateau-Steine ergeben 9.072 Vertices - ein Klacks für die GPU, aber 14
+Draw-Calls statt 86. Die Bäume, Palmen, Blumen, Felsen, Kisten und Fässer
+bleiben `InstancedMesh`: dort ist die Geometrie identisch und nur die Matrix
+unterschiedlich.
+
+**Statische Schatten.** `RenderPipeline.refreshShadows()` fordert ein neues
+Standbild an; aufgerufen wird es nur bei Kartenstart, gebauten oder zerstörten
+Bauteilen, neuen Truhen, nachgeladenen Chunks und wenn das Schattenfenster
+mehr als 40 m weiterzieht (`SHADOW_FOCUS_STEP`).
+
+**FPS-Anzeige.** In der Debug-Box oben links (unter der Minimap) steht klein
+`58 FPS · 41 DC` - Bilder pro Sekunde und Draw-Calls des letzten Frames
+(`renderer.info`, über alle Composer-Durchgänge gezählt). Unter 40 fps wird
+der Text rot.
+
+## Ideen für später
+
+- Kisten als echte Physik (Springen auf Kanten, Herunterfallen)
+- Teams, Punkte pro Runde, Rundentimer
+- Waffen mit unterschiedlichem Schaden (Werte in `GameConfig`)
+- Server-seitige Bewegung statt Client-Vorhersage mit Rollback
+- Handgebaute Karten zusätzlich zum Generator (derselbe `ArenaMap`-Typ)
