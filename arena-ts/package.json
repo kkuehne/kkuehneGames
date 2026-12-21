@@ -46,6 +46,7 @@
     "test:terrain": "tsx --tsconfig ./tsconfig.base.json scripts/terrain.test.ts",
     "test:openworld": "tsx --tsconfig ./tsconfig.base.json scripts/openworld.test.ts",
     "test:stealth": "tsx --tsconfig ./tsconfig.base.json scripts/stealth.test.ts",
+    "test:prone": "tsx --tsconfig ./tsconfig.base.json scripts/prone-mount.test.ts",
     "test:stealth-live": "tsx --tsconfig ./tsconfig.base.json scripts/stealth-smoke.ts",
     "test:impulse": "tsx --tsconfig ./tsconfig.base.json scripts/explosion.test.ts"
   },

@@ -493,6 +493,80 @@
   box-shadow: 0 0 8px #6ee7a0;
 }
 
+/**
+ * Zweibein-Badge: "Zweibein aufgelegt".
+ *
+ * Gleiche Pillenform wie das Tarn-Badge, aber in Warmgelb - eine Auflage ist
+ * ein Vorteil, kein Zustand zum Verstecken.
+ */
+.mount-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  background: rgba(48, 38, 8, 0.84);
+  color: #fde68a;
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.22);
+}
+
+.mount-badge::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: #facc15;
+  box-shadow: 0 0 8px #facc15;
+}
+
+.endurance-line {
+  margin-top: 1px;
+}
+
+#enduranceBar {
+  height: 7px;
+  background: rgba(15, 23, 42, 0.85);
+  box-shadow: inset 0 0 0 1px rgba(163, 230, 53, 0.28);
+}
+
+#enduranceFill {
+  height: 100%;
+  width: 100%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, rgba(163, 230, 53, 0.75), #a3e635);
+  box-shadow: 0 0 10px rgba(163, 230, 53, 0.55);
+  transition: width 120ms linear, background 120ms linear;
+}
+
+.endurance-value {
+  min-width: 24px;
+  text-align: right;
+  font-size: 0.62rem;
+  letter-spacing: 0.04em;
+  color: #a3e635;
+  font-variant-numeric: tabular-nums;
+}
+
+#enduranceBar.low {
+  animation: endurancePulse 0.9s ease-in-out infinite;
+}
+
+@keyframes endurancePulse {
+  0%,
+  100% {
+    box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.5);
+  }
+  50% {
+    box-shadow: inset 0 0 0 2px rgba(248, 113, 113, 0.95), 0 0 12px rgba(248, 113, 113, 0.55);
+  }
+}
+
 #healthPanel {
   width: 100%;
   display: flex;
@@ -1225,6 +1299,7 @@
 #pickupToast.hidden,
 #buffRow.hidden,
 #stealthBadge.hidden,
+#mountBadge.hidden,
 #ammoWarning.hidden,
 #scope.hidden {
   display: none;

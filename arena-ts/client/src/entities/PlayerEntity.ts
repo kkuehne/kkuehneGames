@@ -59,6 +59,8 @@ export class PlayerEntity {
   public team: TeamId = 'none';
   /** Getarnt im hohen Gras: Namensschild und Lebensbalken verschwinden */
   public concealed = false;
+  /** Liege-Stellung aus dem Serverzustand */
+  public isProne = false;
   /** Aktuell dargestellter Look */
   public look: SkinConfig;
 
@@ -149,6 +151,17 @@ export class PlayerEntity {
     if (concealed === this.concealed) return;
     this.concealed = concealed;
     this.applyIndicators();
+    this.applyVisibility();
+  }
+
+  /**
+   * Liege-Stellung. Im Liegen und im hohen Gras ist die Figur fuer andere
+   * komplett unsichtbar - nicht nur ihr Namensschild.
+   */
+  public setProne(prone: boolean): void {
+    if (prone === this.isProne) return;
+    this.isProne = prone;
+    this.applyVisibility();
   }
 
   public setColor(color: number): void {
@@ -207,10 +220,16 @@ export class PlayerEntity {
   public setAlive(alive: boolean): void {
     if (alive === this.alive) return;
     this.alive = alive;
-    this.group.visible = alive;
     this.healthWanted = alive && !this.isLocal;
     this.applyIndicators();
+    this.applyVisibility();
     if (alive) this.animator.reset();
+  }
+
+  /** Sichtbarkeit der Figur: tot oder liegend-getarnt = weg. */
+  private applyVisibility(): void {
+    const hiddenByGrass = this.concealed && this.isProne && !this.isLocal;
+    this.group.visible = this.alive && !hiddenByGrass;
   }
 
   /** Namensschild und Lebensbalken nach allen Regeln zusammenschalten. */
@@ -262,6 +281,7 @@ export class PlayerEntity {
 
     // Gleitschirm: der Server spiegelt nur das Flag, das Segel klappt weich auf
     this.setGliding(player.isGliding === true);
+    this.setProne(player.isProne === true);
   }
 
   /** Segel des Paragleiters auf- oder zuklappen. */
@@ -295,6 +315,7 @@ export class PlayerEntity {
       verticalSpeed,
       pitch: motion.pitch ?? 0,
       alive: this.alive,
+      prone: this.isProne,
     };
     this.animator.update(delta, state);
     this.rig.updateGlider(delta);

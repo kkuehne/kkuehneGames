@@ -105,6 +105,10 @@ export class Hud {
   private readonly backpackKey: HTMLElement;
   private readonly buffRow: HTMLElement;
   private readonly stealthBadge: HTMLElement;
+  private readonly mountBadge: HTMLElement;
+  private readonly enduranceBar: HTMLElement;
+  private readonly enduranceFill: HTMLElement;
+  private readonly enduranceValue: HTMLElement;
   private readonly armorPips: HTMLElement;
   private readonly armorValue: HTMLElement;
   private readonly armorPipElements: HTMLElement[] = [];
@@ -139,6 +143,8 @@ export class Hud {
   private lastSlotsSignature = '';
   private lastBuffsSignature = '';
   private lastStealth = false;
+  private lastMounted = false;
+  private lastEndurance = -1;
 
   constructor() {
     this.healthPanel = Hud.require('healthPanel');
@@ -190,6 +196,10 @@ export class Hud {
     this.backpackKey = Hud.require('backpackKey');
     this.buffRow = Hud.require('buffRow');
     this.stealthBadge = Hud.require('stealthBadge');
+    this.mountBadge = Hud.require('mountBadge');
+    this.enduranceBar = Hud.require('enduranceBar');
+    this.enduranceFill = Hud.require('enduranceFill');
+    this.enduranceValue = Hud.require('enduranceValue');
     this.armorPips = Hud.require('armorPips');
     this.armorValue = Hud.require('armorValue');
     this.weaponSlots = Hud.require('weaponSlots');
@@ -295,6 +305,33 @@ export class Hud {
     if (active === this.lastStealth) return;
     this.lastStealth = active;
     this.stealthBadge.classList.toggle('hidden', !active);
+  }
+
+  /** Zweibein-Status: erscheint nur, solange die Waffe wirklich aufliegt. */
+  public setWeaponMounted(mounted: boolean): void {
+    if (mounted === this.lastMounted) return;
+    this.lastMounted = mounted;
+    this.mountBadge.classList.toggle('hidden', !mounted);
+  }
+
+  /**
+   * Ausdauer-Balken direkt unter den Lebenspunkten.
+   *
+   * Farbe: gruen bis 60 %, gelb bis 30 %, darunter rot - und unter 15 % wird
+   * der Balken zusaetzlich pulsierend markiert (Sprint gesperrt).
+   */
+  public setEndurance(endurance: number): void {
+    const value = Math.max(0, Math.min(100, Math.round(endurance)));
+    if (value === this.lastEndurance) return;
+    this.lastEndurance = value;
+
+    const ratio = value / 100;
+    const color = ratio > 0.6 ? '#a3e635' : ratio > 0.3 ? '#facc15' : '#f87171';
+    this.enduranceFill.style.width = `${value}%`;
+    this.enduranceFill.style.background = `linear-gradient(90deg, ${color}aa, ${color})`;
+    this.enduranceValue.textContent = String(value);
+    this.enduranceValue.style.color = color;
+    this.enduranceBar.classList.toggle('low', value < 15);
   }
 
 /**

@@ -381,7 +381,7 @@ function stat(value, fallback = NaN) {
 
 // --- Sniper: Hüftschuss gegen Scope --------------------------------------
 {
-  const maxAngle = (zoom: boolean): number => {
+  const maxAngle = (zoom: boolean, mounted = false): number => {
     let worst = 0;
 
     for (let index = 0; index < 60; index += 1) {
@@ -395,6 +395,7 @@ function stat(value, fallback = NaN) {
         color: 0xffffff,
         weaponId: 'sniper',
         zoom,
+        mounted,
         spawn: (shot) => {
           direction = shot.direction;
         },
@@ -408,12 +409,15 @@ function stat(value, fallback = NaN) {
   };
 
   const hipfire = maxAngle(false);
-  const scoped = maxAngle(true);
+  const scopedFree = maxAngle(true, false);
+  const scopedMounted = maxAngle(true, true);
 
   check('Hüftschuss streut messbar', hipfire > 0.02, hipfire.toFixed(3));
-  check('Scope bleibt eng', scoped < 0.004, scoped.toFixed(3));
-  check('Scope ist deutlich praeziser als Hüftschuss', scoped * 5 < hipfire,
-    `${scoped.toFixed(4)} < ${hipfire.toFixed(4)}`);
+  check('Scope freihaendig streut mehr', scopedFree > 0.008, scopedFree.toFixed(3));
+  check('Scope aufgelegt bleibt eng', scopedMounted < 0.004, scopedMounted.toFixed(3));
+  check('aufgelegt ist deutlich praeziser als freihaendig',
+    scopedMounted * 3 < scopedFree,
+    `${scopedMounted.toFixed(4)} < ${scopedFree.toFixed(4)}`);
 }
 
 console.log('');

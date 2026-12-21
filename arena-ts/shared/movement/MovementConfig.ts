@@ -17,6 +17,24 @@ export const MOVEMENT = {
   },
 
   /**
+   * Liege-Stellung (Taste C).
+   *
+   * Im Liegen kriecht die Figur mit 35 % des Landtempos, die Kapsel wird
+   * flacher und die Kamera sinkt auf Augenhöhe eines Liegenden. Das hohe Gras
+   * tarnt im Liegen vollstaendig (die Regel selbst steht im Welt-Generator).
+   */
+  prone: {
+    /** Anteil des normalen Lauftempos */
+    speedFactor: 0.35,
+    /** Kamerahoehe ueber den Fuessen in der Egoansicht (m) */
+    eyeHeight: 0.45,
+    /** Hoehe der Rapier-Kapsel im Liegen (m) */
+    capsuleHeight: 1.0,
+    /** Aufstehen mit Leertaste: so lange bleibt der Sprung gesperrt (ms) */
+    standUpCooldownMs: 220,
+  },
+
+  /**
    * Wasser: ab dem Wasserspiegel wird geschwommen, nicht gelaufen.
    *
    * `speedFactor` bremst die Bewegung unter Wasser - genau das macht einen See

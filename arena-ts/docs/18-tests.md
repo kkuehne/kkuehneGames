@@ -57,6 +57,7 @@ pnpm test:stealth   # 28 Pruefungen: Gras-Zonen aus dem Seed, kein Gras im Wasse
 pnpm test:stealth-live # 9 Pruefungen am echten Server: Graszone -> concealed,
                     #                   Schuss hebt Tarnung auf, 2 s spaeter wieder
                     #                   getarnt, im Wasser nie
+pnpm test:prone     # 31 Pruefungen: Liegen, Zweibein-Kanten, Sniper 65/105, LMG-Feuerrate, Ausdauer
 pnpm test:map       # 123 Pruefungen: Symmetrie, Startpunkte, Truhen auf Grund,
                     #                   Rampen/Tunnel/Bruecken begehbar,
                     #                   Server- und Client-Collider identisch

@@ -566,6 +566,24 @@ export class PhysicsWorld {
     handle.body.setTranslation({ x, y: feetY + handle.radius + handle.halfHeight, z }, true);
   }
 
+  /**
+   * Kapselhoehe aendern und die Fuesse an derselben Stelle lassen.
+   *
+   * Liegen (Taste C) braucht eine flachere Kapsel: sonst waere die Figur fuer
+   * Projektile weiter ein 1,8 m hohes Ziel. Die Hoehe gilt ab der Fussohle,
+   * der Koerpermittelpunkt rutscht entsprechend nach.
+   */
+  public setCharacterHeight(handle: CharacterHandle, height: number): void {
+    const feet = this.getCharacterPosition(handle);
+    const nextHeight = Number.isFinite(height) ? Math.max(0.3, height) : 1.8;
+    const halfHeight = Math.max(0.05, (nextHeight - handle.radius * 2) / 2);
+
+    handle.collider.setHalfHeight(halfHeight);
+    handle.halfHeight = halfHeight;
+    this.setCharacterPosition(handle, feet.x, feet.feetY, feet.z);
+    this.queriesDirty = true;
+  }
+
   public getCharacterPosition(handle: CharacterHandle): { x: number; feetY: number; z: number } {
     const translation = handle.body.translation();
     return {

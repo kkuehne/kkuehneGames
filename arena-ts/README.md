@@ -73,6 +73,7 @@ pnpm build          # Client bauen
 pnpm test           # Smoke-Test gegen einen laufenden Server
 pnpm test:world     # Karte, Spawns, Truhen, Laufwege (ohne Server)
 pnpm test:loadout   # Start-Loadout, 3-Waffen-Limit, [G]-Drop, lmg-Werte
+pnpm test:prone     # Liegen (C), Zweibein fuer Sniper/LMG, Sniper 65/105, Ausdauer
 ```
 
 Alle Testbefehle (deterministisch und live) stehen in [docs/18-tests.md](docs/18-tests.md).
@@ -80,6 +81,11 @@ Alle Testbefehle (deterministisch und live) stehen in [docs/18-tests.md](docs/18
 ## Spielregeln in Kurzform
 
 - 100 HP, Respawn nach 3 s, ein Abschuss = ein Punkt (Team: 25, FFA: 15).
+- **C** legt sich hin (35 % Tempo, flachere Kapsel, Kamera 0,45 m). Sniper und
+  LMG legen automatisch auf: liegend oder stehend im Zoom an einer Kante auf
+  Brusthoehe. Die Sniper macht dann 105 statt 65 Schaden.
+- **Ausdauer 0-100**: Sprinten (-18/s) und schwere Waffen im Stehen kosten;
+  liegend/aufgelegt regeneriert sie mit 22/s. Unter 15 % kein Sprint.
 - Start nur mit der **Spitzhacke**; Pistole, Schrotflinte und alles andere kommt aus
   Truhen, festen Karten-Spawns oder von besiegten Gegnern.
 - Fuenf Waffen-Slots: Slot 1 startet mit der Spitzhacke, Slots 2-5 nehmen Waffen

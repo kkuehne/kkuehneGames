@@ -23,6 +23,8 @@ export interface CharacterMotion {
   /** Blickneigung: positiv = nach unten (wie InputController.pitch) */
   pitch: number;
   alive: boolean;
+  /** Liegt die Figur? (Taste C) */
+  prone?: boolean;
 }
 
 /** Dauer des Treffer-Zuckens in Sekunden */
@@ -51,6 +53,8 @@ export class CharacterAnimator {
   private lean = 0;
   private flinchTimer = 0;
   private time = 0;
+  /** 0 = steht, 1 = liegt (weich uebergeblendet) */
+  private proneBlend = 0;
 
   constructor(rig: CharacterRig) {
     this.rig = rig;
@@ -149,6 +153,36 @@ export class CharacterAnimator {
     rig.rightArmSway.rotation.x = mix(armSwing, -0.1, this.airBlend);
     rig.leftArmSway.rotation.z = mix(0, -0.05, this.airBlend);
     rig.rightArmSway.rotation.z = mix(0, 0.05, this.airBlend);
+
+    // --- Liege-Pose -------------------------------------------------------
+    // Der ganze Koerper kippt um die Fuesse nach vorn auf den Bauch; die
+    // Knie bleiben gestreckt, der Kopf hebt sich leicht, die Waffe dreht
+    // gegen, damit der Lauf waagerecht bleibt. Alles weich ueberblendet,
+    // damit Hinlegen und Aufstehen nicht springt.
+    const proneTarget = motion.prone === true ? 1 : 0;
+    this.proneBlend += (proneTarget - this.proneBlend) * Math.min(1, delta * 7);
+    const prone = this.proneBlend;
+    if (prone > 0.001) {
+      // Beim Kriechen bleiben die Beine ruhiger - sonst "schwimmt" die Figur.
+      const limbDamp = 1 - 0.75 * prone;
+      rig.leftHip.rotation.x *= limbDamp;
+      rig.rightHip.rotation.x *= limbDamp;
+      rig.leftKnee.rotation.x *= limbDamp;
+      rig.rightKnee.rotation.x *= limbDamp;
+      rig.body.rotation.x = -1.35 * prone;
+      rig.body.position.y += 0.02 * prone;
+      rig.head.rotation.x += 1.05 * prone;
+      rig.weaponMount.rotation.x = 1.25 * prone;
+      // Beine leicht auseinander, damit die Figur nicht wie ein Brett liegt
+      rig.leftHip.rotation.z = 0.08 * prone;
+      rig.rightHip.rotation.z = -0.08 * prone;
+    } else {
+      rig.body.rotation.x = 0;
+      rig.weaponMount.rotation.x = 0;
+      rig.leftHip.rotation.z = 0;
+      rig.rightHip.rotation.z = 0;
+    }
+
     this.rig.setHitGlow(this.flinchTimer / FLINCH_TIME);
   }
 
@@ -159,9 +193,12 @@ export class CharacterAnimator {
     this.airBlend = 0;
     this.lean = 0;
     this.flinchTimer = 0;
+    this.proneBlend = 0;
 
     const rig = this.rig;
     rig.body.position.y = 0;
+    rig.body.rotation.set(0, 0, 0);
+    rig.weaponMount.rotation.x = 0;
     rig.hips.rotation.set(0, 0, 0);
     rig.torso.rotation.set(0, 0, 0);
     rig.head.rotation.set(0, 0, 0);

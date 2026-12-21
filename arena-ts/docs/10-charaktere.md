@@ -169,3 +169,7 @@ zusätzlich ein kleines Paket (`KILL_AMMO_DROP`, 5 Schuss).
 pnpm test:backpack        # Tabelle, Multiplikatoren, Fallschaden, Motor, Cooldowns
 pnpm test:backpack-live   # eigener Server: Paketwurf, Aufheben, Sturz, Gleiter, Sani
 ```
+
+## Liege-Pose und Kapsel
+
+Mit **C** wechselt die Figur in die Liege-Stellung. Der `CharacterAnimator` kippt den Koerper um die Fuesse nach vorn, hebt den Kopf und dreht die Waffe gegen, damit der Lauf waagerecht bleibt; die Ueberblendung ist weich, damit Hinlegen und Aufstehen nicht springen. Die Rapier-Kapsel wird im Liegen auf **1,0 m** verkuerzt (`PhysicsWorld.setCharacterHeight`) und die Kamera sinkt auf **0,45 m**. In dieser Haltung tarnt hohes Gras vollstaendig - auch die Figur selbst, nicht nur Namensschild und Lebensbalken.

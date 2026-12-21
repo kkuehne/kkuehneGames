@@ -17,6 +17,8 @@ export interface InputHandlers {
   onCycle: (direction: 1 | -1) => void;
   /** Y/X/C: direkt ein Bauteil waehlen */
   onBuildPiece: (type: BuildPieceType) => void;
+  /** C ohne Baumodus: Hinlegen/Aufstehen */
+  onToggleProne: () => void;
   /** B oder Q: Baumodus umschalten */
   onToggleBuild: () => void;
   /** N: Schwierigkeit der KI durchschalten */
@@ -182,7 +184,9 @@ export class InputController {
     }
 
     if (event.code === 'KeyC') {
-      this.handlers.onBuildPiece('ramp');
+      // Im Baumodus waehlt C die Rampe, im Waffenmodus legt es sich hin.
+      // Welcher Fall gilt, entscheidet GameApp (es kennt den Baumodus).
+      this.handlers.onToggleProne();
       return;
     }
 

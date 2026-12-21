@@ -364,7 +364,13 @@ export class NetworkManager {
     y: number,
     z: number,
     ry: number,
-    flags: { gliding?: boolean; pad?: boolean } = {}
+    flags: {
+      gliding?: boolean;
+      pad?: boolean;
+      prone?: boolean;
+      sprint?: boolean;
+      zoom?: boolean;
+    } = {}
   ): void {
     this.room?.send('state', {
       x,
@@ -373,6 +379,9 @@ export class NetworkManager {
       ry,
       gliding: flags.gliding === true,
       pad: flags.pad === true,
+      prone: flags.prone === true,
+      sprint: flags.sprint === true,
+      zoom: flags.zoom === true,
     });
   }
 

@@ -117,6 +117,21 @@ export class Player extends Schema {
    * Figur nur noch auf unter 4 m.
    */
   @type('boolean') concealed: boolean = false;
+  /**
+   * Liegt die Figur? (Taste C)
+   *
+   * Im Liegen sinkt das Tempo auf 35 %, die Kapsel wird flacher und im hohen
+   * Gras ist die Figur vollstaendig unsichtbar. Der Server fuehrt den Zustand
+   * ueber den `CharacterMotor`.
+   */
+  @type('boolean') isProne: boolean = false;
+  /**
+   * Stuetzt sich die aktuelle Waffe ab? (Sniper/LMG, liegend oder an einer
+   * Kante auf Brusthoehe) - der Server rechnet es pro Tick.
+   */
+  @type('boolean') isWeaponMounted: boolean = false;
+  /** Ausdauer 0..100: Sprinten und schwere Waffen im Stehen verbrauchen sie */
+  @type('number') endurance: number = 100;
 
   // --- Aussehen ---------------------------------------------------------
   /** Charakter-Skin: 'ranger' | 'cyber' | 'heavy' | 'scout' */

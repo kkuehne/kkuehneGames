@@ -76,6 +76,11 @@
           Im hohen Gras getarnt
         </div>
 
+        <!-- Zweibein: erscheint, solange Sniper oder LMG aufgelegt ist -->
+        <div id="mountBadge" class="mount-badge hidden" aria-live="polite">
+          Zweibein aufgelegt
+        </div>
+
         <div id="buffRow" class="buff-row hidden" aria-live="polite"></div>
 
         <section id="healthPanel" class="panel">
@@ -92,6 +97,11 @@
           <div class="hp-line">
             <strong id="healthNumber">100</strong>
             <div id="healthBar" class="stat-bar hp-bar"><div id="healthFill"></div></div>
+          </div>
+          <div class="stat-line endurance-line">
+            <span class="stat-label">Ausdauer</span>
+            <div id="enduranceBar" class="stat-bar"><div id="enduranceFill"></div></div>
+            <span id="enduranceValue" class="endurance-value">100</span>
           </div>
         </section>
       </div>

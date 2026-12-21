@@ -56,6 +56,24 @@ schnelle Schüsse ohne Abfall. Die Pistole ist der Notnagel: 13 Schaden, acht
 Treffer pro Abschuss (54 DPS). Der Sniper tötet mit einem Treffer, ist ohne
 Zielfernrohr aber unbrauchbar gestreut.
 
+## Zweibein: Sniper und LMG
+
+Sniper und LMG lassen sich **auflegen**. Das passiert automatisch, wenn die
+Waffe im **Liegen** benutzt wird oder wenn man stehend im **Zielfernrohr**
+hoechstens **1,1 m** vor einer Wand, Festungs-Bruestung oder Kiste steht, deren
+Kante auf **Brusthoehe (0,75-1,55 m)** liegt. Die Regel steht in
+`shared/weapons/WeaponMount.ts` und wird von Server (Raycast) und Client
+(dieselbe Messung fuer HUD und Kamera) identisch angewendet.
+
+| Waffe | freihaendig | aufgelegt |
+| --- | --- | --- |
+| **Scharfschuetze** | 65 Schaden, Scope-Schwanken, mehr Streuung | **105 Schaden (One-Shot)**, ruhiges Scope |
+| **Maschinengewehr** | normale Werte | **-65 % Rueckstoss, -70 % Streuung, +15 % Feuerrate** |
+
+Das HUD zeigt bei Auflage das Badge **"Zweibein aufgelegt"**. Aufgelegte Waffen
+kosten keine Ausdauer; im Stehen verbrauchen schwere Waffen Ausdauer (siehe
+[09-steuerung.md](09-steuerung.md)).
+
 ## Ballistik pro Projektil
 
 Jedes Projektil trägt seine eigenen Werte im Schema (`gravityScale`, `acceleration`,

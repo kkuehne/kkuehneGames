@@ -24,10 +24,29 @@ Tastenbelegung und der Wechsel zwischen Ego- und Aussenansicht.
 | **F** | Rucksack-Fähigkeit · gehalten: Zielfernrohr (Sniper) bzw. Vorwärmen (Minigun) |
 | **B** / **Q** | Baumodus an/aus |
 | **Y / X / C** | Wand, Boden, Rampe direkt wählen |
+| **C** | hinlegen/aufstehen (im Baumodus: Rampe) - im Liegen 35 % Tempo, Leertaste steht auf |
 | **V** | Perspektive umschalten (First / Third Person) |
 | **T** | Endlosmodus an/aus (kein Rundentimer) |
 | **+ / -** | Bots live dazunehmen bzw. wegnehmen (0-24) |
 | **ESC** | Maus freigeben |
+
+## Liegen und Ausdauer
+
+**C** legt die Figur hin und wieder auf; im Liegen steht auch die **Leertaste**
+auf (und springt nicht sofort). Die Kapsel wird flacher (1,0 m), die Kamera
+sinkt auf **0,45 m** und das Tempo faellt auf **35 %**. Im hohen Gras ist man
+liegend **komplett unsichtbar** - Namensschild, Lebensbalken und Figur.
+
+Die **Ausdauer** (0-100) steht als eigener Balken direkt unter den
+Lebenspunkten:
+
+- **Sprinten** kostet 18/s.
+- **Schwere Waffen** (LMG, Minigun, Sniper, Rakete) kosten im Stehen Ausdauer:
+  Feuern 16/s, Zielen 6/s.
+- **Liegen oder aufgelegt** kosten Waffen nichts; ohne Verbrauch regeneriert
+  die Ausdauer mit **22/s**.
+- Unter **15 %** ist Sprinten gesperrt und schwere Waffen schwanken im Stehen
+  deutlich staerker (Scope-Schwanken und Streuung).
 
 ## Perspektive
 

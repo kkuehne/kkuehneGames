@@ -44,6 +44,19 @@ import {
 } from '@arena/shared/building/BuildSnapping';
 import { gridBase, gridCenter, GRID_HEIGHT, type BuildPieceType } from '@arena/shared/building/BuildingConfig';
 import { TURBO_BUILD_INTERVAL_MS } from '@arena/shared/building/BuildingConfig';
+import { MOVEMENT } from '@arena/shared/movement/MovementConfig';
+import {
+  ENDURANCE,
+  isExhausted,
+  isHeavyWeapon,
+  updateEndurance,
+} from '@arena/shared/movement/Endurance';
+import {
+  isValidMountSurface,
+  isWeaponMounted,
+  WEAPON_MOUNT,
+  type WallProbe,
+} from '@arena/shared/weapons/WeaponMount';
 import {
   CARRY_WEAPONS,
   isWeaponId,
@@ -120,6 +133,12 @@ export interface PlayerStateMessage {
   gliding?: boolean;
   /** true = gerade von einem Sprungpad abgesprungen (Fallschaden-Ausnahme) */
   pad?: boolean;
+  /** Liege-Stellung (Taste C) */
+  prone?: boolean;
+  /** Sprint gehalten (Shift + Bewegung) - verbraucht Ausdauer */
+  sprint?: boolean;
+  /** Zielfernrohr aktiv - schwere Waffen kosten im Stehen Ausdauer */
+  zoom?: boolean;
 }
 
 /** Schuss: Ursprung und Richtung (Richtung wird normiert). */
@@ -269,6 +288,11 @@ export class GameRoom extends Room<GameState> {
   private readonly lastDamageAt = new Map<string, number>();
   /** Letzter Schuss je Spieler - zwei Sekunden ohne Schuss = getarnt im Gras */
   private readonly lastShotAt = new Map<string, number>();
+  /** Letzter Schuss mit einer schweren Waffe - treibt den Ausdauer-Verbrauch */
+  private readonly lastHeavyShotAt = new Map<string, number>();
+  /** Sprint- und Zoomwunsch aus der letzten Zustandsmeldung */
+  private readonly inputSprinting = new Map<string, boolean>();
+  private readonly inputZoom = new Map<string, boolean>();
   /** Aufgelaufene Sani-Heilung (Bruchstuecke von HP pro Tick) */
   private readonly selfHealAccumulator = new Map<string, number>();
   /** Ausstehender Auto-Wechsel nach einem Trockenklick (450 ms) */
@@ -795,6 +819,12 @@ export class GameRoom extends Room<GameState> {
       player.abilityCooldownMs = backpackDefinition(player.backpackId).ability.cooldownMs;
       player.isGliding = false;
       player.buildBuffEndsAt = 0;
+      player.isProne = false;
+      player.isWeaponMounted = false;
+      player.endurance = ENDURANCE.max;
+      this.inputSprinting.delete(player.id);
+      this.inputZoom.delete(player.id);
+      this.lastHeavyShotAt.delete(player.id);
       this.motors.set(player.id, new CharacterMotor(spawnY));
 
       if (player.isBot) {
@@ -919,6 +949,9 @@ export class GameRoom extends Room<GameState> {
     player.respawnAt = 0;
     player.shield = 0;
     player.maxShield = 100;
+    player.endurance = ENDURANCE.max;
+    player.isProne = false;
+    player.isWeaponMounted = false;
     // Team-Wahl aus dem Startmenue (im FFA bleibt es bei "kein Team")
     player.team = this.chooseTeam(normalizeTeamChoice(options.team));
 
@@ -975,6 +1008,9 @@ export class GameRoom extends Room<GameState> {
     this.lastBuildAt.delete(client.sessionId);
     this.lastDamageAt.delete(client.sessionId);
     this.lastShotAt.delete(client.sessionId);
+    this.lastHeavyShotAt.delete(client.sessionId);
+    this.inputSprinting.delete(client.sessionId);
+    this.inputZoom.delete(client.sessionId);
     this.selfHealAccumulator.delete(client.sessionId);
     this.cancelAutoSwitch(client.sessionId);
     this.lastDryFireAt.delete(client.sessionId);
@@ -1006,6 +1042,9 @@ export class GameRoom extends Room<GameState> {
     this.lastBuildAt.clear();
     this.lastDamageAt.clear();
     this.lastShotAt.clear();
+    this.lastHeavyShotAt.clear();
+    this.inputSprinting.clear();
+    this.inputZoom.clear();
     this.selfHealAccumulator.clear();
     for (const timer of this.autoSwitchTimers.values()) clearTimeout(timer);
     this.autoSwitchTimers.clear();
@@ -1031,12 +1070,20 @@ export class GameRoom extends Room<GameState> {
     if (isFiniteNumber(message.z)) player.z = clamp(message.z, -WORLD.halfSize, WORLD.halfSize);
     if (isFiniteNumber(message.ry)) player.ry = message.ry;
 
+    // Haltung und Eingaben: der Motor fuehrt die Liege-Stellung, die Karte
+    // merkt sich Sprint/Zoom fuer den Ausdauer-Tick.
+    const prone = message.prone === true;
+    player.isProne = prone;
+    this.inputSprinting.set(player.id, message.sprint === true);
+    this.inputZoom.set(player.id, message.zoom === true);
+
     // Gleitschirm und Sprungpad sind Client-Wissen (er rechnet die Bewegung);
     // der Server merkt sie sich fuer die Fallregeln.
     if (!player.isBot) {
       const motor = this.motors.get(player.id);
       if (motor) {
         const now = Date.now();
+        motor.setProne(prone);
         motor.setGliding(message.gliding === true);
         if (message.pad === true) motor.markJumpPad(now);
 
@@ -1048,9 +1095,15 @@ export class GameRoom extends Room<GameState> {
     }
 
     // Der Server folgt der Clientposition mit einer echten Kapsel, damit
-    // Projektil-Rayscasts und Kollisionen stimmen.
+    // Projektil-Rayscasts und Kollisionen stimmen. Im Liegen ist sie flacher -
+    // sonst waere die Figur weiter ein 1,8 m hohes Ziel.
     const handle = this.characterHandles.get(client.sessionId);
     if (handle && this.physics) {
+      const targetHeight = prone ? MOVEMENT.prone.capsuleHeight : 1.8;
+      const targetHalf = Math.max(0.05, (targetHeight - handle.radius * 2) / 2);
+      if (Math.abs(handle.halfHeight - targetHalf) > 1e-3) {
+        this.physics.setCharacterHeight(handle, targetHeight);
+      }
       this.physics.setCharacterPosition(handle, player.x, player.y, player.z);
     }
   }
@@ -1091,18 +1144,24 @@ export class GameRoom extends Room<GameState> {
       return;
     }
 
+    const mounted = this.isMountedFor(player, inventory.currentId, message.zoom === true);
     const fired = inventory.tryFire(now, {
       origin,
       direction,
       ownerId: client.sessionId,
       color: player.color,
       zoom: message.zoom === true,
+      mounted,
+      prone: player.isProne,
+      exhausted: isExhausted(player.endurance),
       spawn: (shot: ShotSpec) => this.spawnProjectile(client.sessionId, player, shot),
     });
 
     this.syncWeaponState(player, inventory);
 
     if (fired) {
+      player.isWeaponMounted = mounted;
+      if (isHeavyWeapon(inventory.currentId)) this.lastHeavyShotAt.set(player.id, now);
       this.cancelAutoSwitch(player.id);
       this.broadcast('weapon-fired', {
         id: client.sessionId,
@@ -1986,6 +2045,8 @@ export class GameRoom extends Room<GameState> {
     // Tarnung: steht die Figur im hohen Gras und hat sie zwei Sekunden nicht
     // geschossen, verschwinden Namensschild und Lebensbalken fuer Gegner.
     this.updateConcealment(now);
+    // Haltung und Ausdauer: Zweibein-Auflage messen, Verbrauch fortschreiben
+    this.updateStance(now, deltaSeconds);
 
     this.state.projectiles.forEach((projectile, key) => {
       if (now - projectile.bornAt > PROJECTILE.lifetimeMs) {
@@ -2233,8 +2294,93 @@ export class GameRoom extends Room<GameState> {
       // Raeume mit verschiedenen Seeds duerfen sich nicht ins Gehege kommen.
       const inGrass = this.openWorld.tallGrass.contains(player.x, player.z);
       player.inTallGrass = inGrass;
-      player.concealed = isConcealed(inGrass, now, this.lastShotAt.get(player.id) ?? 0);
+      // Im Liegen tarnt hohes Gras vollstaendig und sofort - die Halme stehen
+      // dann ueber der ganzen Figur. Im Stehen gilt weiter die 2-s-Regel.
+      player.concealed =
+        (inGrass && player.isProne) ||
+        isConcealed(inGrass, now, this.lastShotAt.get(player.id) ?? 0);
     });
+  }
+
+  /**
+   * Haltung und Ausdauer aller Figuren fortschreiben.
+   *
+   * Der Server ist die Wahrheit: er misst pro Tick, ob die Waffe an einer
+   * Kante auf Brusthoehe aufliegt, und rechnet daraus Ausdauer. Der Client
+   * liest `isWeaponMounted` und `endurance` nur aus dem Schema.
+   */
+  private updateStance(now: number, deltaSeconds: number): void {
+    this.state.players.forEach((player) => {
+      if (player.isBot || !player.alive) {
+        player.isWeaponMounted = false;
+        return;
+      }
+
+      const inventory = this.inventories.get(player.id);
+      const weaponId: WeaponId =
+        inventory?.currentId ??
+        (isWeaponId(player.currentWeaponId) ? player.currentWeaponId : 'pickaxe');
+      const zoomed = this.inputZoom.get(player.id) === true;
+      player.isWeaponMounted = this.isMountedFor(player, weaponId, zoomed);
+
+      const supported = player.isProne || player.isWeaponMounted;
+      const heavy = isHeavyWeapon(weaponId);
+      const lastHeavy = this.lastHeavyShotAt.get(player.id) ?? 0;
+
+      player.endurance = updateEndurance(player.endurance, deltaSeconds, {
+        sprinting: this.inputSprinting.get(player.id) === true && !player.isProne,
+        firingHeavy: heavy && now - lastHeavy <= 260,
+        zoomingHeavy: heavy && zoomed,
+        supported,
+      });
+    });
+  }
+
+  /**
+   * Liegt die Waffe an einer Kante auf Brusthoehe? (Sniper/LMG)
+   *
+   * Ein kurzer Strahl vor der Brust misst Entfernung und Hoehe; die Regel
+   * selbst steht in `shared/weapons/WeaponMount.ts`. Im Liegen braucht es
+   * keinen Strahl - der Boden ist die Auflage.
+   */
+  private isMountedFor(player: Player, weaponId: WeaponId, zoomed: boolean): boolean {
+    if (player.isProne) {
+      return isWeaponMounted({ weaponId, prone: true, zoomed });
+    }
+    if (!zoomed) return false;
+
+    return isWeaponMounted({
+      weaponId,
+      prone: false,
+      zoomed,
+      probe: this.probeMountSurface(player),
+    });
+  }
+
+  /** Strahl vor der Brust: was steht in Reichweite, und in welcher Hoehe? */
+  private probeMountSurface(player: Player): WallProbe | null {
+    const physics = this.physics;
+    if (!physics) return null;
+
+    // Blickrichtung bei yaw 0 ist -Z (wie im Client).
+    const direction = { x: -Math.sin(player.ry), y: 0, z: -Math.cos(player.ry) };
+    let best: WallProbe | null = null;
+
+    for (const height of WEAPON_MOUNT.probeHeights) {
+      const origin = { x: player.x, y: player.y + height, z: player.z };
+      const hit = physics.raycast(origin, direction, WEAPON_MOUNT.maxWallDistance, player.id);
+      if (!hit) continue;
+
+      const probe: WallProbe = {
+        kind: hit.kind,
+        distance: hit.distance,
+        height: hit.y - player.y,
+      };
+      if (!isValidMountSurface(probe)) continue;
+      if (!best || probe.distance < best.distance) best = probe;
+    }
+
+    return best;
   }
 
   /**
@@ -2596,6 +2742,9 @@ export class GameRoom extends Room<GameState> {
     player.abilityCooldownEndsAt = 0;
     player.isGliding = false;
     player.buildBuffEndsAt = 0;
+    player.endurance = ENDURANCE.max;
+    player.isProne = false;
+    player.isWeaponMounted = false;
     this.motors.set(player.id, new CharacterMotor(spawnY));
     this.lastDamageAt.delete(player.id);
     this.selfHealAccumulator.delete(player.id);

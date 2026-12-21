@@ -53,6 +53,8 @@ export class CharacterMotor {
   private glideUsed = false;
   private jumpPadUntil = 0;
   private floorBuiltDuringFall = false;
+  /** Liege-Stellung (Taste C) - reine Haltung, kein Fall-Zustand. */
+  private prone = false;
 
   constructor(feetY = 0) {
     this.reset(feetY);
@@ -67,6 +69,24 @@ export class CharacterMotor {
     this.glideUsed = false;
     this.jumpPadUntil = 0;
     this.floorBuiltDuringFall = false;
+    // Aufstehen gehoert zum Respawn: niemand startet liegend in die Runde.
+    this.prone = false;
+  }
+
+  /** Liegt die Figur gerade? */
+  public get isProne(): boolean {
+    return this.prone;
+  }
+
+  /** Liege-Stellung setzen (Taste C bzw. Aufstehen). */
+  public setProne(value: boolean): void {
+    this.prone = value === true;
+  }
+
+  /** Umschalten und den neuen Zustand zurueckgeben. */
+  public toggleProne(): boolean {
+    this.prone = !this.prone;
+    return this.prone;
   }
 
   /** Gleitschirm auf/zu. Einmal benutzt, schuetzt er den ganzen Sturz. */

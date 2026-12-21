@@ -1,5 +1,6 @@
 import { applySpread } from '@arena/shared/utils/ArenaMath';
 import { WEAPONS } from '@arena/shared/weapons/WeaponTypes';
+import { WEAPON_MOUNT } from '@arena/shared/weapons/WeaponMount';
 
 import { BaseWeapon, buildShot, type FireContext } from './BaseWeapon.ts';
 
@@ -128,7 +129,11 @@ export class MinigunWeapon extends BaseWeapon {
   }
 
   public override spawnProjectiles(context: FireContext): void {
-    context.spawn(buildShot(this.stats, applySpread(context.direction, this.stats.spread)));
+    const spread =
+      context.exhausted === true
+        ? this.stats.spread * WEAPON_MOUNT.exhaustedSpreadMultiplier
+        : this.stats.spread;
+    context.spawn(buildShot(this.stats, applySpread(context.direction, spread)));
   }
 
   private triggerOverheat(now: number): void {

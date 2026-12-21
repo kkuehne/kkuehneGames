@@ -26,6 +26,13 @@ import {
   swimVerticalSpeed,
 } from '@arena/shared/movement/MovementConfig';
 import { jumpPadAt, jumpPadLaunch } from '@arena/shared/movement/JumpPads';
+import { canSprint, isExhausted, isHeavyWeapon } from '@arena/shared/movement/Endurance';
+import {
+  isValidMountSurface,
+  isWeaponMounted,
+  WEAPON_MOUNT,
+  type WallProbe,
+} from '@arena/shared/weapons/WeaponMount';
 import { generateOpenWorld, type OpenWorld } from '@arena/shared/world/WorldGenerator';
 import { FoliageBuilder } from '../graphics/FoliageBuilder.ts';
 import { ChunkManager } from '../world/ChunkManager.ts';
@@ -234,6 +241,14 @@ export class GameApp {
   private spinAngle = 0;
   private spinSpeed = 0;
   private scoped = false;
+  /** Liege-Stellung (Taste C) - der Server spiegelt sie ins Schema */
+  private isProne = false;
+  /** Stuetzt die aktuelle Waffe gerade auf? (Client-Messung fuer HUD/Optik) */
+  private weaponMounted = false;
+  /** Nach dem Aufstehen kurz gesperrt, damit Leertaste nicht sofort springt */
+  private jumpBlockedUntil = 0;
+  /** Leertaste war beim Aufstehen noch gehalten - erst loslassen, dann springen */
+  private jumpLocked = false;
   private readonly audio = new AudioManager();
   private wasOverheated = false;
   private wasReloading = false;
@@ -435,6 +450,7 @@ export class GameApp {
       onSlot: this.selectSlot,
       onCycle: this.cycleSelection,
       onBuildPiece: this.selectBuildPiece,
+      onToggleProne: this.toggleProne,
       onToggleBuild: this.toggleBuildMode,
       onCycleDifficulty: this.cycleDifficulty,
       onQuickBuildStart: this.quickBuildStart,
@@ -1122,10 +1138,13 @@ export class GameApp {
         this.updateBackpackHud(me);
         // Eigenes Status-Badge: "Im hohen Gras getarnt"
         this.hud.setStealth(me.concealed === true);
+        // Ausdauer-Balken direkt unter den Lebenspunkten
+        this.hud.setEndurance(me.endurance ?? 100);
       }
     }
     this.updateWeaponHud(hudDue);
     this.updateScope();
+    this.updateMountState();
     if (hudDue) this.updateActionBar();
     this.updateTrigger(delta);
     this.viewWeapon.update(delta);
@@ -1421,10 +1440,15 @@ export class GameApp {
 
     // In der Egoperspektive sieht man den eigenen Koerper nicht
     entity.group.visible = player.alive && !this.firstPerson;
+    // Haltung kommt aus der lokalen Vorhersage, nicht aus dem Server-Echo
+    entity.setProne(this.isProne);
 
     if (!wasAlive && player.alive) {
       this.applyRespawn(player.x, player.z, player.y);
+      // Respawn steht immer auf - der Server setzt die Haltung zurueck.
+      this.setProne(false);
     }
+    if (!player.alive && this.isProne) this.setProne(false);
 
     if (player.alive) {
       this.hud.hideDeath();
@@ -1479,6 +1503,9 @@ export class GameApp {
     const me = state.players.get(this.network?.sessionId ?? '');
     const canMove = Boolean(me?.alive);
 
+    // Erst loslassen, dann wieder springen duerfen (Aufstehen per Leertaste).
+    if (!input.jumpRequested) this.jumpLocked = false;
+
     // See? Dann wird geschwommen, nicht gelaufen.
     const groundY = this.terrain ? this.terrain.getHeightAt(this.position.x, this.position.z) : 0;
     const inWater = isInWater(groundY, this.position.y);
@@ -1500,11 +1527,18 @@ export class GameApp {
         // Sprint (Shift) auf dem Land, schwere Waffen bremsen
         // (Sniper 0.8x, Minigun 0.68x). Unter Wasser gilt das Schwimmtempo -
         // Sprinten schwimmt nicht schneller, das macht den See zur Barriere.
-        const sprint = input.sprinting && !inWater ? PLAYER.sprintMultiplier : 1;
+        // Liegen laesst nur 35 % Tempo zu; unter 15 % Ausdauer ist Sprint tabu.
+        const meEndurance = me?.endurance ?? 100;
+        const sprint =
+          input.sprinting && !inWater && !this.isProne && canSprint(meEndurance)
+            ? PLAYER.sprintMultiplier
+            : 1;
+        const stance = this.isProne ? MOVEMENT.prone.speedFactor : 1;
         const step =
           PLAYER.moveSpeed *
           this.currentWeaponStats().moveSpeedMultiplier *
           sprint *
+          stance *
           (this.gliding ? FALL_DAMAGE.gliderSpeedMultiplier : 1) *
           moveSpeedFactor(inWater, this.position.y) *
           delta;
@@ -1541,6 +1575,9 @@ export class GameApp {
       const moveTarget = length > 0 && this.grounded ? 1 : 0;
       this.moveSpeedRatio += (moveTarget - this.moveSpeedRatio) * Math.min(1, delta * 8);
 
+      // Leertaste im Liegen steht auf (und springt nicht sofort).
+      if (this.isProne && input.jumpRequested) this.setProne(false);
+
       if (inWater) {
         // Schwimmen: Auftrieb zieht zur Oberflaeche, Leertaste hebt an
         this.grounded = false;
@@ -1570,7 +1607,7 @@ export class GameApp {
           this.hud.setStatus('Gleitschirm offen - sanft sinken');
         }
 
-        if (input.jumpRequested && this.grounded) {
+        if (input.jumpRequested && this.grounded && !this.jumpLocked && performance.now() >= this.jumpBlockedUntil) {
           this.velocityY = PLAYER.jumpSpeed;
           this.grounded = false;
           this.airbornePeakY = this.position.y;
@@ -1712,6 +1749,23 @@ export class GameApp {
     const input = this.input;
     if (!input) return;
 
+    const network = this.network;
+    const me = network?.state?.players.get(network?.sessionId ?? '');
+    const supported = this.isProne || this.weaponMounted;
+    const exhausted = isExhausted(me?.endurance ?? 100);
+    const heavy = isHeavyWeapon(this.currentWeaponId());
+
+    // Scope-Schwanken: freihaendige Sniper zittert im Zoom, ausgepowerte
+    // schwere Waffen im Stehen deutlich staerker. Aufgelegt ist es weg.
+    let scopeSway = 0;
+    if (this.scoped && !supported) {
+      if (this.currentWeaponId() === 'sniper') {
+        scopeSway = exhausted ? 2.2 : 1;
+      } else if (heavy && exhausted) {
+        scopeSway = 1.6;
+      }
+    }
+
     this.camera3d.update(delta, {
       firstPerson: this.firstPerson,
       x: this.position.x,
@@ -1722,6 +1776,9 @@ export class GameApp {
       baseFov: this.firstPerson ? CAMERA.firstPerson.fov : CAMERA.fov,
       zoomFov: this.currentWeaponStats().zoomFov,
       scoped: this.scoped,
+      eyeHeight: this.isProne ? MOVEMENT.prone.eyeHeight : CAMERA.firstPerson.eyeHeight,
+      targetHeight: this.isProne ? 0.75 : CAMERA.targetHeight,
+      scopeSway,
     });
   }
 
@@ -1810,6 +1867,12 @@ export class GameApp {
     network.sendState(this.position.x, this.position.y, this.position.z, input.yaw, {
       gliding: this.gliding,
       pad: performance.now() < this.padFlightUntil,
+      prone: this.isProne,
+      sprint:
+        input.sprinting &&
+        !this.isProne &&
+        canSprint(this.network?.state?.players.get(this.network.sessionId)?.endurance ?? 100),
+      zoom: this.scoped,
     });
   }
 
@@ -1855,7 +1918,7 @@ export class GameApp {
     // Trockenklick - kein Schussgeräusch, kein Mündungsfeuer.
     if (needsReload) return;
 
-    this.camera3d.onShot(weaponId, stats.recoilKick);
+    this.camera3d.onShot(weaponId, stats.recoilKick, this.recoilMultiplier(weaponId));
     this.juice.onShot(weaponId);
     // MG: die letzten Patronen bekommen ein helleres Gurt-Klappern dazu
     this.audio.shot(weaponId, {
@@ -1863,6 +1926,20 @@ export class GameApp {
     });
     this.flashMuzzle(weaponId);
   };
+
+  /**
+   * Rueckstoss-Multiplikator: das LMG liegt mit Zweibein deutlich ruhiger
+   * (-65 %). Ausgepowerte schwere Waffen schlagen dagegen staerker zurueck.
+   */
+  private recoilMultiplier(weaponId: WeaponId): number {
+    const supported = this.isProne || this.weaponMounted;
+    const me = this.network?.state?.players.get(this.network?.sessionId ?? '');
+    if (weaponId === 'lmg' && supported) return WEAPON_MOUNT.recoilMultiplier;
+    if (isHeavyWeapon(weaponId) && !supported && isExhausted(me?.endurance ?? 100)) {
+      return WEAPON_MOUNT.exhaustedSpreadMultiplier * 0.7;
+    }
+    return 1;
+  }
 
   /**
    * Muendungsfeuer und Lichtblitz am Lauf.
@@ -2311,6 +2388,59 @@ export class GameApp {
     this.hud.setStatus(active ? `Baumodus: ${this.buildController.pieceName}` : 'Waffenmodus');
   };
 
+  /**
+   * Taste C: im Baumodus die Rampe, sonst Hinlegen/Aufstehen.
+   *
+   * Beide Belegungen teilen sich dieselbe Taste, weil C im Waffenmodus frei
+   * ist und sich als "Crouch/Prone" anfuehlt.
+   */
+  private toggleProne = (): void => {
+    if (this.buildController.active || this.quickPreview) {
+      this.selectBuildPiece('ramp');
+      return;
+    }
+
+    const network = this.network;
+    const me = network?.state?.players.get(network?.sessionId ?? '');
+    if (!me?.alive) return;
+
+    this.setProne(!this.isProne);
+  };
+
+  /** Liege-Stellung umschalten: Kapsel, Kamera und Statuszeile ziehen mit. */
+  private setProne(value: boolean): void {
+    if (value === this.isProne) return;
+    this.isProne = value;
+    this.localEntity?.setProne(value);
+    // Eigene Figur bleibt in der Egoansicht unsichtbar (auch nach dem Umschalten).
+    if (this.localEntity) this.localEntity.group.visible = !this.firstPerson;
+
+    const character = this.character;
+    const physics = this.physics;
+    if (character && physics) {
+      physics.setCharacterHeight(
+        character,
+        value ? MOVEMENT.prone.capsuleHeight : 1.8
+      );
+      physics.setCharacterPosition(
+        character,
+        this.position.x,
+        this.position.y,
+        this.position.z
+      );
+    }
+
+    // Aufstehen sperrt den Sprung kurz - sonst huepft Leertaste sofort los.
+    this.jumpBlockedUntil = value
+      ? 0
+      : performance.now() + MOVEMENT.prone.standUpCooldownMs;
+    this.jumpLocked = !value;
+
+    this.hud.setStatus(
+      value ? 'Hinlegen - C oder Leertaste steht auf' : 'Aufgestanden'
+    );
+  }
+
   private selectBuildPiece = (type: BuildPieceType): void => {
     if (this.quickPreview) {
       this.buildController.choose(type);
@@ -2582,6 +2712,71 @@ export class GameApp {
   }
 
   /**
+   * Zweibein-Status pro Frame messen (HUD, Kamera-Schwanken, Rueckstoss).
+   *
+   * Die Regel selbst steht in `shared/weapons/WeaponMount.ts`; hier kommt nur
+   * die Messung vor der Brust dazu. Der Server rechnet unabhaengig dieselbe
+   * Entscheidung - fuer Schaden und Streuung ist seine Antwort massgeblich.
+   */
+  private updateMountState(): void {
+    const network = this.network;
+    const me = network?.state?.players.get(network?.sessionId ?? '');
+    const weaponId = this.currentWeaponId();
+
+    let mounted = false;
+    if (me?.alive) {
+      if (this.isProne) {
+        mounted = isWeaponMounted({ weaponId, prone: true, zoomed: this.scoped });
+      } else if (this.scoped) {
+        mounted = isWeaponMounted({
+          weaponId,
+          prone: false,
+          zoomed: true,
+          probe: this.probeMountSurface(),
+        });
+      }
+    }
+
+    this.weaponMounted = mounted;
+    this.hud.setWeaponMounted(mounted);
+  }
+
+  /** Kurzer Strahl vor der Brust: Kante in Reichweite und ihre Hoehe. */
+  private probeMountSurface(): WallProbe | null {
+    const physics = this.physics;
+    const input = this.input;
+    if (!physics || !input) return null;
+
+    const direction = { x: -Math.sin(input.yaw), y: 0, z: -Math.cos(input.yaw) };
+    let best: WallProbe | null = null;
+
+    for (const height of WEAPON_MOUNT.probeHeights) {
+      const origin = {
+        x: this.position.x,
+        y: this.position.y + height,
+        z: this.position.z,
+      };
+      const hit = physics.raycast(
+        origin,
+        direction,
+        WEAPON_MOUNT.maxWallDistance,
+        this.network?.sessionId ?? 'local'
+      );
+      if (!hit) continue;
+
+      const probe: WallProbe = {
+        kind: hit.kind,
+        distance: hit.distance,
+        height: hit.y - this.position.y,
+      };
+      if (!isValidMountSurface(probe)) continue;
+      if (!best || probe.distance < best.distance) best = probe;
+    }
+
+    return best;
+  }
+
+  /**
    * Aktionsleiste unten: zeigt die Tasten, die im aktuellen Zustand gelten.
    * Waffenmodus und Baumodus haben bewusst unterschiedliche Belegungen.
    */
@@ -2607,6 +2802,7 @@ export class GameApp {
     const stats = this.currentWeaponStats();
     const hints: ActionHint[] = [
       { keys: ['Shift'], label: 'Sprint', active: Boolean(this.input?.sprinting) },
+      { keys: ['C'], label: this.isProne ? 'Aufstehen' : 'Hinlegen', active: this.isProne },
       { keys: ['Leertaste'], label: 'Springen' },
       { keys: ['R'], label: 'Nachladen' },
       { keys: ['V'], label: 'Perspektive' },

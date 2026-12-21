@@ -272,7 +272,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
     structureDamage: 0,
     pierce: 0,
     reloadTimeMs: 2400,
-    description: 'One-Shot mit Scope (105), Hüftschuss streut, Zoom mit Shift',
+    description: 'Aufgelegt One-Shot (105), freihaendig 65 und mehr Streuung',
     gravityScale: 1.1,
     acceleration: 0,
     maxSpeed: 120,

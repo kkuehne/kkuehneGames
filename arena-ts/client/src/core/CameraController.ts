@@ -31,6 +31,12 @@ export interface CameraView {
   baseFov: number;
   zoomFov: number;
   scoped: boolean;
+  /** Kamerahoehe ueber den Fuessen in der Egoansicht (Standard: Auge) */
+  eyeHeight?: number;
+  /** Zielpunkt der Aussenansicht (Standard: CAMERA.targetHeight) */
+  targetHeight?: number;
+  /** Scope-Schwanken 0..1 (1 = freihaendige Sniper, 0 = aufgelegt) */
+  scopeSway?: number;
 }
 
 /** Wie stark die Kamera bei welcher Waffe wackelt. */
@@ -74,8 +80,8 @@ export class CameraController {
   }
 
   /** Rueckstoss und Wucht eines eigenen Schusses. */
-  public onShot(weaponId: WeaponId, recoilKick: number): void {
-    this.feel.onShot(recoilKick);
+  public onShot(weaponId: WeaponId, recoilKick: number, multiplier = 1): void {
+    this.feel.onShot(recoilKick * multiplier);
     this.addTrauma(SHOT_TRAUMA[weaponId] ?? 0.08);
 
     const punch = SHOT_FOV_PUNCH[weaponId] ?? 0;
@@ -133,15 +139,23 @@ export class CameraController {
     if (view.firstPerson) {
       this.camera.position.set(
         view.x,
-        view.y + CAMERA.firstPerson.eyeHeight,
+        view.y + (view.eyeHeight ?? CAMERA.firstPerson.eyeHeight),
         view.z
       );
       this.camera.rotation.order = 'YXZ';
-      this.camera.rotation.y = view.yaw + this.feel.yawKick;
-      this.camera.rotation.x = -(view.pitch + this.feel.pitchKick);
+
+      // Scope-Schwanken: zwei langsame, gegeneinander laufende Sinusse.
+      // Es bewegt die Kamera selbst, deshalb wandert auch die Schussrichtung.
+      const sway = Math.max(0, view.scopeSway ?? 0);
+      const swayYaw = sway * (Math.sin(this.time * 1.3 + 0.7) + 0.5 * Math.sin(this.time * 2.9)) * 0.004;
+      const swayPitch =
+        sway * (Math.sin(this.time * 1.9) + 0.5 * Math.sin(this.time * 3.7 + 1.1)) * 0.0035;
+
+      this.camera.rotation.y = view.yaw + this.feel.yawKick + swayYaw;
+      this.camera.rotation.x = -(view.pitch + this.feel.pitchKick + swayPitch);
       this.camera.rotation.z = 0;
     } else {
-      this.target.set(view.x, view.y + CAMERA.targetHeight, view.z);
+      this.target.set(view.x, view.y + (view.targetHeight ?? CAMERA.targetHeight), view.z);
 
       const horizontal = CAMERA.distance * Math.cos(view.pitch);
       this.desired.set(

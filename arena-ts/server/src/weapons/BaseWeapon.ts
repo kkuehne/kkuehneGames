@@ -36,6 +36,12 @@ export interface FireContext {
   weaponId: WeaponId;
   /** Zielfernrohr aktiv? Nur die Sniper unterscheidet Hüftschuss und Scope. */
   zoom?: boolean;
+  /** Waffe ist aufgelegt (Zweibein an Kante bzw. liegend) */
+  mounted?: boolean;
+  /** Spieler liegt - zaehlt fuer die Waffenregeln wie aufgelegt */
+  prone?: boolean;
+  /** Ausdauer unter 15 %: schwere Waffen streuen im Stehen staerker */
+  exhausted?: boolean;
   /** Der Raum haengt das Projektil hier ein. */
   spawn: (shot: ShotSpec) => void;
 }
@@ -242,7 +248,7 @@ export abstract class BaseWeapon {
       this.lastResult = 'fired';
     }
 
-    this.nextShotAt = now + this.stats.fireRateMs;
+    this.nextShotAt = now + this.fireCooldownMs(context);
 
     this.spawnProjectiles(context);
     this.lastResult = 'fired';
@@ -279,6 +285,14 @@ export abstract class BaseWeapon {
 
   /** Abstrakt: hier entstehen die konkreten Projektile. */
   public abstract spawnProjectiles(context: FireContext): void;
+
+  /**
+   * Zeit bis zum naechsten Schuss. Standard ist die Waffen-Feuerrate;
+   * Unterklassen duerfen sie situationsabhaengig verkuerzen (LMG aufgelegt).
+   */
+  protected fireCooldownMs(_context: FireContext): number {
+    return this.stats.fireRateMs;
+  }
 
   protected finishReloadIfDue(now: number): void {
     if (!this.reloading) return;
