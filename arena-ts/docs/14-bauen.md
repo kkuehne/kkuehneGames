@@ -166,15 +166,15 @@ Die Maustasten sind strikt getrennt:
 
 | Eingabe | Wirkung |
 | --- | --- |
-| **Rechtsklick** | nur Vorschau (`didScrollWhileRightHeld = false`), **Bau beim Loslassen** — genau ein Teil |
-| **Rechts + Mausrad** | Teil wechseln (Wand → Boden → Rampe) und `didScrollWhileRightHeld = true` — in diesem Zug wird **garantiert nichts** gebaut, auch nicht beim Loslassen |
+| **Rechtsklick** | nur Vorschau, **Bau beim Loslassen** — genau ein Teil |
+| **Rechts + Mausrad** | Teil wechselt **live** in der Vorschau (Wand → Boden → Rampe); beim Loslassen wird das **neu gewählte** Teil gebaut |
 | **Mittlere Maustaste (Mausrad-Klick) halten** | **Turbo-Bau sofort** (0 ms), danach alle 85 ms (`TURBO_REPEAT_MS`), Vorschau an |
 
 Rechtsklick baut also nie automatisch im Turbo — der liegt ausschließlich auf
 der Mitteltaste. Zielfernrohr/Vorwärmen bleibt auf **Shift/F**.
 
-Damit setzt niemand aus Versehen das alte Teil, während er nur das nächste
-auswählen will.
+Der Teilwechsel ist damit **live**: was in der Vorschau steht, wird beim
+Loslassen auch gebaut — kein „altes Teil" mehr.
 
 ### Raster-Hysterese (0,35 m)
 

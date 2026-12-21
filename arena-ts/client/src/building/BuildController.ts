@@ -125,9 +125,8 @@ export class BuildController {
   /**
    * Wurde waehrend der gehaltenen rechten Maustaste am Mausrad gedreht?
    *
-   * Dann wird **garantiert nichts** gebaut: das neue Teil ist nur vorgewaehlt,
-   * gebaut wird erst beim naechsten Druecken. Das ist der Unterschied zwischen
-   * "ich will bauen" und "ich will nur das Teil wechseln".
+   * Nur eine Information fuer HUD/Tests: gebaut wird beim Loslassen trotzdem -
+   * und zwar das zuletzt gewaehlte Teil.
    */
   private scrolledWhileRightHeld = false;
   /** Naechster Turbo-Takt (performance.now); 0 = noch keiner gelaufen */
@@ -242,13 +241,14 @@ export class BuildController {
   }
 
   /**
-   * Beim Loslassen der rechten Maustaste bauen? (Klick ohne Mausrad-Drehung)
+   * Beim Loslassen der rechten Maustaste bauen?
    *
-   * Nach einer Mausrad-Drehung wird **nie** gebaut - das neue Teil ist dann nur
-   * vorgewaehlt.
+   * Immer - und zwar das **aktuell gewaehlte** Teil. Wer waehrend des Haltens
+   * am Mausrad dreht, sieht das neue Teil live in der Vorschau und baut es beim
+   * Loslassen. (`didScrollWhileRightHeld` bleibt nur als Info erhalten.)
    */
   public shouldBuildOnRelease(): boolean {
-    return this.strokeActive && !this.scrolledWhileRightHeld;
+    return this.strokeActive;
   }
 
   /** Mittlere Maustaste gedrueckt: Turbo-Bau, erster Auftrag sofort. */

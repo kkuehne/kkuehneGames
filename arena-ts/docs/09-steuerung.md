@@ -15,7 +15,7 @@ Tastenbelegung und der Wechsel zwischen Ego- und Aussenansicht.
 | **Maus** | umsehen, Klick ins Bild fängt die Maus (Pointer Lock) |
 | **Linksklick** | schießen – immer (gehalten: Dauerfeuer) |
 | **Rechtsklick** | Bauvorschau; baut beim **Loslassen** ein Teil (nach Mausrad-Drehung gar nicht) |
-| **Rechtsklick + Mausrad** | Wand → Boden → Rampe – nur Auswahl, kein Bau |
+| **Rechtsklick + Mausrad** | Wand → Boden → Rampe live in der Vorschau; Loslassen baut das neue Teil |
 | **Mittlere Maustaste (Mausrad-Klick) halten** | Turbo-Bau: sofort, dann alle 85 ms |
 | **1 - 5** | Waffen-Slot 1 (Spitzhacke) bis 5 |
 | **Mausrad** | Waffe durchschalten (mit rechter Maustaste: Bauteil) |

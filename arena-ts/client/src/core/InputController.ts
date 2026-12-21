@@ -317,6 +317,8 @@ export class InputController {
     }
 
     if (event.button === 1 && this.middleDown) {
+      // Auch beim Loslassen unterdruecken (Auto-Scroll des Browsers)
+      event.preventDefault();
       this.middleDown = false;
       this.handlers.onTurboEnd();
     }

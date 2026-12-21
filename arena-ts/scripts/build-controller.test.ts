@@ -3,7 +3,7 @@
  * Prueft den BuildController:
  *
  * - Rechtsklick (mousedown) zeigt nur die Vorschau, gebaut wird beim mouseup
- * - Rechtsklick + Mausrad + mouseup wechselt nur das Teil (kein Bau-Befehl)
+ * - Rechtsklick + Mausrad + mouseup baut das **neu gewaehlte** Teil
  * - Mittlere Maustaste (Mausrad halten) baut sofort und dann alle 85 ms
  * - neuer Zug nach der Auswahl baut wieder, mit dem aktuellen Blick
  *
@@ -53,7 +53,7 @@ check(
 
 // ---------------------------------------------------------------------------
 console.log('');
-console.log('Rechtsklick + Mausrad + mouseup: nur Auswahl');
+console.log('Rechtsklick + Mausrad + mouseup: baut das neu gewaehlte Teil');
 console.log('');
 
 const scrollAt = 3000;
@@ -61,15 +61,18 @@ controller.beginStroke(scrollAt);
 controller.cyclePiece(1); // Wand -> Boden, dabei Mausrad-Drehung
 
 check('Mausrad wechselt das Bauteil', controller.pieceType === 'floor', controller.pieceType);
-check('Mausrad-Drehung ist vermerkt', controller.didScrollWhileRightHeld === true);
+check('Mausrad-Drehung ist vermerkt (nur Info)', controller.didScrollWhileRightHeld === true);
 check(
-  'kein Bau-Befehl beim Loslassen',
-  controller.shouldBuildOnRelease() === false,
+  'Loslassen baut das neu gewaehlte Teil',
+  controller.shouldBuildOnRelease() === true && controller.pieceType === 'floor',
   'shouldBuildOnRelease()'
 );
 
 controller.endStroke();
-check('nach dem Loslassen ist die Drehung vergessen', controller.didScrollWhileRightHeld === false);
+check(
+  'nach dem Loslassen ist der Zug zu',
+  controller.shouldBuildOnRelease() === false && controller.didScrollWhileRightHeld === false
+);
 
 // ---------------------------------------------------------------------------
 console.log('');
