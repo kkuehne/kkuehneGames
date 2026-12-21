@@ -11,7 +11,7 @@ import {
 } from '@arena/shared/building/BuildingConfig';
 import { snapBuildTarget, normalizeBuildAim, type BuildAim } from '@arena/shared/building/BuildSnapping';
 import { isSupportedPlacement } from '@arena/shared/building/BuildSupport';
-import { pointInsidePiece } from '@arena/shared/building/BuildingMath';
+import { capsuleInsidePiece, pointInsidePiece } from '@arena/shared/building/BuildingMath';
 import { pieceGroundHeight, type TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
 
 import { BuildingPiece } from './BuildingPiece.ts';
@@ -39,6 +39,8 @@ export type BuildRejection =
   | 'limit'
   | 'ungueltig'
   | 'kein-halt'
+  /** Eine Figur steht in dem Feld - Bauen wuerde sie einklemmen. */
+  | 'kein-platz'
   /** Das Match steht auf `ended` (Siegerpodest) - es wird nicht gebaut. */
   | 'runde-beendet';
 
@@ -67,6 +69,13 @@ export interface BuildOptions {
   requireSupport?: boolean;
   /** Statisches Bauwerk unter dem Feld (kommt vom Raum aus seiner Physik) */
   staticSupport?: (gridX: number, gridY: number, gridZ: number, type: BuildPieceType) => boolean;
+  /**
+   * Figuren, in denen nicht gebaut werden darf (Kapsel je Spieler).
+   *
+   * Der Raum fuellt das mit allen lebenden Spielern - so kann sich niemand
+   * eine Bodenplatte in den Koerper oder direkt ueber den Kopf bauen.
+   */
+  bodies?: ReadonlyArray<{ x: number; feetY: number; z: number; height: number }>;
 }
 
 export interface DamageResult {
@@ -198,6 +207,26 @@ export class BuildingSystem {
 
     const rotationY = normalizeRotation(Number(suggestedRotation ?? request.rotationY ?? 0));
 
+    // Auf Huegeln und in Senken steht das Bauteil auf dem Boden des Feldes,
+    // nicht auf dem Nullniveau - sonst schwebt eine Wand ueber dem Hang.
+    // Gebaut wird auf dem hoeheren von Gelaende und Spielerebene: damit sitzt
+    // ein Teil auf einem Plateau-Deck satt auf. Die abwaerts gerichtete Rampe
+    // setzt dagegen unten am Gelaende an.
+    const feetY = aim && !rampDown ? aim.feetY : undefined;
+    const baseY = this.baseOffsetAt(gridX, gridZ, gridY, request.type, rotationY, feetY);
+
+    // Niemand baut sich (oder einen Mitspieler) in die eigene Kapsel ein: eine
+    // Platte ueber dem Kopf oder im Koerper klemmt die Figur fest. Die Probe
+    // kommt **vor** der Stuetzpunkt-Pruefung, damit die Meldung stimmt.
+    if (options.bodies && options.bodies.length > 0) {
+      const config = getPieceConfig(request.type);
+      const candidate = { type: request.type, gridX, gridY, gridZ, rotationY, baseY };
+      const blocked = options.bodies.some((body) =>
+        capsuleInsidePiece(candidate, config, body.x, body.feetY, body.z, body.height)
+      );
+      if (blocked) return { ok: false, reason: 'kein-platz' };
+    }
+
     // Verbindungs-Pruefung: nur an einem Stuetzpunkt bauen. Dieselbe Funktion
     // entscheidet im Client ueber gruen/rot - die Vorschau kann also nicht
     // luegen.
@@ -213,14 +242,6 @@ export class BuildingSystem {
 
       if (!supported) return { ok: false, reason: 'kein-halt' };
     }
-
-    // Auf Huegeln und in Senken steht das Bauteil auf dem Boden des Feldes,
-    // nicht auf dem Nullniveau - sonst schwebt eine Wand ueber dem Hang.
-    // Gebaut wird auf dem hoeheren von Gelaende und Spielerebene: damit sitzt
-    // ein Teil auf einem Plateau-Deck satt auf. Die abwaerts gerichtete Rampe
-    // setzt dagegen unten am Gelaende an.
-    const feetY = aim && !rampDown ? aim.feetY : undefined;
-    const baseY = this.baseOffsetAt(gridX, gridZ, gridY, request.type, rotationY, feetY);
 
     const piece = new BuildingPiece({
       id: `p${this.nextId++}`,

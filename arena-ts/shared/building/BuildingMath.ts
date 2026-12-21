@@ -221,6 +221,44 @@ export function pointInsidePiece(
 }
 
 /**
+ * Steckt eine Figur in diesem Bauteil?
+ *
+ * Die Kapsel wird als schmale Saeule geprueft: Punkte entlang der Achse plus
+ * je einer nach vorn, hinten, links und rechts in Brusthoehe. Das reicht, um
+ * "Bodenplatte in den eigenen Kopf gebaut" zu erkennen - und braucht keine
+ * Physik, damit Client und Server dieselbe Antwort bekommen.
+ *
+ * Rampen zaehlen bewusst nicht mit: ihre Huelle ist ein voller Quader, darunter
+ * stehen aber oft Spieler, ohne im Bauteil zu stecken.
+ */
+export function capsuleInsidePiece(
+  piece: PlacedPiece,
+  config: BuildPieceConfig,
+  x: number,
+  feetY: number,
+  z: number,
+  /** Kapselhoehe ueber den Fuessen (stehend 1,8 m, liegend 1,0 m) */
+  capsuleHeight = 1.8,
+  /** Kapselradius fuer die Seitproben */
+  radius = 0.35
+): boolean {
+  if (piece.type === 'ramp') return false;
+
+  const mid = feetY + capsuleHeight * 0.5;
+  const samples: ReadonlyArray<readonly [number, number, number]> = [
+    [0, feetY + 0.12, 0],
+    [0, mid, 0],
+    [0, feetY + capsuleHeight - 0.05, 0],
+    [radius, mid, 0],
+    [-radius, mid, 0],
+    [0, mid, radius],
+    [0, mid, -radius],
+  ];
+
+  return samples.some(([dx, y, dz]) => pointInsidePiece(piece, config, x + dx, y, z + dz));
+}
+
+/**
  * Schiebt eine Position aus Waenden heraus (Kreis gegen Rechteck).
  * Gibt zurueck, ob etwas korrigiert wurde.
  */

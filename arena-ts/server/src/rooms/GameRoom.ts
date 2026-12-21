@@ -42,7 +42,12 @@ import {
   normalizeBuildAim,
   type BuildAim,
 } from '@arena/shared/building/BuildSnapping';
-import { gridBase, gridCenter, GRID_HEIGHT, type BuildPieceType } from '@arena/shared/building/BuildingConfig';
+import {
+  gridBase,
+  gridCenter,
+  GRID_HEIGHT,
+  type BuildPieceType,
+} from '@arena/shared/building/BuildingConfig';
 import { TURBO_BUILD_INTERVAL_MS } from '@arena/shared/building/BuildingConfig';
 import { MOVEMENT } from '@arena/shared/movement/MovementConfig';
 import {
@@ -1848,6 +1853,8 @@ export class GameRoom extends Room<GameState> {
       // Verbindungs-Pruefung: nur an einem Stuetzpunkt bauen. Die Vorschau des
       // Clients rechnet mit derselben Funktion gruen/rot.
       requireSupport: true,
+      // Kapseln aller lebenden Figuren: in niemanden hineinbauen
+      bodies: this.buildCapsules(),
       staticSupport: (gridX, gridY, gridZ, type) =>
         this.hasStaticSupport(gridX, gridY, gridZ, type),
     });
@@ -1882,6 +1889,28 @@ export class GameRoom extends Room<GameState> {
 
     this.broadcast('build-placed', data);
     return null;
+  }
+
+  /**
+   * Kapseln aller lebenden Figuren (Menschen und Bots).
+   *
+   * Damit baut niemand eine Bodenplatte in einen Koerper oder direkt ueber
+   * einen Kopf - genau so klemmt man sich sonst selbst fest.
+   */
+  private buildCapsules(): Array<{ x: number; feetY: number; z: number; height: number }> {
+    const bodies: Array<{ x: number; feetY: number; z: number; height: number }> = [];
+
+    for (const player of this.state.players.values()) {
+      if (!player.alive) continue;
+      bodies.push({
+        x: player.x,
+        feetY: player.y,
+        z: player.z,
+        height: player.isProne ? MOVEMENT.prone.capsuleHeight : 1.8,
+      });
+    }
+
+    return bodies;
   }
 
   /**

@@ -4,11 +4,14 @@ import { CAMERA, NETWORK, PLAYER, WORLD } from '@arena/shared/config/GameConfig'
 import {
   GRID_HEIGHT,
   TURBO_BUILD_INTERVAL_MS,
+  getPieceConfig,
+  gridBase,
   gridCenter,
   groundLevelBase,
   isBuildPieceType,
   type BuildPieceType,
 } from '@arena/shared/building/BuildingConfig';
+import { capsuleInsidePiece } from '@arena/shared/building/BuildingMath';
 import { PhysicsWorld, type CharacterHandle } from '@arena/shared/physics/PhysicsWorld';
 import { explosionImpulseAt, EXPLOSION_FEEL } from '@arena/shared/physics/ExplosionImpulse';
 import type { Player } from '@arena/shared/schema/GameState';
@@ -139,6 +142,7 @@ const HUD_INTERVAL = 0.08;
 /** Klartext fuer die Ablehnungsgruende des Servers (Statuszeile). */
 const BUILD_REJECTION_LABELS: Readonly<Record<string, string>> = {
   'kein-halt': 'kein Halt - erst Boden, Gelaende oder Bauteil darunter',
+  'kein-platz': 'kein Platz - hier steht eine Figur',
   belegt: 'Feld belegt',
   ausserhalb: 'ausserhalb der Arena',
   limit: 'Bauteil-Limit erreicht',
@@ -205,6 +209,8 @@ export class GameApp {
   private buildHeld = false;
   /** Naechster Turbo-Bau (gehaltene rechte Maustaste) - performance.now() */
   private turboBuildAt = 0;
+  /** Naechste Pruefung "stecke ich in einem Bauteil?" - performance.now() */
+  private rescueCheckAt = 0;
   /** Shift waermt das Laufbuendel vor (Minigun) */
   private spinHeld = false;
 
@@ -2110,6 +2116,9 @@ export class GameApp {
     // 80-ms-Einrast-Animation der frisch platzierten Teile
     this.buildingView.update();
     this.syncPieceColliders(state);
+    // Steckt die eigene Kapsel in einem Bauteil, wird sie befreit - auch ohne
+    // gehaltene rechte Maustaste.
+    this.rescueFromPieces(state);
 
     // Vorschau nur, solange die rechte Maustaste gedrueckt ist; waehrend der
     // Siegerehrung bleibt sie aus.
@@ -2133,6 +2142,73 @@ export class GameApp {
     // Weicher 60-ms-Lerp zwischen zwei Rasterpunkten, rot bei ungueltigem Platz
     this.buildPreview.update(this.buildController.pieceType, target, valid, delta);
     this.hud.setBuildHint(this.buildController.pieceName, true);
+  }
+
+  /**
+   * Befreiung aus einem Bauteil.
+   *
+   * Wer in einer Bodenplatte oder Wand steckt (eigene Kapsel schneidet das
+   * Teil), wird auf dessen Oberkante gesetzt - notfalls Etage fuer Etage, bis
+   * nichts mehr klemmt. Der neue Stand geht im naechsten `state`-Paket an den
+   * Server, damit beide Seiten dieselbe Hoehe haben.
+   */
+  private rescueFromPieces(state: GameState): void {
+    const now = performance.now();
+    if (now < this.rescueCheckAt) return;
+    this.rescueCheckAt = now + 300;
+
+    const me = state.players.get(this.network?.sessionId ?? '');
+    if (!me?.alive) return;
+
+    const height = this.isProne ? MOVEMENT.prone.capsuleHeight : 1.8;
+    let liftTo = this.position.y;
+
+    state.buildings.forEach((piece) => {
+      const type = piece.type;
+      if (!isBuildPieceType(type) || type === 'ramp') return;
+      const config = getPieceConfig(type);
+      const stuck = capsuleInsidePiece(
+        {
+          type,
+          gridX: piece.gridX,
+          gridY: piece.gridY,
+          gridZ: piece.gridZ,
+          rotationY: piece.rotationY,
+          baseY: piece.baseY,
+        },
+        config,
+        this.position.x,
+        this.position.y,
+        this.position.z,
+        height
+      );
+      if (!stuck) return;
+
+      const top = gridBase(piece.gridY) + piece.baseY + config.height;
+      if (top > liftTo) liftTo = top;
+    });
+
+    if (liftTo <= this.position.y + 0.01) return;
+
+    this.position.y = liftTo + 0.02;
+    this.velocityY = 0;
+    this.grounded = true;
+    this.airbornePeakY = this.position.y;
+    if (this.physics && this.character) {
+      this.physics.setCharacterPosition(
+        this.character,
+        this.position.x,
+        this.position.y,
+        this.position.z
+      );
+    }
+    this.localEntity?.setLocalTransform(
+      this.position.x,
+      this.position.y,
+      this.position.z,
+      this.input?.yaw ?? 0
+    );
+    this.hud.setStatus('Aus dem Bauteil befreit - nach oben ist frei');
   }
 
   /** Rampen in der Naehe - gemeinsam mit `snapBuildTarget` fuer `gridY + 1`. */
@@ -2196,7 +2272,32 @@ export class GameApp {
   private canBuildTarget(target: BuildTarget): boolean {
     if (!target.insideArena) return false;
     if (this.buildingView.isCellOccupied(target.gridX, target.gridY, target.gridZ)) return false;
+    // Nicht in die eigene Kapsel bauen - eine Platte ueber dem Kopf oder im
+    // Koerper klemmt die Figur fest.
+    if (this.targetHitsOwnCapsule(target)) return false;
     return this.placementSupport(target) !== null;
+  }
+
+  /** Steckt die eigene Figur in dem geplanten Bauteil? (dieselbe Probe wie im Server) */
+  private targetHitsOwnCapsule(target: BuildTarget): boolean {
+    const type = this.buildController.pieceType;
+    const height = this.isProne ? MOVEMENT.prone.capsuleHeight : 1.8;
+
+    return capsuleInsidePiece(
+      {
+        type,
+        gridX: target.gridX,
+        gridY: target.gridY,
+        gridZ: target.gridZ,
+        rotationY: target.rotationY,
+        baseY: target.baseY,
+      },
+      getPieceConfig(type),
+      this.position.x,
+      this.position.y,
+      this.position.z,
+      height
+    );
   }
 
   /**

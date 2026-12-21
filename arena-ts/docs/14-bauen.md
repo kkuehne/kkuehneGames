@@ -173,6 +173,25 @@ Kante trägt sie nicht. Client und Server rufen dieselbe Funktion auf: die
 Vorschau ist **rot**, wo der Server mit `kein-halt` ablehnen würde, und der
 Turbo-Bau überspringt solche Felder.
 
+## Nicht in Figuren bauen
+
+Ein Bauteil darf keine Figur einklemmen. `capsuleInsidePiece()` in
+`shared/building/BuildingMath.ts` prüft die Kapsel (1,8 m stehend, 1,0 m
+liegend) gegen das geplante Teil — Punkte entlang der Achse plus vier
+Seitproben. Trifft es zu, ist die Vorschau **rot** und der Server antwortet mit
+`kein-platz` („kein Platz - hier steht eine Figur").
+
+Das ist die Lehre aus einem echten Fall: eine Bodenplatte auf Fußhöhe und eine
+zweite knapp über dem Kopf ergaben 1,18 m Luft — weniger als die Kapsel. Die
+Figur steckte fest und kam nicht mehr heraus. Rampen zählen bei der Prüfung
+nicht mit, darunter zu stehen ist normal.
+
+**Befreiung:** Steckt die eigene Kapsel trotzdem in einer Platte oder Wand
+(alte Bauwerke, eingestürzte Teile), setzt der Client die Figur automatisch auf
+die Oberkante des Bauteils — Etage für Etage, bis nichts mehr klemmt, und
+meldet „Aus dem Bauteil befreit". Die neue Höhe geht mit dem nächsten
+`state`-Paket an den Server.
+
 ## Weiche Vorschau und Einrast-Animation (Client)
 
 - `BuildPreview` springt nicht mehr von Rasterpunkt zu Rasterpunkt, sondern zieht

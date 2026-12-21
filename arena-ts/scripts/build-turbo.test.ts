@@ -20,6 +20,7 @@ import {
   TURBO_BUILD_INTERVAL_MS,
   buildBaseOffset,
   cellKey,
+  getPieceConfig,
   gridBase,
   groundLevelBase,
   groundLevelOffset,
@@ -44,6 +45,7 @@ import {
 } from '../shared/building/BuildSupport.ts';
 import type { BuildPieceType } from '../shared/building/BuildingConfig.ts';
 import { BuildingSystem } from '../server/src/building/BuildingSystem.ts';
+import { capsuleInsidePiece } from '../shared/building/BuildingMath.ts';
 import {
   MATCH,
   MatchManager,
@@ -504,6 +506,88 @@ console.log('');
       'die Etage darueber haengt ohne Bauteil darunter in der Luft',
       findSupport('wall', target.gridX, target.gridY + 1, target.gridZ, ground) === null
     );
+  }
+}
+
+// ---------------------------------------------------------------------------
+console.log('');
+console.log('Einklemmen: Bauen in die eigene Kapsel');
+console.log('');
+
+{
+  // Genau der Fall aus dem Spiel: zwei Platten 1,18 m auseinander, die Figur
+  // steht in der unteren und stoesst mit dem Kopf an die obere.
+  const plate = (gridY: number, baseY: number) => ({
+    type: 'floor' as const,
+    gridX: 0,
+    gridY,
+    gridZ: 0,
+    rotationY: 0,
+    baseY,
+  });
+  const floor = getPieceConfig('floor');
+  const lower = plate(4, 2.52); // reicht von 18,52 bis 18,82
+  const upper = plate(5, 0); // reicht von 20,00 bis 20,30
+  const feet = 18.52;
+
+  check('Platte am Fuss schneidet die Kapsel', capsuleInsidePiece(lower, floor, 0, feet, 0));
+  check(
+    'Platte direkt ueber dem Kopf schneidet die Kapsel',
+    capsuleInsidePiece(upper, floor, 0, feet, 0)
+  );
+  check(
+    'auf der Platte stehen ist kein Einklemmen',
+    capsuleInsidePiece(lower, floor, 0, 18.83, 0) === false
+  );
+  check(
+    'auf der oberen Platte ist die Figur wieder frei',
+    capsuleInsidePiece(lower, floor, 0, 20.32, 0) === false &&
+      capsuleInsidePiece(upper, floor, 0, 20.32, 0) === false
+  );
+  check(
+    'eine Wand in einer anderen Zelle klemmt nicht',
+    capsuleInsidePiece(
+      { type: 'wall', gridX: 0, gridY: 4, gridZ: 0, rotationY: 90, baseY: 2.52 },
+      getPieceConfig('wall'),
+      3,
+      feet,
+      0
+    ) === false
+  );
+  check(
+    'Rampen zaehlen nicht mit (darunter stehen ist normal)',
+    capsuleInsidePiece(
+      { type: 'ramp', gridX: 0, gridY: 4, gridZ: 0, rotationY: 0, baseY: 2.52 },
+      getPieceConfig('ramp'),
+      0,
+      feet,
+      0
+    ) === false
+  );
+
+  // Der Server lehnt solche Auftraege ab - vor der Stuetzpunkt-Pruefung, damit
+  // die Meldung "kein Platz" und nicht "kein Halt" lautet.
+  {
+    const system = new BuildingSystem();
+    const inBody = system.place(
+      'tester',
+      { type: 'floor', gridX: 0, gridY: 1, gridZ: 0, rotationY: 0 },
+      { requireSupport: true, bodies: [{ x: 0, feetY: 4, z: 0, height: 1.8 }] }
+    );
+    check(
+      'Server lehnt Bauen in eine Figur ab (kein-platz)',
+      inBody.ok === false && inBody.reason === 'kein-platz',
+      inBody.reason
+    );
+    check('und das Feld bleibt frei', system.count === 0, String(system.count));
+
+    const besideBody = system.place(
+      'tester',
+      { type: 'floor', gridX: 6, gridY: 0, gridZ: 6, rotationY: 0 },
+      { requireSupport: true, bodies: [{ x: 0, feetY: 4, z: 0, height: 1.8 }] }
+    );
+    check('eine Platte weit weg baut der Server weiter', besideBody.ok === true, besideBody.reason);
+    system.clear();
   }
 }
 
