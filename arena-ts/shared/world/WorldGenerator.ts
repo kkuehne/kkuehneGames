@@ -575,6 +575,8 @@ function buildFortress(
   draft.loot(site.x, base + SHH, site.z, 'sniper', `${site.name}: Gipfel`);
   draft.loot(site.x - (R - 2), base + THH, site.z + bridgeZ, 'rocket', `${site.name}: Nordbruecke`);
   draft.loot(site.x + (R - 2), base + THH, site.z - (R - 2), 'minigun', `${site.name}: Suedost-Turm`);
+  // Maschinengewehr auf dem Nordwest-Turm: Gegenstueck zur Minigun im Suedosten
+  draft.loot(site.x - (R - 2), base + THH, site.z - (R - 2), 'lmg', `${site.name}: Nordwest-Turm`);
 
   // --- Hof-Deckung -------------------------------------------------------
   // Vor der Landmarke eingetragen: `canPlace` meidet sonst den ganzen Bauplatz.

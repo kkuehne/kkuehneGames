@@ -3,4 +3,5 @@ export { PickaxeWeapon } from './PickaxeWeapon.ts';
 export { PistolWeapon } from './PistolWeapon.ts';
 export { ShotgunWeapon } from './ShotgunWeapon.ts';
 export { BlasterWeapon } from './BlasterWeapon.ts';
+export { LmgWeapon } from './LmgWeapon.ts';
 export { WeaponInventory } from './WeaponInventory.ts';

@@ -219,6 +219,8 @@ export class GameApp {
   private lootTime = 0;
   /** Naechste geschlossene Truhe in Reichweite (fuer [E]) */
   private nearestChestId: string | null = null;
+  /** Waffe am Boden in Reichweite, waehrend die Slots voll sind (fuer [G]/[E]) */
+  private nearestWeaponLootId: string | null = null;
   /** 3D-Baender (Tracer, Kondensstreifen) - leben nach dem Projektil weiter */
   private readonly ribbons = new Set<RibbonTrail>();
   private readonly vfx: VfxManager;
@@ -434,6 +436,7 @@ export class GameApp {
       onQuickBuildCycle: this.quickBuildCycle,
       onToggleView: this.toggleView,
       onInteract: this.interact,
+      onDropWeapon: this.dropWeapon,
       onBotCount: this.changeBotCount,
       onToggleEndless: this.toggleEndless,
       onAbility: this.useAbility,
@@ -860,6 +863,29 @@ export class GameApp {
       );
     });
 
+    // [G] Waffe ablegen: Bestaetigung und Ton
+    network.onWeaponDropped((message) => {
+      this.audio.pickup('common');
+      this.hud.showPickup(
+        `${getWeaponStats(message.weaponId).name} abgelegt`,
+        '#9ca3af'
+      );
+      this.hud.setStatus(`Waffe abgelegt (${message.ammo} Schuss im Magazin)`);
+    });
+
+    network.onWeaponDropDenied(() => {
+      this.hud.setStatus('Die Spitzhacke bleibt im Gepäck');
+    });
+
+    // [E] an einer Waffe mit vollen Slots: getauscht
+    network.onWeaponSwapped((message) => {
+      this.audio.pickup('rare');
+      this.hud.showPickup(
+        `${getWeaponStats(message.weaponId).name} getauscht`,
+        '#38bdf8'
+      );
+    });
+
     // --- Rucksack: Heilung, Fallschaden, Team-Pakete --------------------
     network.onHeal((message) => {
       const ownId = this.network?.sessionId;
@@ -1097,6 +1123,7 @@ export class GameApp {
     this.updateTurboBuild();
     this.updateLoot(state, delta);
     this.updateChests(state, delta);
+    this.updateInteractHint();
     this.updateLocalMovement(delta);
     // Chunks folgen dem Spieler: laden, was in Sicht kommt, entladen, was weg ist.
     // Neue Chunks veraendern den Schattenwurf, deshalb fordern sie ein neues
@@ -1821,6 +1848,14 @@ export class GameApp {
     this.lootTime += delta;
     const seen = new Set<string>();
 
+    // Volle Slots? Dann bleibt eine Waffe am Boden liegen und das HUD bietet
+    // [G] (ablegen) bzw. [E] (tauschen) an.
+    const me = state.players.get(this.network?.sessionId ?? '');
+    const slots = me ? GameApp.readWeaponSlots(me) : [];
+    const full = slots.length > 1 && slots.every((id, index) => index === 0 || id !== null);
+    let nearestWeapon: string | null = null;
+    let nearestWeaponDistance = LOOT.pickupRadius + 0.6;
+
     state.loot?.forEach((item, id) => {
       seen.add(id);
 
@@ -1832,7 +1867,20 @@ export class GameApp {
       }
 
       entity.update(delta, this.lootTime);
+
+      if (!full || item.kind !== 'weapon') return;
+      const distance = Math.hypot(
+        item.x - this.position.x,
+        item.y - (this.position.y + 1),
+        item.z - this.position.z
+      );
+      if (distance > nearestWeaponDistance) return;
+
+      nearestWeapon = id;
+      nearestWeaponDistance = distance;
     });
+
+    this.nearestWeaponLootId = nearestWeapon;
 
     for (const [id, entity] of this.lootEntities) {
       if (seen.has(id)) continue;
@@ -1882,19 +1930,44 @@ export class GameApp {
     }
 
     this.nearestChestId = nearest;
-    this.hud.setInteractHint(nearest ? 'Loot-Kiste öffnen' : null);
   }
 
-  /** E-Taste: Truhe in Reichweite oeffnen. */
+  /**
+   * Hinweis ueber dem Fadenkreuz.
+   *
+   * Truhen haben Vorrang; liegt daneben eine Waffe und alle Slots sind voll,
+   * steht dort der Ablege-Hinweis aus der Aufgabe.
+   */
+  private updateInteractHint(): void {
+    if (this.nearestChestId) {
+      this.hud.setInteractHint('Loot-Kiste öffnen', 'E');
+      return;
+    }
+
+    if (this.nearestWeaponLootId) {
+      this.hud.setInteractHint('Waffe ablegen, um aufzunehmen', 'G');
+      return;
+    }
+
+    this.hud.setInteractHint(null);
+  }
+
+  /** E-Taste: Truhe oeffnen oder Waffe mit vollen Slots tauschen. */
   private interact = (): void => {
     this.audio.ensure();
 
-    if (!this.nearestChestId) {
-      this.hud.setStatus('Keine Loot-Kiste in Reichweite');
+    if (!this.nearestChestId && !this.nearestWeaponLootId) {
+      this.hud.setStatus('Nichts in Reichweite zum Aufheben');
       return;
     }
 
     this.network?.sendInteract();
+  };
+
+  /** G-Taste: die Waffe in der Hand ablegen (Server legt sie vor den Spieler). */
+  private dropWeapon = (): void => {
+    this.audio.ensure();
+    this.network?.sendDropWeapon();
   };
 
   // --- Bau-System ---------------------------------------------------------
@@ -2352,7 +2425,7 @@ export class GameApp {
   /**
    * Slot-Liste aus dem Schema lesen (leere Slots als `null`).
    *
-   * Der Server haelt fuenf Slots; Index 0 ist die Spitzhacke. Was hier steht,
+   * Der Server haelt vier Slots; Index 0 ist die Spitzhacke. Was hier steht,
    * zeigt das HUD - doppelte Waffen erscheinen als zwei Slots.
    */
   private static readWeaponSlots(player: Player): Array<WeaponId | null> {
@@ -2472,6 +2545,9 @@ export class GameApp {
       { keys: ['B'], label: 'Baumodus' },
       { keys: ['Rechtsklick'], label: 'Schnellbau' },
     ];
+
+    // Ablegen gibt es nur fuer Schusswaffen - die Spitzhacke bleibt im Gepaeck
+    if (!stats.melee) hints.push({ keys: ['G'], label: 'Waffe ablegen' });
 
     if (stats.zoomFov > 0) {
       hints.push({ keys: ['F'], label: 'Zielfernrohr', active: this.scoped });

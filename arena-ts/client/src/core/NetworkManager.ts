@@ -1,4 +1,4 @@
-import { Client, type Room } from 'colyseus.js';
+﻿import { Client, type Room } from 'colyseus.js';
 
 import { NETWORK, ROOM } from '@arena/shared/config/GameConfig';
 import type { BotDifficultyId } from '@arena/shared/ai/BotDifficulty';
@@ -490,7 +490,7 @@ export class NetworkManager {
   }
 
   /**
-   * Direkt auf einen Slot wechseln (HUD-Tasten 1-5).
+   * Direkt auf einen Slot wechseln (HUD-Tasten 1-4).
    *
    * Der Slot ist die Identitaet: zwei Schrotflinten sind zwei Slots, deshalb
    * reicht die Waffenart allein nicht.
@@ -512,6 +512,34 @@ export class NetworkManager {
   /** E-Taste: Truhe in Reichweite oeffnen. */
   public sendInteract(): void {
     this.room?.send('interact', {});
+  }
+
+  /**
+   * G-Taste: die Waffe in der Hand ablegen.
+   *
+   * Der Server legt sie mit ihrer aktuellen Munition als Loot vor den Spieler.
+   */
+  public sendDropWeapon(): void {
+    this.room?.send('drop-weapon', {});
+  }
+
+  /** Die Waffe in der Hand liegt jetzt am Boden. */
+  public onWeaponDropped(
+    callback: (message: { weaponId: WeaponId; ammo: number; reserve: number; slot: number }) => void
+  ): void {
+    this.room?.onMessage('weapon-dropped', callback);
+  }
+
+  /** Ablegen abgelehnt (die Spitzhacke bleibt im Gepaeck). */
+  public onWeaponDropDenied(callback: (message: { reason: string }) => void): void {
+    this.room?.onMessage('weapon-drop-denied', callback);
+  }
+
+  /** E an einer Waffe mit vollen Slots: getauscht. */
+  public onWeaponSwapped(
+    callback: (message: { weaponId: WeaponId; droppedCount: number }) => void
+  ): void {
+    this.room?.onMessage('weapon-swapped', callback);
   }
 
   /** Bot-Zahl setzen (URL-Parameter `?bots=` oder Tasten +/-). */

@@ -121,6 +121,10 @@ export class WeaponMaterials {
   public readonly heat: THREE.MeshStandardMaterial;
   /** Roter Sprengkopf der Rakete */
   public readonly warhead: THREE.MeshStandardMaterial;
+  /** Braunes Holz (Zweibein des MGs, Griffschalen) */
+  public readonly wood: THREE.MeshStandardMaterial;
+  /** Gold-kupfernes Patronenmetall (MG-Gurt) */
+  public readonly brass: THREE.MeshStandardMaterial;
   /** Muendungsfeuer (additiv, ohne Tiefenschreiben) */
   public readonly flash: THREE.MeshBasicMaterial;
 
@@ -214,6 +218,24 @@ export class WeaponMaterials {
       envMapIntensity: 0.5,
     });
 
+    this.wood = new THREE.MeshStandardMaterial({
+      color: 0x8a5a2b,
+      metalness: 0.05,
+      roughness: 0.82,
+      envMap: env,
+      envMapIntensity: 0.3,
+    });
+
+    this.brass = new THREE.MeshStandardMaterial({
+      color: 0xd9a441,
+      metalness: 1,
+      roughness: 0.28,
+      emissive: 0x3a1e00,
+      emissiveIntensity: 0.25,
+      envMap: env,
+      envMapIntensity: 1.1,
+    });
+
     this.flash = new THREE.MeshBasicMaterial({
       color: 0xfff0c8,
       transparent: true,
@@ -234,6 +256,8 @@ export class WeaponMaterials {
       this.core,
       this.heat,
       this.warhead,
+      this.wood,
+      this.brass,
       this.flash,
     ];
   }
@@ -431,6 +455,9 @@ export function muzzleFlashColor(weaponId: WeaponId): number {
   switch (weaponId) {
     case 'blaster':
       return 0x8be9ff;
+    case 'lmg':
+      // MG: gelb-weisser Blitz, etwas ruhiger als die Minigun
+      return 0xffd27a;
     case 'sniper':
       return 0xd8e9ff;
     case 'minigun':
@@ -451,6 +478,8 @@ export function muzzleLightPeak(weaponId: WeaponId): number {
       return 34;
     case 'shotgun':
       return 26;
+    case 'lmg':
+      return 20;
     case 'sniper':
       return 24;
     case 'minigun':
@@ -1081,6 +1110,197 @@ function buildMinigun(materials: WeaponMaterials): WeaponModel {
   };
 }
 
+/**
+ * Maschinengewehr (LMG) - nach der Skizze.
+ *
+ * Merkmale, die das Modell tragen:
+ *
+ * - **schweres, dunkelgraues Gehaeuse** mit Deckel, Schiene und Seitenblechen
+ * - **gestufter Lauf**: drei Absaetze werden nach vorne duenner
+ * - **braunes V-Zweibein** unter dem Lauf (Holz, zwei Beine nach aussen)
+ * - **sichtbarer Patronengurt**: gold-kupferne Patronen steigen aus dem
+ *   Gurtkasten an der rechten Seite ins Gehaeuse
+ * - **aufgesetztes Visier/Zielfernrohr** auf der Deckelschiene
+ */
+function buildLmg(materials: WeaponMaterials): WeaponModel {
+  const root = new THREE.Group();
+  root.scale.setScalar(0.74);
+  root.position.z = -0.2;
+
+  // --- Gehaeuse ----------------------------------------------------------
+  const receiver = box(0.2, 0.2, 0.66, materials.gunmetal);
+  receiver.position.set(0, 0, 0.08);
+  root.add(receiver);
+
+  const cover = box(0.17, 0.05, 0.5, materials.polymer);
+  cover.position.set(0, 0.12, 0.06);
+  root.add(cover);
+  rail(root, materials.gunmetal, 0.152, -0.08, 9, 0.05, 0.03);
+
+  for (const side of [-1, 1]) {
+    const panel = box(0.012, 0.13, 0.34, materials.polymer);
+    panel.position.set(side * 0.104, -0.01, 0.12);
+    root.add(panel);
+  }
+
+  // --- Handschutz --------------------------------------------------------
+  const handguard = box(0.15, 0.13, 0.3, materials.polymer);
+  handguard.position.set(0, -0.005, -0.36);
+  root.add(handguard);
+
+  for (let index = 0; index < 3; index += 1) {
+    const rib = box(0.16, 0.02, 0.03, materials.gunmetal);
+    rib.position.set(0, 0.062, -0.26 - index * 0.09);
+    root.add(rib);
+  }
+
+  // --- Gestufter Lauf ----------------------------------------------------
+  const barrelSteps: Array<[number, number, number]> = [
+    [0.052, 0.18, -0.54],
+    [0.042, 0.18, -0.7],
+    [0.032, 0.16, -0.85],
+  ];
+  for (const [radius, length, z] of barrelSteps) {
+    const step = cylinder(radius, radius, length, materials.gunmetal, 12);
+    step.position.set(0, 0, z);
+    root.add(step);
+  }
+
+  // Ring zwischen Handschutz und Lauf in Spielerfarbe
+  const barrelRing = torus(0.058, 0.011, materials.accent, 16);
+  barrelRing.position.set(0, 0, -0.45);
+  root.add(barrelRing);
+
+  // --- Braunes V-Zweibein unter dem Lauf ---------------------------------
+  const bipodMount = box(0.07, 0.06, 0.07, materials.gunmetal);
+  bipodMount.position.set(0, -0.085, -0.5);
+  root.add(bipodMount);
+
+  for (const side of [-1, 1] as const) {
+    const leg = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.013, 0.017, 0.36, 6),
+      materials.wood
+    );
+    leg.castShadow = true;
+    // Fuss weiter aussen als die Aufhaengung -> V von vorne gesehen
+    leg.position.set(side * 0.06, -0.21, -0.5);
+    leg.rotation.z = side * 0.5;
+    root.add(leg);
+
+    const foot = sphere(0.02, materials.rubber, 6);
+    foot.position.set(side * 0.145, -0.36, -0.5);
+    root.add(foot);
+  }
+
+  // --- Patronengurt (gold-kupfer) an der rechten Seite -------------------
+  const ammoCan = box(0.095, 0.17, 0.26, materials.polymer);
+  ammoCan.position.set(0.142, -0.17, 0.06);
+  root.add(ammoCan);
+
+  const canLid = box(0.1, 0.022, 0.27, materials.polymer);
+  canLid.position.set(0.142, -0.083, 0.06);
+  root.add(canLid);
+
+  // Halterung, damit der Kasten am Gehaeuse haengt statt zu schweben
+  const canBracket = box(0.03, 0.05, 0.09, materials.steel);
+  canBracket.position.set(0.1, -0.08, 0.06);
+  root.add(canBracket);
+
+  // Der Gurt laeuft sichtbar an der rechten Gehaeuseseite nach oben
+  for (let index = 0; index < 8; index += 1) {
+    const t = index / 7;
+    const x = 0.122 + t * 0.008;
+    const y = -0.04 + t * 0.14;
+    const z = -0.12 + t * 0.16;
+
+    // Patrone: quer liegender Zylinder, Spitze nach vorne
+    const cartridge = cylinder(0.019, 0.019, 0.07, materials.brass, 8);
+    cartridge.position.set(x, y, z);
+    root.add(cartridge);
+
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.019, 0.032, 8), materials.brass);
+    tip.rotation.x = -Math.PI / 2;
+    tip.position.set(x, y, z - 0.05);
+    root.add(tip);
+
+    // Gurtglied darunter haelt die Patronen zusammen
+    const link = box(0.032, 0.03, 0.018, materials.gunmetal);
+    link.position.set(x, y - 0.026, z);
+    root.add(link);
+  }
+
+  // --- Visier/Zielfernrohr oben -----------------------------------------
+  for (const z of [-0.1, 0.09]) {
+    const mount = box(0.03, 0.075, 0.03, materials.steel);
+    mount.position.set(0, 0.145, z);
+    root.add(mount);
+  }
+
+  const scope = cylinder(0.045, 0.045, 0.24, materials.gunmetal, 12);
+  scope.position.set(0, 0.2, 0);
+  root.add(scope);
+
+  const scopeBack = torus(0.045, 0.008, materials.steel, 14);
+  scopeBack.position.set(0, 0.2, 0.115);
+  root.add(scopeBack);
+
+  const frontLens = new THREE.Mesh(new THREE.CircleGeometry(0.036, 14), materials.lens);
+  frontLens.position.set(0, 0.2, -0.118);
+  frontLens.rotation.y = Math.PI;
+  root.add(frontLens);
+
+  // --- Griff, Abzug, Kolben ---------------------------------------------
+  const grip = box(0.075, 0.2, 0.11, materials.polymer);
+  grip.position.set(0, -0.17, 0.3);
+  grip.rotation.x = -0.18;
+  root.add(grip);
+
+  const guard = triggerGuard(materials.steel, 0.045);
+  guard.position.set(0, -0.1, 0.29);
+  root.add(guard);
+
+  const trigger = box(0.012, 0.045, 0.018, materials.steel);
+  trigger.position.set(0, -0.15, 0.29);
+  trigger.rotation.x = 0.2;
+  root.add(trigger);
+
+  const stock = box(0.1, 0.13, 0.3, materials.polymer);
+  stock.position.set(0, -0.02, 0.45);
+  root.add(stock);
+
+  const buttPad = box(0.108, 0.15, 0.035, materials.rubber);
+  buttPad.position.set(0, -0.02, 0.61);
+  root.add(buttPad);
+
+  // --- Muendung ---------------------------------------------------------
+  const muzzle = new THREE.Object3D();
+  muzzle.position.set(0, 0, -0.95);
+  root.add(muzzle);
+
+  const flash = buildFlash(materials, muzzleFlashColor('lmg'), 1.25);
+  muzzle.add(flash);
+
+  return {
+    root,
+    muzzle,
+    flash,
+    flashScale: 1.25,
+    spin: null,
+    heat: null,
+    slide: null,
+    slideRestZ: 0,
+    slideTravel: 0,
+    pump: null,
+    pumpRestZ: 0,
+    pumpTravel: 0,
+    bolt: null,
+    boltRestZ: 0,
+    boltTravel: 0,
+    warhead: null,
+    core: null,
+  };
+}
+
 function buildRocket(materials: WeaponMaterials): WeaponModel {
   const root = new THREE.Group();
   root.scale.setScalar(0.72);
@@ -1227,6 +1447,8 @@ function buildWeapon(weaponId: WeaponId, materials: WeaponMaterials): WeaponMode
       return buildShotgun(materials);
     case 'blaster':
       return buildBlaster(materials);
+    case 'lmg':
+      return buildLmg(materials);
     case 'sniper':
       return buildSniper(materials);
     case 'minigun':

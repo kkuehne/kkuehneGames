@@ -49,6 +49,7 @@ export const WEAPON_RARITY: Readonly<Record<WeaponId, LootRarity>> = {
   pistol: 'common',
   shotgun: 'common',
   blaster: 'rare',
+  lmg: 'epic',
   sniper: 'epic',
   minigun: 'epic',
   rocket: 'legendary',
@@ -68,14 +69,19 @@ export const WEAPON_UNLOCK_BITS: Readonly<Record<WeaponId, number>> = {
   sniper: 8,
   minigun: 16,
   rocket: 32,
+  lmg: 128,
 };
 
-/** Beim Spawn frei: Spitzhacke, Pistole und Schrotflinte. */
-export const STARTER_WEAPON_MASK =
-  WEAPON_UNLOCK_BITS.pickaxe | WEAPON_UNLOCK_BITS.pistol | WEAPON_UNLOCK_BITS.shotgun;
+/**
+ * Beim Spawn frei: nur die Spitzhacke.
+ *
+ * Jede Schusswaffe (auch Pistole und Schrotflinte) kommt aus Truhen, festen
+ * Waffen-Spawns oder von besiegten Gegnern.
+ */
+export const STARTER_WEAPON_MASK = WEAPON_UNLOCK_BITS.pickaxe;
 
 /** Alles frei (Bots und Testfaelle). */
-export const ALL_WEAPON_MASK = 127;
+export const ALL_WEAPON_MASK = 255;
 
 export function isWeaponUnlocked(mask: number, id: WeaponId): boolean {
   return (mask & (WEAPON_UNLOCK_BITS[id] ?? 0)) !== 0;
@@ -85,8 +91,23 @@ export function unlockWeapon(mask: number, id: WeaponId): number {
   return mask | (WEAPON_UNLOCK_BITS[id] ?? 0);
 }
 
-/** Nur Waffen, die ueber Truhen kommen - fuer Loot-Drops und Tests. */
-export const CHEST_WEAPONS: readonly WeaponId[] = ['sniper', 'minigun', 'rocket'];
+/**
+ * Waffen, die aus Truhen kommen koennen.
+ *
+ * Bewusst **alle** Schusswaffen: seit dem Start mit nur der Spitzhacke ist die
+ * Truhe der Hauptweg zu einer Waffe. Pistole und Schrotflinte bleiben haeufig
+ * (jede Truhe wuerfelt), die dicken Waffen sind seltener zu finden, weil sie
+ * zusaetzlich an festen Spawns stehen.
+ */
+export const CHEST_WEAPONS: readonly WeaponId[] = [
+  'pistol',
+  'shotgun',
+  'blaster',
+  'lmg',
+  'sniper',
+  'minigun',
+  'rocket',
+];
 
 // --- Zahlen ---------------------------------------------------------------
 
@@ -132,6 +153,8 @@ export const LOOT = {
   weaponChestSpacing: 12,
   /** Kein zweiter Waffen-Loot innerhalb dieses Umkreises (m) */
   weaponItemSpacing: 6,
+  /** So weit vor dem Spieler landet eine per [G] abgelegte Waffe (m) */
+  weaponDropDistance: 1.5,
 } as const;
 
 /**

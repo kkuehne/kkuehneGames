@@ -1,4 +1,4 @@
-import { WEAPON_SLOT_COUNT } from '@arena/shared/weapons/WeaponTypes';
+﻿import { WEAPON_SLOT_COUNT } from '@arena/shared/weapons/WeaponTypes';
 
 import { WeaponSlot, type Player } from '../schema/GameState.ts';
 import type { WeaponInventory } from './WeaponInventory.ts';
@@ -6,7 +6,7 @@ import type { WeaponInventory } from './WeaponInventory.ts';
 /**
  * Slot-Liste eines Spielers ins Schema schreiben.
  *
- * Der Client liest daraus das HUD (Tasten 1-5) und die Figur in der Hand.
+ * Der Client liest daraus das HUD (Tasten 1-4) und die Figur in der Hand.
  * Die Laenge ist fest (`WEAPON_SLOT_COUNT`); fehlende Slots werden angelegt,
  * ueberzaehlige entfernt. `weaponMask` folgt den getragenen Waffen, damit
  * aeltere Anzeigen (Graustufen, Truhen-Pruefungen) weiter stimmen.

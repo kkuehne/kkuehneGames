@@ -8,6 +8,7 @@ import { WEAPON_UNLOCK_BITS } from '@arena/shared/loot/LootTypes';
 
 import type { BaseWeapon, FireContext, FireResult, ShotSpec } from './BaseWeapon.ts';
 import { BlasterWeapon } from './BlasterWeapon.ts';
+import { LmgWeapon } from './LmgWeapon.ts';
 import { MinigunWeapon } from './MinigunWeapon.ts';
 import { PickaxeWeapon } from './PickaxeWeapon.ts';
 import { PistolWeapon } from './PistolWeapon.ts';
@@ -25,13 +26,30 @@ export interface WeaponPickup {
   reason?: 'voll' | 'unbekannt';
 }
 
+/** Was beim Ablegen der aktiven Waffe zurueckkommt (fuer den Loot am Boden). */
+export interface DroppedWeapon {
+  /** Waffenart */
+  id: WeaponId;
+  /** Munition im Magazin zum Zeitpunkt des Ablegens */
+  ammo: number;
+  /** Reservemunition zum Zeitpunkt des Ablegens */
+  reserve: number;
+  /** Slot, aus dem sie kam */
+  slot: number;
+}
+
 /**
- * WeaponInventory - fuenf Waffen-Slots plus die aktive Auswahl.
+ * WeaponInventory - vier Waffen-Slots plus die aktive Auswahl.
  *
- * Slot 0 ist immer die Spitzhacke (unendlich, nicht ablegbar). Die Slots 1-4
+ * Slot 0 ist immer die Spitzhacke (unendlich, nicht ablegbar). Die Slots 1-3
  * nehmen Schusswaffen auf - **dieselbe Waffe darf mehrfach liegen**, jede mit
  * eigener Munition und eigenem Nachladezustand. Der Slot ist damit die
  * Identitaet der Waffe, nicht ihre Art.
+ *
+ * Beim Spawn und nach jedem Respawn liegt **nur die Spitzhacke** im Gepaeck:
+ * Schusswaffen kommen aus Truhen, festen Karten-Spawns oder von besiegten
+ * Gegnern. Ist alles voll, bleibt eine neue Waffe liegen - oder man legt per
+ * [G] die Waffe in der Hand ab und macht Platz.
  *
  * Der Raum fragt nur noch diese Klasse: "will dieser Spieler schiessen?" und
  * "welche Waffe hat er?". Munition und Nachladen bleiben hier gekapselt.
@@ -45,9 +63,7 @@ export class WeaponInventory {
   constructor() {
     this.slots = new Array<BaseWeapon | null>(WEAPON_SLOT_COUNT).fill(null);
     this.slots[0] = new PickaxeWeapon();
-    // Start-Loadout: Pistole und Schrotflinte (wie bisher), Rest aus Truhen
-    this.slots[1] = WeaponInventory.createWeapon('pistol');
-    this.slots[2] = WeaponInventory.createWeapon('shotgun');
+    // Start-Loadout: nur die Spitzhacke. Jede Schusswaffe muss gefunden werden.
   }
 
   // --- Slots --------------------------------------------------------------
@@ -167,7 +183,7 @@ export class WeaponInventory {
     return this.switchToSlot(index, now);
   }
 
-  /** Direkt auf einen Slot wechseln (HUD-Tasten 1-5). */
+  /** Direkt auf einen Slot wechseln (HUD-Tasten 1-4). */
   public switchToSlot(index: number, now: number): boolean {
     if (!Number.isInteger(index) || index < 0 || index >= this.slots.length) return false;
     if (!this.slots[index]) return false;
@@ -197,8 +213,11 @@ export class WeaponInventory {
    * Bei vollen Slots bleibt die Waffe liegen (`ok: false, reason: 'voll'`) -
    * automatisch etwas wegwerfen waere ueberraschend. Dieselbe Waffe mehrfach
    * aufzunehmen ist ausdruecklich erlaubt und belegt dann einen zweiten Slot.
+   *
+   * `ammo`/`reserve` kommen von einer am Boden liegenden Waffe (per [G]
+   * abgelegt): dann startet sie mit genau diesem Munitionsstand statt voll.
    */
-  public pickup(id: WeaponId, now: number): WeaponPickup {
+  public pickup(id: WeaponId, now: number, ammo?: number, reserve?: number): WeaponPickup {
     if (!isWeaponId(id) || id === DEFAULT_WEAPON_ID) {
       return { ok: false, slot: -1, reason: 'unbekannt' };
     }
@@ -208,10 +227,49 @@ export class WeaponInventory {
 
     const weapon = WeaponInventory.createWeapon(id);
     weapon.setAmmoMultiplier(this.ammoMultiplier);
+    if (ammo !== undefined || reserve !== undefined) {
+      weapon.setAmmoState(ammo ?? 0, reserve ?? 0);
+    }
     this.slots[free] = weapon;
     this.activeIndex = free;
     weapon.update(now);
     return { ok: true, slot: free };
+  }
+
+  /**
+   * Aktuelle Waffe wegwerfen ([G]).
+   *
+   * Die Spitzhacke (Slot 0) bleibt immer im Gepaeck. Danach ist der Slot leer
+   * und die Auswahl springt auf die naechste belegte Waffe (im Zweifel die
+   * Spitzhacke). Zurueck kommen Art und Munitionsstand, damit der Raum daraus
+   * ein `WeaponLoot` vor dem Spieler bauen kann.
+   */
+  public dropActive(now: number): DroppedWeapon | null {
+    if (this.activeIndex <= 0) return null;
+
+    const weapon = this.slots[this.activeIndex];
+    if (!weapon) return null;
+
+    const dropped: DroppedWeapon = {
+      id: weapon.id,
+      ammo: weapon.ammo,
+      reserve: weapon.reserve,
+      slot: this.activeIndex,
+    };
+
+    this.slots[this.activeIndex] = null;
+    this.activeIndex = 0;
+    // Zurueck auf die naechste geladene Waffe, sonst Spitzhacke
+    const next = this.firstCarriedSlot();
+    if (next > 0) this.activeIndex = next;
+    this.current.update(now);
+    return dropped;
+  }
+
+  /** Erster belegter Waffen-Slot (ohne die Spitzhacke), -1 = keiner. */
+  private firstCarriedSlot(): number {
+    const index = this.slots.findIndex((weapon, slot) => slot > 0 && weapon !== null);
+    return index;
   }
 
   // --- Schiessen und Nachladen -------------------------------------------
@@ -281,16 +339,14 @@ export class WeaponInventory {
   }
 
   /**
-   * Loadout zuruecksetzen: Spitzhacke, Pistole, Schrotflinte - Rest leer.
+   * Loadout zuruecksetzen: nur die Spitzhacke, alle Waffen-Slots leer.
    *
-   * Passiert beim Respawn und bei einer neuen Runde; die Munition aller
-   * getragenen Waffen wird dabei aufgefuellt.
+   * Passiert beim Spawn, beim Respawn und bei einer neuen Runde - wer eben
+   * gestorben ist, faengt wieder ohne Schusswaffe an und muss neu looten.
    */
   public reset(): void {
     for (let index = 1; index < this.slots.length; index += 1) this.slots[index] = null;
     this.slots[0] = new PickaxeWeapon();
-    this.slots[1] = WeaponInventory.createWeapon('pistol');
-    this.slots[2] = WeaponInventory.createWeapon('shotgun');
     for (const weapon of this.slots) {
       weapon?.setAmmoMultiplier(this.ammoMultiplier);
       weapon?.reset();
@@ -404,6 +460,8 @@ export class WeaponInventory {
         return new ShotgunWeapon();
       case 'blaster':
         return new BlasterWeapon();
+      case 'lmg':
+        return new LmgWeapon();
       case 'sniper':
         return new SniperWeapon();
       case 'minigun':

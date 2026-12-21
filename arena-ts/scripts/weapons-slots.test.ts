@@ -1,11 +1,14 @@
 /**
  * Prueft das Waffen-Slotsystem und die Waffenverteilung ohne Server:
  *
- * - fuenf Slots (Slot 1 Spitzhacke), doppelte Waffen in zwei Slots
+ * - vier Slots (Slot 1 Spitzhacke), doppelte Waffen in zwei Slots
  * - jede Waffe hat ihre eigene Munition
  * - volle Slots: nichts wird automatisch ersetzt
  * - hoechstens eine Waffe pro Lootkiste, keine Waffe an einer Waffen-Truhe
  * - feste Waffen-Spawns halten Abstand zueinander
+ *
+ * Start-Loadout (nur Spitzhacke), das 3-Waffen-Limit und das Ablegen per [G]
+ * stehen in `pnpm test:loadout`.
  *
  * Aufruf: pnpm test:slots
  */
@@ -45,41 +48,36 @@ function spacingFor(halfSize: number): number {
 // --- Slots ---------------------------------------------------------------
 console.log('-- Slots --');
 {
-  check('fuenf Waffen-Slots', WEAPON_SLOT_COUNT === 5, String(WEAPON_SLOT_COUNT));
+  check('vier Waffen-Slots', WEAPON_SLOT_COUNT === 4, String(WEAPON_SLOT_COUNT));
 
   const inventory = new WeaponInventory();
   const start = inventory.slotIds();
-  check(
-    'Start: Spitzhacke, Pistole, Schrotflinte',
-    start[0] === 'pickaxe' && start[1] === 'pistol' && start[2] === 'shotgun',
-    start.join(',')
-  );
-  check('Start: zwei Slots bleiben frei', inventory.freeSlots() === 2, String(inventory.freeSlots()));
+  check('Start: nur die Spitzhacke', start[0] === 'pickaxe' && start[1] === null, start.join(','));
+  check('Start: drei Slots bleiben frei', inventory.freeSlots() === 3, String(inventory.freeSlots()));
   check('Start: Spitzhacke in der Hand', inventory.activeSlot === 0 && inventory.currentId === 'pickaxe');
 
   const first = inventory.pickup('sniper', 0);
-  check('Waffe landet im ersten freien Slot', first.ok && first.slot === 3, JSON.stringify(first));
-  check('Aufgenommen heisst: in der Hand', inventory.activeSlot === 3);
+  check('Waffe landet im ersten freien Slot', first.ok && first.slot === 1, JSON.stringify(first));
+  check('Aufgenommen heisst: in der Hand', inventory.activeSlot === 1);
 
   // Dieselbe Waffe ein zweites Mal: eigener Slot, eigene Munition
   const second = inventory.pickup('sniper', 0);
-  check('dieselbe Waffe nochmal bekommt einen zweiten Slot', second.ok && second.slot === 4, JSON.stringify(second));
+  check('dieselbe Waffe nochmal bekommt einen zweiten Slot', second.ok && second.slot === 2, JSON.stringify(second));
   check(
     'Sniper steht zweimal in den Slots',
     inventory.slotIds().filter((id) => id === 'sniper').length === 2,
     inventory.slotIds().join(',')
   );
-  check('damit sind alle Slots belegt', inventory.isFull() && inventory.freeSlots() === 0);
 
   // Munition ist pro Slot getrennt
   const ctx = context();
-  inventory.switchToSlot(3, 0);
+  inventory.switchToSlot(1, 0);
   for (let shot = 0; shot < 2; shot += 1) {
     inventory.tryFire(shot * 2000, ctx);
     inventory.update(shot * 2000);
   }
   const firstAmmo = inventory.ammo;
-  inventory.switchToSlot(4, 5000);
+  inventory.switchToSlot(2, 5000);
   const secondAmmo = inventory.ammo;
   check(
     'zweite Sniper hat noch volle Munition',
@@ -87,10 +85,15 @@ console.log('-- Slots --');
     `${firstAmmo} / ${secondAmmo}`
   );
 
+  // Dritter Slot: jetzt ist das Inventar voll
+  const third = inventory.pickup('rocket', 5500);
+  check('dritte Waffe belegt den letzten freien Slot', third.ok && third.slot === 3, JSON.stringify(third));
+  check('damit sind alle Slots belegt', inventory.isFull() && inventory.freeSlots() === 0);
+
   // Volle Slots: nichts wird automatisch ersetzt
   const refused = inventory.pickup('rocket', 6000);
   check('volle Slots lehnen die Rakete ab', !refused.ok && refused.reason === 'voll', JSON.stringify(refused));
-  check('nichts wurde ersetzt', !inventory.has('rocket'));
+  check('nichts wurde ersetzt', inventory.slotIds().filter((id) => id === 'rocket').length === 1);
 
   // Test-/Bot-Loadout darf ersetzen
   check('replaceSlot legt die Rakete in Slot 1', inventory.replaceSlot(1, 'rocket', 7000));
@@ -109,15 +112,15 @@ console.log('-- Slots --');
   // Mausrad laeuft nur ueber belegte Slots
   inventory.switchToSlot(1, 8000);
   inventory.cycleSlot(1, 8100);
-  check('Mausrad landet auf dem naechsten belegten Slot', inventory.slotId(inventory.activeSlot) === 'shotgun');
+  check('Mausrad landet auf dem naechsten belegten Slot', inventory.slotId(inventory.activeSlot) === 'sniper');
   inventory.cycleSlot(-1, 8200);
   check('rueckwaerts zurueck auf die Rakete', inventory.currentId === 'rocket');
 
   // Loadout zuruecksetzen (Respawn)
   inventory.reset();
   check(
-    'Reset: wieder Spitzhacke, Pistole, Schrotflinte',
-    inventory.slotIds().join(',') === 'pickaxe,pistol,shotgun,,',
+    'Reset: nur die Spitzhacke, alle Waffen-Slots leer',
+    inventory.slotIds().join(',') === 'pickaxe,,,',
     inventory.slotIds().join(',')
   );
   check('Reset: Spitzhacke in der Hand', inventory.activeSlot === 0);

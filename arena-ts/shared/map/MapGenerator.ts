@@ -600,7 +600,7 @@ const SECTOR_CENTERS: readonly { x: number; z: number }[] = [
 ];
 
 const LANDMARK_ORDER: readonly MapLandmarkKind[] = ['bunker', 'tunnel', 'bridge', 'watchpost'];
-const SECTOR_WEAPONS: readonly WeaponId[] = ['sniper', 'minigun', 'rocket'];
+const SECTOR_WEAPONS: readonly WeaponId[] = ['sniper', 'minigun', 'rocket', 'lmg'];
 
 // --- Oeffentliche Schnittstelle ------------------------------------------
 

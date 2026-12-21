@@ -11,7 +11,7 @@ import {
   type LootRarity,
 } from '@arena/shared/loot/LootTypes';
 import type { TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
-import type { WeaponInventory } from '../weapons/WeaponInventory.ts';
+import type { DroppedWeapon, WeaponInventory } from '../weapons/WeaponInventory.ts';
 
 import {
   BaseLootItem,
@@ -196,6 +196,91 @@ export class LootManager {
     this.state.loot.delete(id);
   }
 
+  /**
+   * Waffe vor dem Spieler ablegen ([G]).
+   *
+   * Die Waffe behaelt ihren Munitionsstand (Magazin und Reserve); ein kurzer
+   * `armedAt` verhindert, dass der Werfer sie im selben Tick wieder aufhebt.
+   */
+  public dropWeapon(
+    from: { x: number; y: number; z: number; ry: number },
+    dropped: DroppedWeapon,
+    now: number
+  ): WeaponLoot {
+    // Blickrichtung: yaw 0 = -Z (Spielkonvention)
+    const forwardX = -Math.sin(from.ry);
+    const forwardZ = -Math.cos(from.ry);
+
+    const loot = new WeaponLoot(
+      this.allocateId('drop'),
+      from.x + forwardX * LOOT.weaponDropDistance,
+      from.y,
+      from.z + forwardZ * LOOT.weaponDropDistance,
+      WEAPON_RARITY[dropped.id],
+      now + LOOT.itemLifetimeMs,
+      dropped.id,
+      now + 900,
+      dropped.ammo,
+      dropped.reserve
+    );
+
+    this.spawn(loot);
+    return loot;
+  }
+
+  /**
+   * Volle Slots: die Waffe in der Hand gegen die am Boden liegende tauschen.
+   *
+   * Der Client bietet das als "E" an, sobald er mit vollen Slots neben einer
+   * Waffe steht. Die alte Waffe faellt mit ihrem Munitionsstand an den Boden,
+   * die neue wandert in den gerade frei gewordenen Slot.
+   */
+  public swapNearestWeapon(
+    player: Player,
+    inventory: WeaponInventory,
+    now: number
+  ): WeaponId | null {
+    // Die Spitzhacke bleibt im Gepaeck - ohne Schusswaffe gibt es nichts zu tauschen
+    if (inventory.activeSlot <= 0) return null;
+
+    let nearest: WeaponLoot | null = null;
+    let nearestDistance = LOOT.pickupRadius + 0.6;
+
+    for (const item of this.items.values()) {
+      if (!(item instanceof WeaponLoot)) continue;
+      // Bewusster Tausch per [E] - der Werfer darf die Waffe auch dann nehmen,
+      // wenn sie eben erst gefallen ist. Nur das automatische Aufheben wartet
+      // auf `armedAt`.
+
+      const distance = Math.hypot(item.x - player.x, item.y - player.y, item.z - player.z);
+      if (distance > nearestDistance) continue;
+
+      nearest = item;
+      nearestDistance = distance;
+    }
+
+    if (!nearest) return null;
+
+    const weaponId = nearest.weaponId;
+    const ammo = nearest.ammo ?? undefined;
+    const reserve = nearest.reserve ?? undefined;
+
+    const dropped = inventory.dropActive(now);
+    if (!dropped) return null;
+
+    this.remove(nearest.id);
+    const picked = inventory.pickup(weaponId, now, ammo, reserve);
+
+    if (!picked.ok) {
+      // Sicherheitsnetz: nichts verloren - die eigene Waffe zurueck in den Slot
+      inventory.pickup(dropped.id, now, dropped.ammo, dropped.reserve);
+      return null;
+    }
+
+    this.dropWeapon(player, dropped, now);
+    return weaponId;
+  }
+
   /** Jeden Tick: Truhen-Timer, feste Spawns, Ablauf und Aufheben. */
   public update(
     now: number,
@@ -271,9 +356,10 @@ export class LootManager {
           if (inventory && !inventory.hasAmmoRoom()) return false;
         }
 
-        // Waffen brauchen einen freien Slot (5 Slots, doppelte Waffen erlaubt).
-        // Ist alles voll, bleibt die Waffe liegen - nichts wird automatisch
-        // weggeworfen.
+        // Waffen brauchen einen freien Slot (Spitzhacke + 3 Waffen-Slots,
+        // doppelte Waffen erlaubt). Ist alles voll, bleibt die Waffe liegen -
+        // nichts wird automatisch weggeworfen, stattdessen tauscht [E] oder
+        // [G] legt Platz frei.
         if (item.kind === 'weapon') {
           if (inventory && inventory.isFull()) return false;
         }

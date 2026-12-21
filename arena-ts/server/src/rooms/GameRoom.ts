@@ -139,7 +139,7 @@ export interface SwitchWeaponMessage {
   weaponId: WeaponId;
 }
 
-/** Direkter Slot-Wechsel aus dem HUD (Tasten 1-5). */
+/** Direkter Slot-Wechsel aus dem HUD (Tasten 1-4). */
 export interface SwitchSlotMessage {
   index: number;
 }
@@ -454,13 +454,18 @@ export class GameRoom extends Room<GameState> {
       this.handleSwitchWeapon(client, message);
     });
 
-    // HUD-Tasten 1-5: der Slot ist die Identitaet (doppelte Waffen erlaubt)
+    // HUD-Tasten 1-4: der Slot ist die Identitaet (doppelte Waffen erlaubt)
     this.onMessage('switch-slot', (client: Client, message: SwitchSlotMessage) => {
       this.handleSwitchSlot(client, message);
     });
 
     this.onMessage('reload', (client: Client) => {
       this.handleReload(client);
+    });
+
+    // G-Taste: Waffe in der Hand ablegen (landet als Loot vor dem Spieler)
+    this.onMessage('drop-weapon', (client: Client) => {
+      this.handleDropWeapon(client);
     });
 
     // F-Taste: aktive Rucksack-Faehigkeit
@@ -801,7 +806,7 @@ export class GameRoom extends Room<GameState> {
       const inventory = this.inventories.get(player.id);
       if (inventory) {
         inventory.reset();
-        if (this.unlockAll) inventory.setLoadout(CARRY_WEAPONS, 'sniper');
+        if (this.unlockAll) inventory.setLoadout(CARRY_WEAPONS, 'pistol');
         this.syncWeaponState(player, inventory);
       }
 
@@ -933,7 +938,7 @@ export class GameRoom extends Room<GameState> {
     // Munitions-Rucksack: 175 % Magazin ab dem ersten Schuss
     inventory.setAmmoMultiplier(backpackDefinition(look.backpackId).maxAmmoMultiplier);
     // Testmodus: alle Waffen von Anfang an in den Slots
-    if (this.unlockAll) inventory.setLoadout(CARRY_WEAPONS, 'sniper');
+    if (this.unlockAll) inventory.setLoadout(CARRY_WEAPONS, 'pistol');
     this.inventories.set(client.sessionId, inventory);
     this.syncWeaponState(player, inventory);
     this.motors.set(client.sessionId, new CharacterMotor(spawnY));
@@ -1247,7 +1252,7 @@ export class GameRoom extends Room<GameState> {
     if (!player.isBot) client.send('weapon-locked', { weaponId: message.weaponId });
   }
 
-  /** HUD-Tasten 1-5: direkt auf einen Slot wechseln. */
+  /** HUD-Tasten 1-4: direkt auf einen Slot wechseln. */
   private handleSwitchSlot(client: Client, message: SwitchSlotMessage): void {
     const player = this.state.players.get(client.sessionId);
     const inventory = this.inventories.get(client.sessionId);
@@ -1264,7 +1269,56 @@ export class GameRoom extends Room<GameState> {
     const player = this.state.players.get(client.sessionId);
     if (!player || !player.alive) return;
 
-    this.loot.openNearbyChest({ x: player.x, y: player.y, z: player.z }, Date.now());
+    const now = Date.now();
+    if (this.loot.openNearbyChest({ x: player.x, y: player.y, z: player.z }, now)) return;
+
+    // Volle Slots: E tauscht die Waffe in der Hand gegen die am Boden
+    const inventory = this.inventories.get(client.sessionId);
+    if (!inventory) return;
+
+    const swapped = this.loot.swapNearestWeapon(player, inventory, now);
+    if (swapped) {
+      this.syncWeaponState(player, inventory);
+      this.clients.getById(client.sessionId)?.send('weapon-swapped', {
+        weaponId: swapped,
+        droppedCount: 1,
+      });
+    }
+  }
+
+  /**
+   * G-Taste: die Waffe in der Hand ablegen.
+   *
+   * Die Spitzhacke bleibt immer im Gepaeck; ohne Schusswaffe passiert nichts.
+   * Die abgelegte Waffe liegt als `WeaponLoot` vor dem Spieler und traegt ihren
+   * Munitionsstand mit - wer sie wieder aufhebt, hat genau so viel Munition.
+   */
+  private handleDropWeapon(client: Client): void {
+    const player = this.state.players.get(client.sessionId);
+    const inventory = this.inventories.get(client.sessionId);
+    if (!player || !inventory || !player.alive) return;
+
+    const now = Date.now();
+    const dropped = inventory.dropActive(now);
+    if (!dropped) {
+      this.clients.getById(client.sessionId)?.send('weapon-drop-denied', { reason: 'pickaxe' });
+      return;
+    }
+
+    this.cancelAutoSwitch(player.id);
+    this.loot.dropWeapon(
+      { x: player.x, y: player.y, z: player.z, ry: player.ry },
+      dropped,
+      now
+    );
+    this.syncWeaponState(player, inventory);
+
+    this.clients.getById(client.sessionId)?.send('weapon-dropped', {
+      weaponId: dropped.id,
+      ammo: dropped.ammo,
+      reserve: dropped.reserve,
+      slot: dropped.slot,
+    });
   }
 
   // --- Rucksack-Faehigkeiten ----------------------------------------------
@@ -2469,11 +2523,22 @@ export class GameRoom extends Room<GameState> {
     victim.alive = false;
     victim.deaths += 1;
     victim.respawnAt = Date.now() + RESPAWN.delayMs;
-    // Waffen gehen beim Tod verloren: Spitzhacke, Pistole, Schrotflinte
+    // Waffen gehen beim Tod verloren: zurueck bleibt nur die Spitzhacke.
+    // Die Waffe in der Hand faellt vor dem Gefallenen auf den Boden - so kommt
+    // eine Waffe auch ohne Truhe in die Runde ("bei besiegten Gegnern").
     const victimInventory = this.inventoryFor(victim.id);
+    const now = Date.now();
     if (victimInventory) {
+      const dropped = victimInventory.dropActive(now);
+      if (dropped) {
+        this.loot.dropWeapon(
+          { x: victim.x, y: victim.y, z: victim.z, ry: victim.ry },
+          dropped,
+          now
+        );
+      }
       victimInventory.reset();
-      if (this.unlockAll) victimInventory.setLoadout(CARRY_WEAPONS, 'sniper');
+      if (this.unlockAll) victimInventory.setLoadout(CARRY_WEAPONS, 'pistol');
       this.syncWeaponState(victim, victimInventory);
     } else {
       victim.weaponMask = STARTER_WEAPON_MASK;
@@ -2481,7 +2546,7 @@ export class GameRoom extends Room<GameState> {
     this.cancelAutoSwitch(victim.id);
 
     // Kleines Munitionspaket am Sterbeort: Nachschub nach langen Gefechten.
-    this.loot.dropKillAmmo(victim.x, victim.y, victim.z, Date.now());
+    this.loot.dropKillAmmo(victim.x, victim.y, victim.z, now);
 
     // Genau ein Punkt pro Elimination, nie fuer Eigenbeschuss
     if (shooter && shooter.id !== victim.id) {
@@ -2536,7 +2601,7 @@ export class GameRoom extends Room<GameState> {
       const inventory = this.inventories.get(player.id);
       if (inventory) {
         inventory.reset();
-        if (this.unlockAll) inventory.setLoadout(CARRY_WEAPONS, 'sniper');
+        if (this.unlockAll) inventory.setLoadout(CARRY_WEAPONS, 'pistol');
         this.syncWeaponState(player, inventory);
       }
     }
@@ -2555,4 +2620,6 @@ export class GameRoom extends Room<GameState> {
     return sanitizePlayerName(name, fallbackNumber);
   }
 }
+
+
 

@@ -77,6 +77,18 @@ const SHOTS: Record<WeaponId, ShotProfile> = {
     noiseLength: 0.1,
     clickGain: 0.12,
   },
+  lmg: {
+    // kurzer, trockener Knall: bei 145 ms Abstand darf nichts nachhallen
+    bassStart: 105,
+    bassEnd: 44,
+    bassLength: 0.1,
+    bassGain: 0.28,
+    noiseGain: 0.24,
+    noiseFilter: 'bandpass',
+    noiseFrequency: 1700,
+    noiseLength: 0.07,
+    clickGain: 0.08,
+  },
   sniper: {
     bassStart: 80,
     bassEnd: 28,
@@ -137,6 +149,11 @@ const RELOADS: Record<WeaponId, Click[]> = {
   blaster: [
     { at: 0.1, frequency: 2600, gain: 0.12, length: 0.06, q: 8 },
     { at: 0.6, frequency: 1900, gain: 0.14, length: 0.05, q: 6 },
+  ],
+  lmg: [
+    { at: 0.12, frequency: 1300, gain: 0.18, length: 0.08, q: 4 },
+    { at: 1.9, frequency: 1600, gain: 0.22, length: 0.09, q: 5 },
+    { at: 2.3, frequency: 1100, gain: 0.2, length: 0.1, q: 3 },
   ],
   sniper: [
     { at: 0.04, frequency: 2500, gain: 0.22, length: 0.06, q: 8 },

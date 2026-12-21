@@ -139,11 +139,11 @@ export class Player extends Schema {
 
   // --- Waffen -----------------------------------------------------------
   /**
-   * Fuenf Waffen-Slots (`WEAPON_SLOT_COUNT`): 0 = Spitzhacke, 1-4 Waffen.
+   * Vier Waffen-Slots (`WEAPON_SLOT_COUNT`): 0 = Spitzhacke, 1-3 Waffen.
    * Doppelte Waffen sind erlaubt - jede hat ihre eigene Munition.
    */
   @type([WeaponSlot]) weapons = new ArraySchema<WeaponSlot>();
-  /** Index des aktiven Slots (0-4) */
+  /** Index des aktiven Slots (0-3) */
   @type('number') activeSlot: number = 0;
   /** Aktive Waffe (Slot 1 = Spitzhacke) */
   @type('string') currentWeaponId: string = 'pickaxe';
@@ -165,8 +165,8 @@ export class Player extends Schema {
   @type('number') shield: number = 0;
   @type('number') maxShield: number = 100;
   /** Freigeschaltete Waffen als Bitfeld (siehe LootTypes) */
-  /** Spitzhacke + Pistole + Schrotflinte (Bits 64 | 1 | 2) */
-  @type('number') weaponMask: number = 67;
+  /** Beim Spawn nur die Spitzhacke (Bit 64) - Schusswaffen kommen aus Loot */
+  @type('number') weaponMask: number = 64;
 }
 
 /** Ein Loot-Item in der Welt (Tropfen aus Truhen oder feste Spawns). */

@@ -35,6 +35,8 @@ export interface InputHandlers {
   onToggleView: () => void;
   /** E: Loot-Truhe oeffnen */
   onInteract: () => void;
+  /** G: Waffe in der Hand ablegen */
+  onDropWeapon: () => void;
   /** + / -: Bot-Zahl erhoehen bzw. senken */
   onBotCount: (delta: number) => void;
   /** T: Endlosmodus (kein Rundentimer) umschalten */
@@ -206,6 +208,13 @@ export class InputController {
 
     if (event.code === 'KeyE') {
       this.handlers.onInteract();
+      return;
+    }
+
+    // G legt die Waffe in der Hand ab - der schnellste Weg, Platz fuer eine
+    // gefundene Waffe zu machen, ohne ins HUD zu schauen.
+    if (event.code === 'KeyG') {
+      this.handlers.onDropWeapon();
       return;
     }
 

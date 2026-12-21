@@ -1,4 +1,4 @@
-import { PLAYER } from '@arena/shared/config/GameConfig';
+﻿import { PLAYER } from '@arena/shared/config/GameConfig';
 import type { Player } from '@arena/shared/schema/GameState';
 import {
   TEAM_KILLS_TO_WIN,
@@ -23,7 +23,7 @@ export interface ActionHint {
   active?: boolean;
 }
 
-/** Ein Slot der Waffenleiste (1-5) im HUD. */
+/** Ein Slot der Waffenleiste (1-4) im HUD. */
 export interface WeaponSlotInfo {
   /** Waffen in den Slots; `null` = leer. Index 0 ist die Spitzhacke. */
   slots: Array<WeaponId | null>;
@@ -298,7 +298,7 @@ export class Hud {
   }
 
 /**
-   * Waffen-Slots 1-5 unter der aktuellen Waffe.
+   * Waffen-Slots 1-4 unter der aktuellen Waffe.
    *
    * Jeder Slot zeigt seine Waffe (auch doppelt - zwei Schrotflinten sind zwei
    * Slots); leere Slots stehen als "-". Nur der aktive Slot zeigt Munition,
@@ -618,7 +618,7 @@ export class Hud {
   }
 
   /** Hinweis "[E] Loot-Kiste öffnen" ein-/ausblenden. */
-  public setInteractHint(text: string | null): void {
+  public setInteractHint(text: string | null, key = 'E'): void {
     const visible = text !== null;
     if (!visible && !this.interactVisible) return;
     this.interactVisible = visible;
@@ -627,6 +627,9 @@ export class Hud {
     if (text) {
       const label = this.interactHint.querySelector('span');
       if (label) label.textContent = text;
+      // Taste im Kaestchen: "E" fuer Truhen/Tausch, "G" fuer "Waffe ablegen"
+      const keycap = this.interactHint.querySelector('kbd');
+      if (keycap) keycap.textContent = key;
     }
   }
 

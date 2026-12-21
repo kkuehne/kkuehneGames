@@ -171,6 +171,9 @@ export class ShieldLoot extends BaseLootItem {
  * schon vorher, hier ist es nur das Sicherheitsnetz. Dieselbe Waffe ein
  * zweites Mal aufzuheben ist ausdruecklich erlaubt und belegt dann einen
  * weiteren Slot mit eigener Munition.
+ *
+ * Eine per [G] abgelegte Waffe traegt ihren Munitionsstand mit (`ammo`,
+ * `reserve`); im Schema steht das Magazin in `amount`.
  */
 export class WeaponLoot extends BaseLootItem {
   public readonly kind: LootType = 'weapon';
@@ -183,7 +186,11 @@ export class WeaponLoot extends BaseLootItem {
     rarity: LootRarity,
     expiresAt: number,
     public readonly weaponId: WeaponId,
-    armedAt = 0
+    armedAt = 0,
+    /** Munition im Magazin; `null` = volle Waffe */
+    public readonly ammo: number | null = null,
+    /** Reservemunition; `null` = volle Waffe */
+    public readonly reserve: number | null = null
   ) {
     super(id, x, y, z, rarity, expiresAt, armedAt);
   }
@@ -195,13 +202,19 @@ export class WeaponLoot extends BaseLootItem {
   public override writeSchema(schema: LootItemSchema): void {
     super.writeSchema(schema);
     schema.weaponId = this.weaponId;
+    schema.amount = this.ammo ?? 0;
   }
 
   protected apply(player: Player, context: LootPickupContext): void {
     const inventory = context.inventory;
     if (!inventory) return;
 
-    const picked = inventory.pickup(this.weaponId, context.now);
+    const picked = inventory.pickup(
+      this.weaponId,
+      context.now,
+      this.ammo ?? undefined,
+      this.reserve ?? undefined
+    );
     if (!picked.ok) return;
 
     player.activeSlot = inventory.activeSlot;
@@ -214,6 +227,7 @@ const WEAPON_LABELS: Readonly<Record<string, string>> = {
   pistol: 'Pistole',
   shotgun: 'Schrotflinte',
   blaster: 'Blaster',
+  lmg: 'Maschinengewehr',
   sniper: 'Scharfschütze',
   minigun: 'Minigun',
   rocket: 'Raketenwerfer',

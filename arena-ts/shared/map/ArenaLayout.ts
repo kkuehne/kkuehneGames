@@ -1348,6 +1348,9 @@ export function buildTropicalPlateau(
   draft.loot(centerX + 52, top(PLATEAU.tiers.east), centerZ - 8, 'minigun', 'Ostterrasse');
   draft.loot(centerX - 52, top(PLATEAU.tiers.west), centerZ, 'rocket', 'Westterrasse');
   draft.loot(centerX + 16, top(PLATEAU.tiers.south), centerZ - 40, 'blaster', 'Suedterrasse');
+  // Maschinengewehr auf der Nordterrasse: breites Dauerfeuer als Gegengewicht
+  // zur Minigun im Osten, erreichbar ueber die Nordbruecke.
+  draft.loot(centerX - 16, top(PLATEAU.tiers.north), centerZ + 38, 'lmg', 'Nordterrasse');
 
   // --- Tropische Bepflanzung -------------------------------------------
   const random = plantRandom((centerX * 73856093) ^ (centerZ * 19349663) ^ Math.round(baseY * 1000));

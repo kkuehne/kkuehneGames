@@ -177,6 +177,23 @@ export abstract class BaseWeapon {
     return false;
   }
 
+  /**
+   * Munitionsstand direkt setzen (abgelegte Waffe wieder aufheben).
+   *
+   * Eine per [G] weggeworfene Waffe traegt ihren Restmunition-Stand als Loot
+   * weiter; beim Aufheben landet genau dieser Stand wieder im Magazin.
+   */
+  public setAmmoState(ammo: number, reserve: number): void {
+    if (this.stats.infiniteAmmo) return;
+    const nextAmmo = Number.isFinite(ammo) ? Math.floor(ammo) : 0;
+    const nextReserve = Number.isFinite(reserve) ? Math.floor(reserve) : 0;
+    this.ammoCount = Math.max(0, Math.min(this.capacity, nextAmmo));
+    this.reserveCount = Math.max(0, Math.min(this.maxReserve, nextReserve));
+    this.reloading = false;
+    this.reloadEndsAt = 0;
+    this.nextShotAt = 0;
+  }
+
   /** Munition auf das Magazin der Waffe auffuellen und Zustand loeschen. */
   public reset(): void {
     this.ammoCount = this.capacity;

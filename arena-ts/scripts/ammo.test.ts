@@ -60,6 +60,8 @@ function context(onSpawn?: () => void): Omit<FireContext, 'weaponId'> {
 // --- Magazin und Reserve -------------------------------------------------
 {
   const inventory = new WeaponInventory();
+  // Start ist nur die Spitzhacke - fuer den Munitionstest Pistole dazu
+  inventory.setLoadout(['pistol', 'shotgun']);
   inventory.switchTo('pistol', 0);
   const ctx = context();
 
@@ -111,6 +113,7 @@ function context(onSpawn?: () => void): Omit<FireContext, 'weaponId'> {
     `Slot ${fallback}`);
 
   const starter = new WeaponInventory();
+  starter.setLoadout(['pistol', 'shotgun']);
   starter.switchTo('pistol', 0);
   const starterFallback = starter.fallbackSlot();
   check('Fallback nimmt zuerst eine geladene Schusswaffe',

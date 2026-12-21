@@ -197,6 +197,10 @@ export class BotController {
   public resetAfterRespawn(): void {
     const now = Date.now();
     this.inventory.reset();
+    // Bots behalten ihr Loadout (Spitzhacke + Pistole/Schrot/Blaster) - sonst
+    // stuenden sie nach dem ersten Tod ohne Schusswaffe da, denn `reset()`
+    // laesst nur die Spitzhacke uebrig.
+    this.inventory.setLoadout(['pistol', 'shotgun', 'blaster'], this.preferredWeapon);
     this.inventory.switchTo(this.preferredWeapon, now);
     this.readyAt = now + (this.preferredWeapon === 'shotgun' ? SHOTGUN_READY_DELAY_MS : 0);
     this.velocityY = 0;

@@ -11,6 +11,7 @@ export type WeaponId =
   | 'pistol'
   | 'shotgun'
   | 'blaster'
+  | 'lmg'
   | 'sniper'
   | 'minigun'
   | 'rocket';
@@ -220,6 +221,40 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponStats>> = {
     explosionRadius: 0,
     zoomFov: 0,
   },
+  lmg: {
+    id: 'lmg',
+    name: 'Maschinengewehr',
+    damage: 15,
+    // 145 ms: schnelles Dauerfeuer, deutlich langsamer als der Blaster
+    fireRateMs: 145,
+    projectileSpeed: 82,
+    spread: 0.032,
+    hipfireSpread: 0,
+    projectilesPerShot: 1,
+    pierce: 0,
+    magazineSize: 50,
+    reserveAmmo: 150,
+    infiniteAmmo: false,
+    melee: false,
+    meleeRange: 0,
+    structureDamage: 0,
+    reloadTimeMs: 2600,
+    description: 'Dauerfeuer: 15 Schaden, 50-Schuss-Gurt, leichtes Visier',
+    gravityScale: 0.35,
+    acceleration: 0,
+    maxSpeed: 0,
+    damageFalloffStart: 34,
+    damageFalloffEnd: 64,
+    damageFalloffMin: 0.7,
+    // Kein Anlauf: das MG ist sofort feuerbereit
+    spinUpMs: 0,
+    recoilKick: 1.1,
+    moveSpeedMultiplier: 0.94,
+    automatic: true,
+    projectileKind: 'bullet',
+    explosionRadius: 0,
+    zoomFov: 52,
+  },
   sniper: {
     id: 'sniper',
     name: 'Scharfschuetze',
@@ -324,6 +359,7 @@ export const WEAPON_ORDER: readonly WeaponId[] = [
   'pistol',
   'shotgun',
   'blaster',
+  'lmg',
   'sniper',
   'minigun',
   'rocket',
@@ -332,16 +368,18 @@ export const WEAPON_ORDER: readonly WeaponId[] = [
 /**
  * So viele Waffen-Slots hat ein Spieler.
  *
- * Slot 1 ist die Spitzhacke (immer da), die Slots 2-5 nehmen Schusswaffen auf.
- * Dieselbe Waffe darf mehrfach in den Slots liegen - jede mit eigener Munition.
+ * Slot 1 ist die Spitzhacke (immer da und nicht ablegbar), die Slots 2-4
+ * nehmen Schusswaffen auf. Dieselbe Waffe darf mehrfach in den Slots liegen -
+ * jede mit eigener Munition.
  */
-export const WEAPON_SLOT_COUNT = 5;
+export const WEAPON_SLOT_COUNT = 4;
 
 /** Waffen, die in einen Slot wandern koennen (alles ausser der Spitzhacke). */
 export const CARRY_WEAPONS: readonly WeaponId[] = [
   'pistol',
   'shotgun',
   'blaster',
+  'lmg',
   'sniper',
   'minigun',
   'rocket',
@@ -353,6 +391,7 @@ export const WEAPON_SHORT_NAMES: Readonly<Record<WeaponId, string>> = {
   pistol: 'Pistole',
   shotgun: 'Schrot',
   blaster: 'Blaster',
+  lmg: 'MG',
   sniper: 'Sniper',
   minigun: 'Minigun',
   rocket: 'Rakete',
