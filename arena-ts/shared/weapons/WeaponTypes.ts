@@ -368,11 +368,12 @@ export const WEAPON_ORDER: readonly WeaponId[] = [
 /**
  * So viele Waffen-Slots hat ein Spieler.
  *
- * Slot 1 ist die Spitzhacke (immer da und nicht ablegbar), die Slots 2-4
- * nehmen Schusswaffen auf. Dieselbe Waffe darf mehrfach in den Slots liegen -
- * jede mit eigener Munition.
+ * Fuenf Slots: Slot 1 startet mit der Spitzhacke, die Slots 2-5 nehmen
+ * Schusswaffen auf. Dieselbe Waffe darf mehrfach in den Slots liegen - jede
+ * mit eigener Munition. Auch die Spitzhacke laesst sich ablegen ([G]); dann
+ * ist der Slot leer und kann neu gefuellt werden.
  */
-export const WEAPON_SLOT_COUNT = 4;
+export const WEAPON_SLOT_COUNT = 5;
 
 /** Waffen, die in einen Slot wandern koennen (alles ausser der Spitzhacke). */
 export const CARRY_WEAPONS: readonly WeaponId[] = [

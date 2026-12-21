@@ -224,6 +224,7 @@ export class WeaponLoot extends BaseLootItem {
 }
 
 const WEAPON_LABELS: Readonly<Record<string, string>> = {
+  pickaxe: 'Spitzhacke',
   pistol: 'Pistole',
   shotgun: 'Schrotflinte',
   blaster: 'Blaster',

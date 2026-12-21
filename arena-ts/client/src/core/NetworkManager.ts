@@ -490,7 +490,7 @@ export class NetworkManager {
   }
 
   /**
-   * Direkt auf einen Slot wechseln (HUD-Tasten 1-4).
+   * Direkt auf einen Slot wechseln (HUD-Tasten 1-5).
    *
    * Der Slot ist die Identitaet: zwei Schrotflinten sind zwei Slots, deshalb
    * reicht die Waffenart allein nicht.

@@ -71,7 +71,8 @@ export class Barrel extends Schema {
 /**
  * Ein Waffen-Slot des Spielers.
  *
- * Slot 0 ist immer die Spitzhacke, die Slots 1-4 nehmen Schusswaffen auf.
+ * Slot 0 startet mit der Spitzhacke, die Slots 1-4 nehmen Waffen auf; auch die
+ * Spitzhacke ist ablegbar.
  * Dieselbe Waffe darf mehrfach liegen (zwei Schrotflinten mit eigener
  * Munition) - der Slot ist die Identitaet, nicht die Waffenart.
  * `weaponId === ''` heisst: Slot leer.

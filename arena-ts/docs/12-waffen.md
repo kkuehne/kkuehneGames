@@ -7,15 +7,15 @@ Zurueck zur [README](../README.md) · vorher: [11-teams.md](11-teams.md) · weit
 Von der Spitzhacke bis zum Maschinengewehr: Werte, Ballistik, Munition, Modell und Wucht.
 
 Sieben Schusswaffen plus Spitzhacke, definiert in `shared/weapons/WeaponTypes.ts` (`WeaponStats`).
-Ein Spieler traegt sie in **vier Slots** (`WEAPON_SLOT_COUNT`):
+Ein Spieler traegt sie in **fuenf Slots** (`WEAPON_SLOT_COUNT`):
 
 - **Slot 1** ist die immer verfuegbare **Spitzhacke** (Nahkampf, Truhen, unendlich).
-- **Slots 2-4** nehmen Schusswaffen auf, so wie man sie findet: beim Spawn liegt
+- **Slots 2-5** nehmen Schusswaffen auf, so wie man sie findet: beim Spawn liegt
   nur die Spitzhacke im Gepaeck, jede Schusswaffe kommt aus einer Truhe, einem
   festen Spawn oder von einem besiegten Gegner. **Dieselbe Waffe darf mehrfach
   liegen** - zwei Schrotflinten sind zwei Slots mit eigener Munition und eigenem
   Nachladezustand.
-- Tasten **1-4** waehlen den Slot (nicht die Waffe), das Mausrad laeuft ueber die
+- Tasten **1-5** waehlen den Slot (nicht die Waffe), das Mausrad laeuft ueber die
   belegten Slots.
 - Sind alle Slots belegt, bleibt eine weitere Waffe **liegen**. **[G]** legt die
   Waffe in der Hand ab, **[E]** tauscht sie direkt gegen die am Boden.
@@ -134,8 +134,9 @@ in das Schema. Bei leerem Magazin und vorhandener Reserve wird automatisch
 nachgeladen; ohne beides greift der Trockenklick/Auto-Wechsel. Beim Respawn ist
 **beim Spawn nur die Spitzhacke.** Jede Schusswaffe - auch Pistole und
 Schrotflinte - kommt aus einer Truhe, einem festen Karten-Spawn oder von einem
-besiegten Gegner. Das Inventar hat vier Slots: Slot 1 ist die Spitzhacke (fest,
-nicht ablegbar), die Slots 2-4 nehmen Schusswaffen auf (doppelt erlaubt).
+besiegten Gegner. Das Inventar hat fuenf Slots: Slot 1 startet mit der
+Spitzhacke, die Slots 2-5 nehmen Waffen auf (doppelt erlaubt). Auch die
+Spitzhacke ist ablegbar - danach ist der Slot frei und wartet auf Beute.
 
 - **[G]** legt die Waffe in der Hand vor dem Spieler ab: ein `WeaponLoot` mit
   ihrem aktuellen Magazin **und** ihrer Reserve. Wer sie wieder aufhebt, hat

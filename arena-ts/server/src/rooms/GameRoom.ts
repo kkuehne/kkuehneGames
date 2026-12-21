@@ -139,7 +139,7 @@ export interface SwitchWeaponMessage {
   weaponId: WeaponId;
 }
 
-/** Direkter Slot-Wechsel aus dem HUD (Tasten 1-4). */
+/** Direkter Slot-Wechsel aus dem HUD (Tasten 1-5). */
 export interface SwitchSlotMessage {
   index: number;
 }
@@ -454,7 +454,7 @@ export class GameRoom extends Room<GameState> {
       this.handleSwitchWeapon(client, message);
     });
 
-    // HUD-Tasten 1-4: der Slot ist die Identitaet (doppelte Waffen erlaubt)
+    // HUD-Tasten 1-5: der Slot ist die Identitaet (doppelte Waffen erlaubt)
     this.onMessage('switch-slot', (client: Client, message: SwitchSlotMessage) => {
       this.handleSwitchSlot(client, message);
     });
@@ -1252,7 +1252,7 @@ export class GameRoom extends Room<GameState> {
     if (!player.isBot) client.send('weapon-locked', { weaponId: message.weaponId });
   }
 
-  /** HUD-Tasten 1-4: direkt auf einen Slot wechseln. */
+  /** HUD-Tasten 1-5: direkt auf einen Slot wechseln. */
   private handleSwitchSlot(client: Client, message: SwitchSlotMessage): void {
     const player = this.state.players.get(client.sessionId);
     const inventory = this.inventories.get(client.sessionId);
@@ -1891,6 +1891,19 @@ export class GameRoom extends Room<GameState> {
   private syncWeaponState(player: Player, inventory: WeaponInventory): void {
     // Slots, aktiver Slot und Maske
     writeWeaponSlots(player, inventory);
+    // Leere Hand (alles abgelegt): kein Waffenname im Schema, keine Munition.
+    // Der Client zeigt dann "Keine Waffe" und laesst den Abzug stumm.
+    if (inventory.isEmpty) {
+      player.currentWeaponId = '';
+      player.ammo = 0;
+      player.reserveAmmo = 0;
+      player.isReloading = false;
+      player.reloadEndsAt = 0;
+      player.heat = 0;
+      player.isOverheated = false;
+      return;
+    }
+
     player.currentWeaponId = inventory.currentId;
     player.ammo = inventory.ammo;
     player.reserveAmmo = inventory.reserve;

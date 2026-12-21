@@ -1787,6 +1787,8 @@ export class GameApp {
     if (!me || !me.alive) return;
     // Siegerehrung: Waffen schweigen bis zur neuen Welt.
     if (network.state?.matchPhase === 'ended') return;
+    // Leere Hand (alle Waffen abgelegt): kein Schuss, kein Muendungsfeuer
+    if (!isWeaponId(me.currentWeaponId)) return;
 
     // Feuerrate kommt aus der Waffenkonfiguration (der Server prueft zusaetzlich)
     const weaponId: WeaponId = isWeaponId(me.currentWeaponId) ? me.currentWeaponId : DEFAULT_WEAPON_ID;
@@ -2357,6 +2359,8 @@ export class GameApp {
     const me = network?.state?.players.get(network.sessionId);
     if (!me) return;
 
+    // Alle Waffen abgelegt: HUD zeigt "Keine Waffe", die Slots bleiben sichtbar
+    const emptyHand = !isWeaponId(me.currentWeaponId);
     const weaponId: WeaponId = isWeaponId(me.currentWeaponId) ? me.currentWeaponId : DEFAULT_WEAPON_ID;
     const stats = getWeaponStats(weaponId);
     // Munitions-Rucksack: 175 % Magazin - dieselbe Zahl, mit der der Server laedt
@@ -2367,13 +2371,13 @@ export class GameApp {
 
     if (writeHud) {
       this.hud.setWeapon({
-        name: stats.name,
-        ammo: me.ammo,
-        reserveAmmo: me.reserveAmmo ?? 0,
+        name: emptyHand ? 'Keine Waffe' : stats.name,
+        ammo: emptyHand ? 0 : me.ammo,
+        reserveAmmo: emptyHand ? 0 : me.reserveAmmo ?? 0,
         magazineSize,
-        infiniteAmmo: stats.infiniteAmmo,
-        isReloading: me.isReloading,
-        reloadEndsAt: me.reloadEndsAt,
+        infiniteAmmo: !emptyHand && stats.infiniteAmmo,
+        isReloading: emptyHand ? false : me.isReloading,
+        reloadEndsAt: emptyHand ? 0 : me.reloadEndsAt,
         reloadDurationMs: stats.reloadTimeMs,
       });
       this.hud.setWeaponSlots({
@@ -2388,7 +2392,7 @@ export class GameApp {
     // View-Waffe nur in der Egoperspektive
     this.viewWeapon.setWeapon(weaponId);
     this.viewWeapon.setColor(me.color);
-    this.viewWeapon.group.visible = this.firstPerson && me.alive;
+    this.viewWeapon.group.visible = this.firstPerson && me.alive && !emptyHand;
     // Gurtlaenge und Pendel: Munitionsstand und Lauftempo
     // Gurtlaenge am Grundmagazin messen - der Munitions-Rucksack (175 %)
     // wuerde den Gurt sonst schon bei vollem Magazin halb leer aussehen lassen.
@@ -2442,7 +2446,7 @@ export class GameApp {
   /**
    * Slot-Liste aus dem Schema lesen (leere Slots als `null`).
    *
-   * Der Server haelt vier Slots; Index 0 ist die Spitzhacke. Was hier steht,
+   * Der Server haelt fuenf Slots; Index 0 startet mit der Spitzhacke. Was hier steht,
    * zeigt das HUD - doppelte Waffen erscheinen als zwei Slots.
    */
   private static readWeaponSlots(player: Player): Array<WeaponId | null> {

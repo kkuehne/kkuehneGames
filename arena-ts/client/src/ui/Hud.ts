@@ -23,7 +23,7 @@ export interface ActionHint {
   active?: boolean;
 }
 
-/** Ein Slot der Waffenleiste (1-4) im HUD. */
+/** Ein Slot der Waffenleiste (1-5) im HUD. */
 export interface WeaponSlotInfo {
   /** Waffen in den Slots; `null` = leer. Index 0 ist die Spitzhacke. */
   slots: Array<WeaponId | null>;
@@ -298,7 +298,7 @@ export class Hud {
   }
 
 /**
-   * Waffen-Slots 1-4 unter der aktuellen Waffe.
+   * Waffen-Slots 1-5 unter der aktuellen Waffe.
    *
    * Jeder Slot zeigt seine Waffe (auch doppelt - zwei Schrotflinten sind zwei
    * Slots); leere Slots stehen als "-". Nur der aktive Slot zeigt Munition,

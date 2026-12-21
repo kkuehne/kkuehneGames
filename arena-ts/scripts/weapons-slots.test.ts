@@ -1,7 +1,7 @@
 /**
  * Prueft das Waffen-Slotsystem und die Waffenverteilung ohne Server:
  *
- * - vier Slots (Slot 1 Spitzhacke), doppelte Waffen in zwei Slots
+ * - fuenf Slots (Slot 1 Spitzhacke), doppelte Waffen in zwei Slots
  * - jede Waffe hat ihre eigene Munition
  * - volle Slots: nichts wird automatisch ersetzt
  * - hoechstens eine Waffe pro Lootkiste, keine Waffe an einer Waffen-Truhe
@@ -48,12 +48,12 @@ function spacingFor(halfSize: number): number {
 // --- Slots ---------------------------------------------------------------
 console.log('-- Slots --');
 {
-  check('vier Waffen-Slots', WEAPON_SLOT_COUNT === 4, String(WEAPON_SLOT_COUNT));
+  check('fuenf Waffen-Slots', WEAPON_SLOT_COUNT === 5, String(WEAPON_SLOT_COUNT));
 
   const inventory = new WeaponInventory();
   const start = inventory.slotIds();
   check('Start: nur die Spitzhacke', start[0] === 'pickaxe' && start[1] === null, start.join(','));
-  check('Start: drei Slots bleiben frei', inventory.freeSlots() === 3, String(inventory.freeSlots()));
+  check('Start: vier Slots bleiben frei', inventory.freeSlots() === 4, String(inventory.freeSlots()));
   check('Start: Spitzhacke in der Hand', inventory.activeSlot === 0 && inventory.currentId === 'pickaxe');
 
   const first = inventory.pickup('sniper', 0);
@@ -85,9 +85,11 @@ console.log('-- Slots --');
     `${firstAmmo} / ${secondAmmo}`
   );
 
-  // Dritter Slot: jetzt ist das Inventar voll
+  // Dritter und vierter Slot: danach ist das Inventar voll
   const third = inventory.pickup('rocket', 5500);
-  check('dritte Waffe belegt den letzten freien Slot', third.ok && third.slot === 3, JSON.stringify(third));
+  check('dritte Waffe landet in Slot 4', third.ok && third.slot === 3, JSON.stringify(third));
+  const fourth = inventory.pickup('minigun', 5600);
+  check('vierte Waffe belegt den letzten freien Slot', fourth.ok && fourth.slot === 4, JSON.stringify(fourth));
   check('damit sind alle Slots belegt', inventory.isFull() && inventory.freeSlots() === 0);
 
   // Volle Slots: nichts wird automatisch ersetzt
@@ -120,7 +122,7 @@ console.log('-- Slots --');
   inventory.reset();
   check(
     'Reset: nur die Spitzhacke, alle Waffen-Slots leer',
-    inventory.slotIds().join(',') === 'pickaxe,,,',
+    inventory.slotIds().join(',') === 'pickaxe,,,,',
     inventory.slotIds().join(',')
   );
   check('Reset: Spitzhacke in der Hand', inventory.activeSlot === 0);

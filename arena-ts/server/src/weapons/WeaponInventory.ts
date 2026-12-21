@@ -39,12 +39,13 @@ export interface DroppedWeapon {
 }
 
 /**
- * WeaponInventory - vier Waffen-Slots plus die aktive Auswahl.
+ * WeaponInventory - fuenf Waffen-Slots plus die aktive Auswahl.
  *
- * Slot 0 ist immer die Spitzhacke (unendlich, nicht ablegbar). Die Slots 1-3
- * nehmen Schusswaffen auf - **dieselbe Waffe darf mehrfach liegen**, jede mit
- * eigener Munition und eigenem Nachladezustand. Der Slot ist damit die
- * Identitaet der Waffe, nicht ihre Art.
+ * Slot 0 startet mit der Spitzhacke, die Slots 1-4 nehmen Schusswaffen auf -
+ * **dieselbe Waffe darf mehrfach liegen**, jede mit eigener Munition und
+ * eigenem Nachladezustand. Der Slot ist damit die Identitaet der Waffe, nicht
+ * ihre Art. Auch die Spitzhacke ist ablegbar ([G]): dann ist ihr Slot leer und
+ * steht fuer Beute zur Verfuegung.
  *
  * Beim Spawn und nach jedem Respawn liegt **nur die Spitzhacke** im Gepaeck:
  * Schusswaffen kommen aus Truhen, festen Karten-Spawns oder von besiegten
@@ -59,6 +60,12 @@ export class WeaponInventory {
   private activeIndex = 0;
   /** Munitions-Rucksack: 1.75 vergroessert jedes Magazin */
   private ammoMultiplier = 1;
+  /**
+   * Sichere Rueckfallwaffe fuer Lesezugriffe (`current`), wenn alle Slots leer
+   * sind. Sie liegt **nicht** in den Slots und kann nicht schiessen - sobald
+   * der letzte Slot leer ist, blockt `tryFire`.
+   */
+  private readonly fallback = new PickaxeWeapon();
 
   constructor() {
     this.slots = new Array<BaseWeapon | null>(WEAPON_SLOT_COUNT).fill(null);
@@ -88,15 +95,17 @@ export class WeaponInventory {
 
   /** Ist kein Platz mehr fuer eine weitere Waffe? */
   public isFull(): boolean {
-    return this.slots.every((weapon, index) => index === 0 || weapon !== null);
+    return this.slots.every((weapon) => weapon !== null);
   }
 
-  /** Wie viele freie Waffen-Slots gibt es noch? */
+  /** Wie viele Slots sind noch frei? */
   public freeSlots(): number {
-    return this.slots.reduce(
-      (count, weapon, index) => (index > 0 && weapon === null ? count + 1 : count),
-      0
-    );
+    return this.slots.reduce((count, weapon) => (weapon === null ? count + 1 : count), 0);
+  }
+
+  /** Hat der Spieler ueberhaupt eine Waffe in der Hand? */
+  public get isEmpty(): boolean {
+    return this.slots.every((weapon) => weapon === null);
   }
 
   /** Traegt der Spieler diese Waffe in irgendeinem Slot? */
@@ -122,7 +131,7 @@ export class WeaponInventory {
   // --- Aktive Waffe -------------------------------------------------------
 
   public get current(): BaseWeapon {
-    return this.slots[this.activeIndex] ?? this.slots[0]!;
+    return this.slots[this.activeIndex] ?? this.slots[0] ?? this.fallback;
   }
 
   public get currentId(): WeaponId {
@@ -183,7 +192,7 @@ export class WeaponInventory {
     return this.switchToSlot(index, now);
   }
 
-  /** Direkt auf einen Slot wechseln (HUD-Tasten 1-4). */
+  /** Direkt auf einen Slot wechseln (HUD-Tasten 1-5). */
   public switchToSlot(index: number, now: number): boolean {
     if (!Number.isInteger(index) || index < 0 || index >= this.slots.length) return false;
     if (!this.slots[index]) return false;
@@ -218,11 +227,13 @@ export class WeaponInventory {
    * abgelegt): dann startet sie mit genau diesem Munitionsstand statt voll.
    */
   public pickup(id: WeaponId, now: number, ammo?: number, reserve?: number): WeaponPickup {
-    if (!isWeaponId(id) || id === DEFAULT_WEAPON_ID) {
+    if (!isWeaponId(id)) {
       return { ok: false, slot: -1, reason: 'unbekannt' };
     }
 
-    const free = this.slots.findIndex((weapon, index) => index > 0 && weapon === null);
+    // Jeder freie Slot zaehlt - auch Slot 0, denn die Spitzhacke ist ablegbar
+    // und kann als Beute wieder aufgehoben werden.
+    const free = this.slots.findIndex((weapon) => weapon === null);
     if (free < 0) return { ok: false, slot: -1, reason: 'voll' };
 
     const weapon = WeaponInventory.createWeapon(id);
@@ -239,14 +250,13 @@ export class WeaponInventory {
   /**
    * Aktuelle Waffe wegwerfen ([G]).
    *
-   * Die Spitzhacke (Slot 0) bleibt immer im Gepaeck. Danach ist der Slot leer
-   * und die Auswahl springt auf die naechste belegte Waffe (im Zweifel die
-   * Spitzhacke). Zurueck kommen Art und Munitionsstand, damit der Raum daraus
-   * ein `WeaponLoot` vor dem Spieler bauen kann.
+   * Auch die Spitzhacke (Slot 0) darf weg - dann bleibt der Spieler ohne
+   * Waffe, bis er etwas aufhebt. Danach ist der Slot leer und die Auswahl
+   * springt auf die naechste belegte Waffe (im Zweifel bleibt sie auf 0).
+   * Zurueck kommen Art und Munitionsstand, damit der Raum daraus ein
+   * `WeaponLoot` vor dem Spieler bauen kann.
    */
   public dropActive(now: number): DroppedWeapon | null {
-    if (this.activeIndex <= 0) return null;
-
     const weapon = this.slots[this.activeIndex];
     if (!weapon) return null;
 
@@ -258,29 +268,26 @@ export class WeaponInventory {
     };
 
     this.slots[this.activeIndex] = null;
-    this.activeIndex = 0;
-    // Zurueck auf die naechste geladene Waffe, sonst Spitzhacke
-    const next = this.firstCarriedSlot();
-    if (next > 0) this.activeIndex = next;
+    // Zurueck auf die naechste belegte Waffe; gibt es keine, bleibt der Index
+    // auf einem leeren Slot (die Hand ist dann leer).
+    const next = this.slots.findIndex((entry) => entry !== null);
+    this.activeIndex = next >= 0 ? next : this.activeIndex;
     this.current.update(now);
     return dropped;
-  }
-
-  /** Erster belegter Waffen-Slot (ohne die Spitzhacke), -1 = keiner. */
-  private firstCarriedSlot(): number {
-    const index = this.slots.findIndex((weapon, slot) => slot > 0 && weapon !== null);
-    return index;
   }
 
   // --- Schiessen und Nachladen -------------------------------------------
 
   /** Schuss mit der aktiven Waffe. */
   public tryFire(now: number, context: Omit<FireContext, 'weaponId'>): boolean {
+    // Leere Hand: kein Schuss, kein Trockenklick
+    if (this.isEmpty) return false;
     return this.current.tryFire(now, { ...context, weaponId: this.current.id });
   }
 
   /** Nachladen der aktiven Waffe. */
   public reload(now: number): boolean {
+    if (this.isEmpty) return false;
     return this.current.reload(now);
   }
 

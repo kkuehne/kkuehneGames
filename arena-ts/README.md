@@ -82,8 +82,9 @@ Alle Testbefehle (deterministisch und live) stehen in [docs/18-tests.md](docs/18
 - 100 HP, Respawn nach 3 s, ein Abschuss = ein Punkt (Team: 25, FFA: 15).
 - Start nur mit der **Spitzhacke**; Pistole, Schrotflinte und alles andere kommt aus
   Truhen, festen Karten-Spawns oder von besiegten Gegnern.
-- Vier Waffen-Slots: Slot 1 Spitzhacke (fest), Slots 2-4 Waffen. **[G]** legt die
-  Waffe in der Hand ab, **[E]** tauscht sie an einer Bodenwaffe.
+- Fuenf Waffen-Slots: Slot 1 startet mit der Spitzhacke, Slots 2-5 nehmen Waffen
+  auf. **Alles** ist ablegbar (auch die Spitzhacke): **[G]** wirft die Waffe in der
+  Hand vor dich, **[E]** tauscht sie an einer Bodenwaffe.
 - Bots sind normale Spieler im Schema: gleiche HP, gleiche Waffen, gleiche Regeln.
 
 Regeln im Detail: [docs/11-teams.md](docs/11-teams.md).
