@@ -100,8 +100,16 @@ export function findSupport(
     // steigt man von der Plattform auf das Teil und laeuft hinunter - vom
     // Turm, von der Mauer, von jeder Abbruchkante. Die Oberkante endet genau
     // an dieser Plattform, deshalb traegt sie.
-    if (query.hanging && query.hasPiece(neighbourX, gridY + 1, neighbourZ)) {
-      return 'corner';
+    if (query.hanging) {
+      if (query.hasPiece(neighbourX, gridY + 1, neighbourZ)) return 'corner';
+      // Karten-Deck, Mauer oder Kiste als Kante: die Plattformen der Karte
+      // stehen nicht im Bau-System, der Aufrufer fragt seine Physik.
+      if (
+        query.staticSupportAt &&
+        query.staticSupportAt(neighbourX, gridY + 1, neighbourZ, type)
+      ) {
+        return 'corner';
+      }
     }
   }
 

@@ -2109,8 +2109,9 @@ export class GameApp {
 
   // --- Bau-System ---------------------------------------------------------
   private updateBuilding(state: GameState, delta = 1 / 60): void {
-    // Bodenkontakt fuer das Runterbauen (steiler Blick nach unten an der Kante)
-    this.buildController.grounded = this.grounded;
+    // Bodenkontakt und Blickneigung fuer das Runterbauen (mit Hysterese, damit
+    // die Vorschau an der Kante nicht zwischen zwei Etagen zittert)
+    this.buildController.updateBuildState(this.grounded, this.input?.pitch ?? 0);
 
     // Bauteile werfen Schatten: jedes neue oder zerstoerte Teil braucht ein
     // neues Standbild der statischen Schattenkarte.

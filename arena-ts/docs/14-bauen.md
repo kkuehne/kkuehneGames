@@ -120,6 +120,17 @@ Der Stützpunkt dafür ist die Kante **über** dem Feld
 in der Nachbarzelle trägt das hängende Teil. Beim Einsturz (`touches`) zählt
 diese Kante mit, das Teil fällt also mit seiner Plattform.
 
+Dabei zählen **auch Karten-Decks** (die Arena-Etagen) als Kante: sie stehen
+nicht im Bau-System, der Raum fragt seine Physik (`staticSupportAt` auf der
+Zelle darüber). Genau das war der Unterschied zwischen „Turm aus eigenen
+Platten" und „Plateau aus der Karte" — an letzterem war die Rampe vorher rot.
+
+**Kein Zittern an der Schwelle.** Der Client entscheidet mit **Hysterese**, ob
+er runterbaut: an ab **36°** Blick nach unten, aus erst unter **24°** — und nur
+auf festem Grund. Die Entscheidung reist als `descend` in den Blickdaten mit,
+der Server rechnet damit dasselbe Feld. Ohne sie würde die Vorschau bei jedem
+Grad um die 30°-Schwelle zwischen zwei Etagen springen („zittern").
+
 **Im Fall gilt das nicht.** Wer in der Luft ist und nach unten schaut, bekommt
 weiter eine Platte auf der **eigenen** Etage — sie soll den Sturz abfangen, nicht
 verlängern. Unter Etage 0 gibt es kein Runterbauen; dort bleibt es beim normalen

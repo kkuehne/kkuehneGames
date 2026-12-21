@@ -624,6 +624,40 @@ console.log('');
       findSupport('wall', 0, 3, -1, ledgeGrid) === null
   );
 
+  // Karten-Decks (Arena-Etagen) stehen nicht im Bau-System - die Kante kommt
+  // aus der Physik des Raums.
+  const deckEdge = {
+    hasPiece: () => false,
+    staticSupportAt: (gridX: number, gridY: number) => gridX === 0 && gridY === 4,
+  };
+  check(
+    'ein Deck als Kante traegt das haengende Teil',
+    findSupport('ramp', 0, 3, -1, { ...deckEdge, hanging: true }) === 'corner' &&
+      findSupport('wall', 0, 3, -1, { ...deckEdge, hanging: true }) === 'corner',
+    supportLabel(findSupport('ramp', 0, 3, -1, { ...deckEdge, hanging: true }))
+  );
+  check(
+    'ohne Runterbauen traegt das Deck dort nicht',
+    findSupport('ramp', 0, 3, -1, deckEdge) === null
+  );
+
+  // Hysterese: der Client entscheidet einmal und schickt `descend` mit.
+  const shallowLatch = snapBuildTarget('floor', {
+    ...ledgeAim(true, -25),
+    descend: true,
+  });
+  check(
+    'ausdrueckliches Runterbauen gilt auch bei -25 Grad',
+    shallowLatch.descend === true && shallowLatch.gridY === 3,
+    `${shallowLatch.gridY} / descend ${shallowLatch.descend}`
+  );
+  const latchedOff = snapBuildTarget('floor', { ...ledgeAim(true, -45), descend: false });
+  check(
+    'ohne Wunsch wird trotz steilem Blick nicht runtergebaut',
+    latchedOff.descend === false && latchedOff.gridY === 4,
+    `${latchedOff.gridY} / descend ${latchedOff.descend}`
+  );
+
   // Server-Weg: mit vorhandener Kante baut er das haengende Teil wirklich.
   {
     const system = new BuildingSystem();

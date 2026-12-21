@@ -77,6 +77,15 @@ export interface BuildAim {
    * eine Platte unter den Fuessen soll den Sturz stoppen, nicht verlaengern.
    */
   grounded?: boolean;
+  /**
+   * Ausdruecklicher Wunsch runterzubauen (vom Client mit Hysterese gesetzt).
+   *
+   * Der Client entscheidet einmal pro Frame, ob er an der Kante runterbaut,
+   * statt bei jedem Grad um die 30-Grad-Schwelle zu springen - sonst zittert
+   * die Vorschau zwischen zwei Etagen. Der Server rechnet mit demselben Wert
+   * dasselbe Feld.
+   */
+  descend?: boolean;
 }
 
 export interface SnappedBuildTarget {
@@ -283,13 +292,18 @@ export function snapBuildTarget(
 
   // Steiler Blick nach unten: an der Kante wird runtergebaut. Unter Etage 0
   // gibt es nichts - dort bleibt es beim normalen Ziel.
-  const steepDown = pitchUp <= -RAMP_DOWN_RAD && feetLevelOf(aim.feetY) - 1 >= 0;
+  const canDescend = feetLevelOf(aim.feetY) - 1 >= 0;
+  const steepDown = pitchUp <= -RAMP_DOWN_RAD && canDescend;
   const grounded = aim.grounded === true;
+  // Der Client schickt seine (gehystereste) Entscheidung mit; ohne sie gilt
+  // die reine Blickregel - so verhalten sich Bots und alte Clients wie bisher.
+  const descending =
+    canDescend && (aim.descend ?? (steepDown && (pieceType === 'ramp' || grounded)));
 
   if (pieceType === 'floor') {
     gridX = worldToGrid(aimX);
     gridZ = worldToGrid(aimZ);
-    descend = steepDown && grounded;
+    descend = descending;
 
     if (descend) {
       // Runterbauen: die Platte haengt eine Etage tiefer an der Kante.
@@ -307,7 +321,7 @@ export function snapBuildTarget(
     gridX = worldToGrid(aim.feetX + horizontalX);
     gridZ = worldToGrid(aim.feetZ + horizontalZ);
 
-    if (steepDown && (pieceType === 'ramp' || grounded)) {
+    if (descending) {
       // Abbruchkante: das Teil haengt eine Etage tiefer. Eine Rampe fuehrt
       // dabei mit der hohen Kante zum Spieler hinunter.
       gridY = feetLevelOf(aim.feetY) - 1;
@@ -383,6 +397,9 @@ export function normalizeBuildAim(raw: unknown): BuildAim | null {
     pitchUp: clamp(value.pitchUp as number, -HALF_PI, HALF_PI),
     // Runterbauen braucht festen Grund - der Client schickt das mit.
     grounded: value.grounded === true,
+    // Ausdrueckliche Entscheidung des Clients (Hysterese gegen Zittern)
+    descend:
+      value.descend === true ? true : value.descend === false ? false : undefined,
   };
 }
 

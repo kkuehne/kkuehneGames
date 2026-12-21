@@ -83,6 +83,35 @@ export class BuildController {
    * faengt eine Platte den Sturz auf der eigenen Etage ab.
    */
   public grounded = true;
+  /**
+   * Runterbauen an/aus, mit **Hysterese**.
+   *
+   * Ohne sie springt die Vorschau bei jedem Grad um die 30-Grad-Schwelle
+   * zwischen zwei Etagen ("zittern"). An geht es ab 36 Grad Blick nach unten,
+   * aus erst wieder unter 24 Grad - und nur auf festem Grund.
+   */
+  private descendLatch = false;
+  /** Blick nach unten (rad), ab dem runtergebaut wird */
+  private static readonly DESCEND_ON_RAD = (36 * Math.PI) / 180;
+  /** Blick nach unten (rad), unter dem das Runterbauen wieder aufhoert */
+  private static readonly DESCEND_OFF_RAD = (24 * Math.PI) / 180;
+
+  /**
+   * Standkontakt und Blickneigung melden (einmal pro Frame).
+   *
+   * `pitch` kommt aus dem `InputController` und zaehlt **positiv nach unten**.
+   */
+  public updateBuildState(grounded: boolean, pitch: number): void {
+    this.grounded = grounded;
+
+    if (!grounded) {
+      this.descendLatch = false;
+      return;
+    }
+
+    if (pitch >= BuildController.DESCEND_ON_RAD) this.descendLatch = true;
+    else if (pitch <= BuildController.DESCEND_OFF_RAD) this.descendLatch = false;
+  }
 
   /** Teil direkt waehlen (Rechtsklick + Mausrad, Tastatur, Startwert). */
   public choose(type: BuildPieceType): void {
@@ -117,6 +146,7 @@ export class BuildController {
       yaw,
       pitchUp: -pitch,
       grounded: this.grounded,
+      descend: this.descendLatch,
     };
   }
 
