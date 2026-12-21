@@ -106,6 +106,13 @@ export interface ArenaChestAnchor {
   readonly rotY: number;
   readonly tier: ChestTier;
   readonly note: string;
+  /**
+   * true = diese Truhe wirft keine Waffe ab.
+   *
+   * Gesetzt, wenn direkt daneben schon eine feste Waffe liegt: "hoechstens
+   * eine Waffe pro Lootkiste und keine weitere Waffe in unmittelbarer Naehe".
+   */
+  readonly weaponFree?: boolean;
 }
 
 export type ChestTier = 'normal' | 'golden';

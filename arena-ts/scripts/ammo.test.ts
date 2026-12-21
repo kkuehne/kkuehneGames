@@ -9,7 +9,7 @@
  * Aufruf: pnpm test:ammo
  */
 
-import { KILL_AMMO_DROP, STARTER_WEAPON_MASK, WEAPON_UNLOCK_BITS } from '../shared/loot/LootTypes.ts';
+import { KILL_AMMO_DROP } from '../shared/loot/LootTypes.ts';
 import { generateArenaMap } from '../shared/map/MapGenerator.ts';
 import { GameState } from '../shared/schema/GameState.ts';
 import { TerrainGenerator } from '../shared/terrain/TerrainGenerator.ts';
@@ -81,6 +81,8 @@ function context(onSpawn?: () => void): Omit<FireContext, 'weaponId'> {
 // --- Leere Waffe, Trockenklick und Fallback -----------------------------
 {
   const inventory = new WeaponInventory();
+  // Nur die Pistole im Gepaeck: dann bleibt als Fallback die Spitzhacke
+  inventory.setLoadout(['pistol']);
   inventory.switchTo('pistol', 0);
   const ctx = context();
 
@@ -103,14 +105,17 @@ function context(onSpawn?: () => void): Omit<FireContext, 'weaponId'> {
   check('kein zweites Dry-Fire ohne neuen Versuch', inventory.consumeDryFire() === false);
   check('Nachladen ohne Reserve wird verhindert', inventory.reload(now) === false);
 
-  check('Fallback mit nur Pistole ist die Spitzhacke',
-    inventory.fallbackWeapon(WEAPON_UNLOCK_BITS.pistol) === 'pickaxe');
+  const fallback = inventory.fallbackSlot();
+  check('Fallback mit leerer Pistole ist die Spitzhacke',
+    fallback === 0 && inventory.slotId(0) === 'pickaxe',
+    `Slot ${fallback}`);
 
   const starter = new WeaponInventory();
   starter.switchTo('pistol', 0);
+  const starterFallback = starter.fallbackSlot();
   check('Fallback nimmt zuerst eine geladene Schusswaffe',
-    starter.fallbackWeapon(STARTER_WEAPON_MASK) === 'shotgun',
-    starter.fallbackWeapon(STARTER_WEAPON_MASK));
+    starter.slotId(starterFallback) === 'shotgun',
+    `${starter.slotId(starterFallback)} in Slot ${starterFallback}`);
 }
 
 // --- Munitions-Drop nach einer Elimination ------------------------------

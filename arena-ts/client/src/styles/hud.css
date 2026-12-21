@@ -808,7 +808,8 @@
 
 .weapon-slots {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* Fuenf Slots in einer Reihe - einer je Waffe in der Hand */
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 4px;
   margin-top: 7px;
 }

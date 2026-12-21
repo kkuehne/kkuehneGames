@@ -164,7 +164,14 @@ export class ShieldLoot extends BaseLootItem {
   }
 }
 
-/** Schaltet eine Waffe frei - oder fuellt sie auf, wenn sie schon frei ist. */
+/**
+ * Waffe aufheben: landet in einem freien Slot.
+ *
+ * Sind alle Slots belegt, bleibt die Waffe liegen - der LootManager prueft das
+ * schon vorher, hier ist es nur das Sicherheitsnetz. Dieselbe Waffe ein
+ * zweites Mal aufzuheben ist ausdruecklich erlaubt und belegt dann einen
+ * weiteren Slot mit eigener Munition.
+ */
 export class WeaponLoot extends BaseLootItem {
   public readonly kind: LootType = 'weapon';
 
@@ -191,18 +198,15 @@ export class WeaponLoot extends BaseLootItem {
   }
 
   protected apply(player: Player, context: LootPickupContext): void {
-    const bit = WEAPON_UNLOCK_BITS[this.weaponId];
-    const alreadyUnlocked = (player.weaponMask & bit) !== 0;
+    const inventory = context.inventory;
+    if (!inventory) return;
 
-    player.weaponMask = player.weaponMask | bit;
+    const picked = inventory.pickup(this.weaponId, context.now);
+    if (!picked.ok) return;
 
-    // Munition der Waffe auffuellen - beim Freischalten UND beim zweiten Fund
-    context.inventory?.refill(this.weaponId);
-
-    if (!alreadyUnlocked) {
-      player.currentWeaponId = this.weaponId;
-      context.inventory?.switchTo(this.weaponId, context.now);
-    }
+    player.activeSlot = inventory.activeSlot;
+    player.currentWeaponId = inventory.currentId;
+    player.weaponMask = inventory.mask;
   }
 }
 

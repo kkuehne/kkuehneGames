@@ -21,6 +21,7 @@
     "test:follower": "tsx --tsconfig ./tsconfig.base.json scripts/nav-follower.test.ts",
     "test:ballistics": "tsx --tsconfig ./tsconfig.base.json scripts/ballistics.test.ts",
     "test:ammo": "tsx --tsconfig ./tsconfig.base.json scripts/ammo.test.ts",
+    "test:slots": "tsx --tsconfig ./tsconfig.base.json scripts/weapons-slots.test.ts",
     "test:ammo-live": "node scripts/ammo-live-smoke.mjs",
     "test:weapons": "node scripts/weapons-smoke.mjs",
     "test:ramp": "tsx --tsconfig ./tsconfig.base.json scripts/ramp-math.test.ts",

@@ -212,6 +212,9 @@ export class LootManager {
       if (now < spawn.nextAt) continue;
       spawn.nextAt = now + LOOT.fixedSpawnIntervalMs;
 
+      // Keine zweite Waffe in unmittelbarer Naehe: dann wartet der Platz
+      if (this.weaponNearby(spawn.x, spawn.z)) continue;
+
       this.spawn(
         new WeaponLoot(
           this.allocateId('spawn'),
@@ -261,10 +264,18 @@ export class LootManager {
           return false;
         }
 
+        const inventory = inventories.get(player.id);
+
         // Volle Magazine sollen keine Kiste verbrauchen
         if (item.kind === 'ammo') {
-          const inventory = inventories.get(player.id);
-          if (inventory && !inventory.hasAmmoRoom(player.weaponMask)) return false;
+          if (inventory && !inventory.hasAmmoRoom()) return false;
+        }
+
+        // Waffen brauchen einen freien Slot (5 Slots, doppelte Waffen erlaubt).
+        // Ist alles voll, bleibt die Waffe liegen - nichts wird automatisch
+        // weggeworfen.
+        if (item.kind === 'weapon') {
+          if (inventory && inventory.isFull()) return false;
         }
 
         return true;
@@ -287,7 +298,8 @@ export class LootManager {
         placement.y,
         placement.z,
         placement.rotY,
-        placement.tier
+        placement.tier,
+        placement.weaponFree === true
       );
       this.chests.set(chest.id, chest);
 
@@ -326,20 +338,26 @@ export class LootManager {
   }
 
   /**
-   * Zwei bis drei Drops vor der Truhe - die goldene Truhe auf dem Turm spuckt
-   * immer drei aus und enthaelt garantiert eine Waffe der oberen Klasse.
+   * Beute vor einer Truhe: Schild, Munitionskiste und **hoechstens eine**
+   * Waffe.
+   *
+   * Regeln (Karsten: "hoechstens eine Waffe pro Lootkiste, keine weitere Waffe
+   * in unmittelbarer Umgebung"):
+   *
+   * - genau ein Waffen-Drop pro Truhe, nie zwei
+   * - `weaponFree`-Truhen (feste Waffe steht daneben) werfen keine Waffe ab,
+   *   sondern Gesundheit
+   * - liegt im Umkreis `LOOT.weaponItemSpacing` schon eine Waffe am Boden,
+   *   faellt keine zweite dazu
    */
   private dropChestLoot(chest: LootChest, now: number): void {
     const golden = chest.tier === 'golden';
-    const dropCount = golden
-      ? LOOT.chestDropsMax
-      : LOOT.chestDropsMin + Math.floor(Math.random() * (LOOT.chestDropsMax - LOOT.chestDropsMin + 1));
     const base = chest.dropPoint();
     const expiresAt = now + LOOT.itemLifetimeMs;
     // Kurze Sperre: der Spieler soll sehen, was aus der Truhe faellt
     const armedAt = now + 700;
 
-    // Immer ein Schildtrank, dazu Waffen (und selten etwas Gesundheit)
+    // Immer ein Schildtrank
     this.spawn(
       new ShieldLoot(this.allocateId('shield'), base.x, base.y, base.z, 'rare', expiresAt, armedAt)
     );
@@ -352,36 +370,68 @@ export class LootManager {
       now
     );
 
-    for (let index = 1; index < dropCount; index += 1) {
+    const weaponAllowed = !chest.weaponFree && !this.weaponNearby(base.x, base.z);
+
+    if (weaponAllowed) {
       const weaponId = CHEST_WEAPONS[Math.floor(Math.random() * CHEST_WEAPONS.length)] ?? 'sniper';
+      const rarity: LootRarity = golden ? 'legendary' : WEAPON_RARITY[weaponId];
 
-      const angle = chest.ry + (index - 1) * 0.9;
-      const x = base.x + Math.sin(angle) * 0.7;
-      const z = base.z + Math.cos(angle) * 0.7;
-
-      // Der erste Beutel ist immer eine Waffe - eine Truhe ohne Waffe waere
-      // eine Enttaeuschung. Erst danach darf es Gesundheit sein.
-      if (!golden && index > 1 && Math.random() < 0.25) {
-        this.spawn(
-          new HealthLoot(this.allocateId('health'), x, base.y, z, 'common', expiresAt, armedAt)
-        );
-      } else {
-        // Goldene Truhe: garantiert eine Waffe, nie Gesundheit
-        const rarity: LootRarity = golden ? 'legendary' : WEAPON_RARITY[weaponId];
-        this.spawn(
-          new WeaponLoot(
-            this.allocateId('weapon'),
-            x,
-            base.y,
-            z,
-            rarity,
-            expiresAt,
-            weaponId,
-            armedAt
-          )
-        );
-      }
+      this.spawn(
+        new WeaponLoot(
+          this.allocateId('weapon'),
+          base.x + Math.sin(chest.ry) * 0.7,
+          base.y,
+          base.z + Math.cos(chest.ry) * 0.7,
+          rarity,
+          expiresAt,
+          weaponId,
+          armedAt
+        )
+      );
+    } else {
+      // Kein Platz fuer eine Waffe: Gesundheit statt einer zweiten Waffe
+      this.spawn(
+        new HealthLoot(
+          this.allocateId('health'),
+          base.x + Math.sin(chest.ry) * 0.7,
+          base.y,
+          base.z + Math.cos(chest.ry) * 0.7,
+          'common',
+          expiresAt,
+          armedAt
+        )
+      );
     }
+
+    // Zweiter Beutel: bei goldenen Truhen Heilung, sonst selten etwas Gesundheit
+    if (golden || Math.random() < 0.3) {
+      const angle = chest.ry - 0.8;
+      this.spawn(
+        new HealthLoot(
+          this.allocateId('health'),
+          base.x + Math.sin(angle) * 0.7,
+          base.y,
+          base.z + Math.cos(angle) * 0.7,
+          'common',
+          expiresAt,
+          armedAt
+        )
+      );
+    }
+  }
+
+  /**
+   * Liegt in der Naehe schon eine Waffe am Boden?
+   *
+   * Verhindert, dass zwei Truhen nebeneinander je eine Waffe ausspucken und
+   * sich die Drops stapeln.
+   */
+  private weaponNearby(x: number, z: number): boolean {
+    for (const item of this.items.values()) {
+      if (item.kind !== 'weapon') continue;
+      if (Math.hypot(item.x - x, item.z - z) < LOOT.weaponItemSpacing) return true;
+    }
+    return false;
   }
 
   private allocateId(prefix: string): string {

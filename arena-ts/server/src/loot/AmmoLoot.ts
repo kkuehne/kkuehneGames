@@ -49,7 +49,8 @@ export class AmmoLoot extends BaseLootItem {
   }
 
   protected apply(player: Player, context: LootPickupContext): void {
-    context.inventory?.addAmmo(this.amountFor(player), player.weaponMask);
+    // Jeder Slot bekommt seine Portion - zwei Schrotflinten bekommen beide ihre
+    context.inventory?.addAmmo(this.amountFor(player));
   }
 }
 

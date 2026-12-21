@@ -31,6 +31,7 @@ import type {
   ArenaSurface,
 } from './ArenaLayout';
 import type { WeaponId } from '../weapons/WeaponTypes';
+import { LOOT } from '../loot/LootTypes';
 
 // --- Eckdaten -------------------------------------------------------------
 
@@ -565,6 +566,9 @@ export class MapDraft {
 
   // --- Ergebnis ----------------------------------------------------------
   public build(players: SpawnPoint[], bots: SpawnPoint[]): ArenaMap {
+    // Waffen-Abstaende zuerst: feste Spawns untereinander und gegen Truhen
+    const weaponSpots = this.resolveWeaponSpots();
+
     const heights = [...this.deckRects.keys()].sort((a, b) => a - b);
     const decks: ArenaNavDeck[] = heights.map((height, index) => {
       const rects = this.deckRects.get(height) ?? [];
@@ -627,11 +631,50 @@ export class MapDraft {
       blockers,
       spawnPoints: players,
       botSpawns: bots,
-      chests: this.chests,
-      lootSpawns: this.lootSpawns,
+      chests: weaponSpots.chests,
+      lootSpawns: weaponSpots.lootSpawns,
       landmarks: this.landmarks,
       lanes: this.lanes,
     };
+  }
+
+  /**
+   * Waffen-Quellen auseinanderziehen.
+   *
+   * Zwei Regeln, beide deterministisch und pro Karte gerechnet:
+   *
+   * 1. Feste Waffen-Spawns halten `weaponSourceSpacing` zueinander ein
+   *    (mindestens 12 % des Kartenradius, damit es auch auf der 120-m-
+   *    Werkzeugkarte passt). Der zuerst eingetragene Platz gewinnt - die
+   *    Reihenfolge im Generator ist fest, damit derselbe Seed dieselbe Karte
+   *    ergibt.
+   * 2. Truhen, die naeher als `weaponChestSpacing` an einer festen Waffe
+   *    stehen, bekommen `weaponFree`: sie werfen dann keine Waffe mehr ab.
+   *    So liegt nie eine Waffe neben einer Waffen-Truhe.
+   */
+  private resolveWeaponSpots(): {
+    lootSpawns: ArenaLootAnchor[];
+    chests: ArenaChestAnchor[];
+  } {
+    const spacing = Math.max(LOOT.weaponSourceSpacing, this.bounds.halfSize * 0.12);
+    const kept: ArenaLootAnchor[] = [];
+
+    for (const spot of this.lootSpawns) {
+      const tooClose = kept.some(
+        (other) => Math.hypot(other.x - spot.x, other.z - spot.z) < spacing
+      );
+      if (tooClose) continue;
+      kept.push(spot);
+    }
+
+    const chests = this.chests.map((chest) => {
+      const weaponNext = kept.some(
+        (spot) => Math.hypot(spot.x - chest.x, spot.z - chest.z) < LOOT.weaponChestSpacing
+      );
+      return weaponNext ? { ...chest, weaponFree: true } : chest;
+    });
+
+    return { lootSpawns: kept, chests };
   }
 }
 

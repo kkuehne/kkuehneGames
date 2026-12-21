@@ -9,6 +9,7 @@
 export {
   GameState,
   Player,
+  WeaponSlot,
   Projectile,
   Barrel,
   BuildingPieceSchema,

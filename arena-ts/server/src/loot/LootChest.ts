@@ -6,8 +6,8 @@ import type { ChestTier } from '@arena/shared/map/ArenaLayout';
  * LootChest - eine interaktive Truhe.
  *
  * Zwei Wege oeffnen sie: die E-Taste in Reichweite oder genug Treffer. Beim
- * Oeffnen spuckt der LootManager zwei bis drei Drops davor aus; nach 35
- * Sekunden schliesst sie sich und ist wieder befuellbar.
+ * Oeffnen spuckt der LootManager Beute davor aus - hoechstens eine Waffe.
+ * Nach 35 Sekunden schliesst sie sich und ist wieder befuellbar.
  */
 export class LootChest {
   public isOpened = false;
@@ -24,7 +24,14 @@ export class LootChest {
     /** Blickrichtung (Radiant) - bestimmt, wo der Loot landet */
     public readonly ry: number,
     /** 'normal' | 'golden' - die goldene Truhe steht auf dem Turm */
-    public readonly tier: ChestTier = 'normal'
+    public readonly tier: ChestTier = 'normal',
+    /**
+     * true = diese Truhe wirft keine Waffe ab.
+     *
+     * Kommt aus der Karte: steht direkt daneben eine feste Waffe, bleibt die
+     * Truhe bei Schild, Munition und Gesundheit.
+     */
+    public readonly weaponFree = false
   ) {}
 
   public writeSchema(schema: LootChestSchema): void {

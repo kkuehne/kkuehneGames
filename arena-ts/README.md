@@ -817,7 +817,7 @@ Rand-Zonen statt frei positionierter Einzelboxen. Alle Zonen haben
 | **oben Mitte** | Kompass (Labels weichen einander aus), darunter `BLAU : ROT` samt Kill-Limit |
 | **oben rechts** | Scoreboard (Top 5), darunter Kill-Feed (max. 3 Einträge) |
 | **unten links** | Tarn-Badge, Buff-Badges, Rüstung, blauer Schild, grüner HP-Balken |
-| **unten rechts** | Rucksack mit `[F]`-Balken, darunter Waffe und Slots 1-7 mit Munition |
+| **unten rechts** | Rucksack mit `[F]`-Balken, darunter Waffe und Slots 1-5 mit Munition |
 | **unten Mitte** | Baumodus, kontextabhängige Tastenleiste (max. 520 px), Verbindungsstatus |
 
 Temporäre Hinweise (`[E] Loot-Kiste öffnen`, `[Leertaste] Gleitschirm`,
@@ -1169,18 +1169,44 @@ pnpm test:team-live   # startet eigenen Server auf 2599: Schema, Team-Wahl,
 
 ## Waffen-System
 
-Sieben Waffen, definiert in `shared/weapons/WeaponTypes.ts` (`WeaponStats`).
-Slot 1 ist die immer verfügbare Spitzhacke, alle Schusswaffen rücken eins weiter:
+Sieben Waffenarten, definiert in `shared/weapons/WeaponTypes.ts` (`WeaponStats`).
+Ein Spieler traegt sie in **fuenf Slots** (`WEAPON_SLOT_COUNT`):
 
-| Waffe | Taste | Schaden | Feuerrate | Tempo | Magazin | Ballistik |
-| --- | --- | --- | --- | --- | --- | --- |
-| **Spitzhacke** | 1 | 35 (60 Struktur) | 450 ms | 2,6 m | ∞ | Nahkampf-Raycast, öffnet Truhen in einem Schlag |
-| **Pistole** | 2 | 13 | 240 ms | 55 | 12 | Notnagel: acht Treffer pro Abschuss, Abfall ab 14 m auf 65 % · 54 DPS |
-| **Schrotflinte** | 3 | 12 × 12 | 900 ms | 30 | 6 | Garbe 144, starker Fall, ab 16 m nur 15 % · 160 DPS nah |
-| **Blaster** | 4 | 12 | 100 ms | 46 | 24 | gerade, kein Abfall, Dauerfeuer · 120 DPS |
-| **Scharfschütze** | 5 | 105 | 1450 ms | 120 | 5 | One-Shot, deutlicher Bullet Drop, nur im Scope präzise |
-| **Minigun** | 6 | 9 | 55 ms | 80 | 200 | 450 ms Anlauf, Durchschlag durch eine Wand · 164 DPS |
-| **Raketenwerfer** | 7 | 125 + Splash | 1600 ms | 18 → 60 | 3 | Parabel + Zündung, ein Treffer tötet, 5,5 m Radius |
+- **Slot 1** ist die immer verfuegbare **Spitzhacke** (Nahkampf, Truhen, unendlich).
+- **Slots 2-5** nehmen Schusswaffen auf, so wie man sie findet. **Dieselbe Waffe
+  darf mehrfach liegen** - zwei Schrotflinten sind zwei Slots mit eigener Munition
+  und eigenem Nachladezustand.
+- Tasten **1-5** waehlen den Slot (nicht die Waffe), das Mausrad laeuft ueber die
+  belegten Slots.
+- Sind alle Slots belegt, bleibt eine weitere Waffe **liegen** - automatisch wird
+  nichts weggeworfen.
+- Beim Tod und zu Rundenbeginn kommt das Start-Loadout zurueck: Spitzhacke,
+  Pistole, Schrotflinte.
+
+| Waffe | Schaden | Feuerrate | Tempo | Magazin | Ballistik |
+| --- | --- | --- | --- | --- | --- |
+| **Spitzhacke** | 35 (60 Struktur) | 450 ms | 2,6 m | ∞ | Nahkampf-Raycast, oeffnet Truhen in einem Schlag |
+| **Pistole** | 13 | 240 ms | 55 | 12 | Notnagel: acht Treffer pro Abschuss, Abfall ab 14 m auf 65 % - 54 DPS |
+| **Schrotflinte** | 12 × 12 | 900 ms | 30 | 6 | Garbe 144, starker Fall, ab 16 m nur 15 % - 160 DPS nah |
+| **Blaster** | 12 | 100 ms | 46 | 24 | gerade, kein Abfall, Dauerfeuer - 120 DPS |
+| **Scharfschuetze** | 105 | 1450 ms | 120 | 5 | One-Shot, deutlicher Bullet Drop, nur im Scope praezise |
+| **Minigun** | 9 | 55 ms | 80 | 200 | 450 ms Anlauf, Durchschlag durch eine Wand - 164 DPS |
+| **Raketenwerfer** | 125 + Splash | 1600 ms | 18 → 60 | 3 | Parabel + Zuendung, ein Treffer toetet, 5,5 m Radius |
+
+### Waffen auf der Karte
+
+Damit nicht alles an einer Stelle liegt:
+
+- **Hoechstens eine Waffe pro Truhe.** Der zweite Beutel ist Munition, Schild
+  oder Gesundheit - nie eine zweite Waffe.
+- Truhen, die naeher als `LOOT.weaponChestSpacing` (12 m) an einem **festen
+  Waffen-Spawn** stehen, bekommen `weaponFree` und werfen **keine** Waffe ab.
+  Waffe und Waffen-Truhe liegen also nie uebereinander.
+- Feste Waffen-Spawns halten `LOOT.weaponSourceSpacing` (26 m, mindestens 12 %
+  des Kartenradius) zueinander ein - der zuerst eingetragene Platz gewinnt,
+  damit derselbe Seed dieselbe Karte ergibt.
+- Kein Waffen-Item landet innerhalb von `LOOT.weaponItemSpacing` (6 m) neben
+  einem anderen, auch nicht aus zwei benachbarten Truhen.
 
 Die Schrotflinte ist die Nahkampf-Waffe: eine Garbe aus 12 Schroten macht auf
 kurze Distanz 144 Schaden (One-Shot) – ab 5 m verliert jedes Schrot linear bis

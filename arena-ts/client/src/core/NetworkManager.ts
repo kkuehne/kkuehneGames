@@ -489,6 +489,16 @@ export class NetworkManager {
     this.room?.send('switch-weapon', { weaponId });
   }
 
+  /**
+   * Direkt auf einen Slot wechseln (HUD-Tasten 1-5).
+   *
+   * Der Slot ist die Identitaet: zwei Schrotflinten sind zwei Slots, deshalb
+   * reicht die Waffenart allein nicht.
+   */
+  public sendSwitchSlot(index: number): void {
+    this.room?.send('switch-slot', { index });
+  }
+
   /** Nachladen (Taste R). */
   public sendReload(): void {
     this.room?.send('reload', {});

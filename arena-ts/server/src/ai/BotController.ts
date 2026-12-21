@@ -10,12 +10,12 @@ import type { CharacterHandle, PhysicsWorld } from '@arena/shared/physics/Physic
 import { explosionImpulseAt } from '@arena/shared/physics/ExplosionImpulse';
 import { WEAPONS, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
 import type { SkinConfig } from '@arena/shared/customization/SkinConfig';
-import { ALL_WEAPON_MASK } from '@arena/shared/loot/LootTypes';
 import type { TeamId } from '@arena/shared/teams/TeamConfig';
 
 import { Player } from '../schema/GameState.ts';
 import type { ShotSpec } from '../weapons/BaseWeapon.ts';
 import { WeaponInventory } from '../weapons/WeaponInventory.ts';
+import { writeWeaponSlots } from '../weapons/weaponSchema.ts';
 import { backpackDefinition } from '@arena/shared/customization/BackpackConfig';
 import { BotBrain, type BotIntent } from './BotBrain.ts';
 import { BotPerception, canSpot } from './BotPerception.ts';
@@ -124,8 +124,7 @@ export class BotController {
     this.player.score = 0;
     this.player.alive = true;
     this.player.respawnAt = 0;
-    // Bots sind nicht Teil des Loot-Systems: alles frei, kein Schild
-    this.player.weaponMask = ALL_WEAPON_MASK;
+    // Bots sind nicht Teil des Loot-Systems: das Loadout steht fest, kein Schild
     this.player.shield = 0;
 
     this.inventory = new WeaponInventory();
@@ -133,6 +132,11 @@ export class BotController {
     // vergroessert auch bei ihnen das Magazin.
     this.inventory.setAmmoMultiplier(
       backpackDefinition(this.player.backpackId).maxAmmoMultiplier
+    );
+    // Ein Bot braucht Schrotflinte (Nahkampf) und Blaster (Distanz) in Slots
+    this.inventory.setLoadout(
+      ['pistol', 'shotgun', 'blaster'],
+      options.weaponId === 'blaster' ? 'blaster' : 'shotgun'
     );
     this.inventory.switchTo(options.weaponId, Date.now());
     this.readyAt = Date.now() + (options.weaponId === 'shotgun' ? SHOTGUN_READY_DELAY_MS : 0);
@@ -571,6 +575,7 @@ export class BotController {
   }
 
   private syncWeaponSchema(): void {
+    writeWeaponSlots(this.player, this.inventory);
     this.player.currentWeaponId = this.inventory.currentId;
     this.player.ammo = this.inventory.ammo;
     this.player.isReloading = this.inventory.isReloading;

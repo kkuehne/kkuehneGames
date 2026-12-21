@@ -329,6 +329,35 @@ export const WEAPON_ORDER: readonly WeaponId[] = [
   'rocket',
 ];
 
+/**
+ * So viele Waffen-Slots hat ein Spieler.
+ *
+ * Slot 1 ist die Spitzhacke (immer da), die Slots 2-5 nehmen Schusswaffen auf.
+ * Dieselbe Waffe darf mehrfach in den Slots liegen - jede mit eigener Munition.
+ */
+export const WEAPON_SLOT_COUNT = 5;
+
+/** Waffen, die in einen Slot wandern koennen (alles ausser der Spitzhacke). */
+export const CARRY_WEAPONS: readonly WeaponId[] = [
+  'pistol',
+  'shotgun',
+  'blaster',
+  'sniper',
+  'minigun',
+  'rocket',
+];
+
+/** Kurze Anzeigenamen fuer die Waffen-Slots im HUD. */
+export const WEAPON_SHORT_NAMES: Readonly<Record<WeaponId, string>> = {
+  pickaxe: 'Hacke',
+  pistol: 'Pistole',
+  shotgun: 'Schrot',
+  blaster: 'Blaster',
+  sniper: 'Sniper',
+  minigun: 'Minigun',
+  rocket: 'Rakete',
+};
+
 export const DEFAULT_WEAPON_ID: WeaponId = 'pickaxe';
 
 export function isWeaponId(value: unknown): value is WeaponId {

@@ -6,9 +6,8 @@ import {
   teamCss,
   type GameModeId,
 } from '@arena/shared/teams/TeamConfig';
-import { isWeaponUnlocked } from '@arena/shared/loot/LootTypes';
 import {
-  WEAPON_ORDER,
+  WEAPON_SHORT_NAMES,
   getWeaponStats,
   type WeaponId,
 } from '@arena/shared/weapons/WeaponTypes';
@@ -24,11 +23,12 @@ export interface ActionHint {
   active?: boolean;
 }
 
-/** Ein Slot der Waffenleiste (1-6) im HUD. */
+/** Ein Slot der Waffenleiste (1-5) im HUD. */
 export interface WeaponSlotInfo {
-  activeId: WeaponId;
-  /** Bitmaske der freigeschalteten Waffen (`player.weaponMask`) */
-  mask: number;
+  /** Waffen in den Slots; `null` = leer. Index 0 ist die Spitzhacke. */
+  slots: Array<WeaponId | null>;
+  /** Index des aktiven Slots */
+  activeSlot: number;
   ammo: number;
   reserveAmmo: number;
   magazineSize: number;
@@ -49,17 +49,6 @@ export interface DebugState {
   friendlyFire: boolean;
   teamMode: boolean;
 }
-
-/** Kurze Anzeigenamen fuer die sieben Waffen-Slots. */
-const WEAPON_SHORT_NAMES: Readonly<Record<WeaponId, string>> = {
-  pickaxe: 'Hacke',
-  pistol: 'Pistole',
-  shotgun: 'Schrot',
-  blaster: 'Blaster',
-  sniper: 'Sniper',
-  minigun: 'Minigun',
-  rocket: 'Rakete',
-};
 
 /**
  * Hud - alles, was als DOM ueber der 3D-Szene liegt.
@@ -308,27 +297,28 @@ export class Hud {
     this.stealthBadge.classList.toggle('hidden', !active);
   }
 
-  /**
-   * Waffen-Slots 1-6 unter der aktuellen Waffe.
+/**
+   * Waffen-Slots 1-5 unter der aktuellen Waffe.
    *
-   * Nur die aktive Waffe zeigt ihren Munitionsstand - der Server haelt
-   * Munition ausschliesslich fuer die Waffe in der Hand.
+   * Jeder Slot zeigt seine Waffe (auch doppelt - zwei Schrotflinten sind zwei
+   * Slots); leere Slots stehen als "-". Nur der aktive Slot zeigt Munition,
+   * denn der Server haelt Munition fuer die Waffe in der Hand.
    */
   public setWeaponSlots(info: WeaponSlotInfo): void {
-    const signature = `${info.activeId}|${info.mask}|${info.ammo}|${info.reserveAmmo}|${info.magazineSize}`;
+    const signature = `${info.slots.join(',')}|${info.activeSlot}|${info.ammo}|${info.reserveAmmo}|${info.magazineSize}`;
     if (signature === this.lastSlotsSignature) return;
     this.lastSlotsSignature = signature;
 
     this.weaponSlots.replaceChildren(
-      ...WEAPON_ORDER.map((id, index) => {
-        const stats = getWeaponStats(id);
-        const unlocked = isWeaponUnlocked(info.mask, id);
+      ...info.slots.map((id, index) => {
+        const active = index === info.activeSlot;
+        const stats = id ? getWeaponStats(id) : null;
         const slot = document.createElement('div');
         slot.className = 'weapon-slot';
         slot.setAttribute('role', 'listitem');
-        slot.title = `${stats.name} (Taste ${index + 1})`;
-        if (id === info.activeId) slot.classList.add('active');
-        if (!unlocked) slot.classList.add('locked');
+        slot.title = stats ? `${stats.name} (Taste ${index + 1})` : `Leer (Taste ${index + 1})`;
+        if (active) slot.classList.add('active');
+        if (!id) slot.classList.add('locked');
 
         const key = document.createElement('span');
         key.className = 'slot-key';
@@ -336,16 +326,14 @@ export class Hud {
 
         const name = document.createElement('span');
         name.className = 'slot-name';
-        name.textContent = unlocked ? WEAPON_SHORT_NAMES[id] : '—';
+        name.textContent = id ? WEAPON_SHORT_NAMES[id] : '-';
 
         slot.append(key, name);
 
-        if (id === info.activeId) {
+        if (active && stats) {
           const ammo = document.createElement('span');
           ammo.className = 'slot-ammo';
-          ammo.textContent = stats.infiniteAmmo
-            ? '∞'
-            : `${info.ammo}/${info.magazineSize}`;
+          ammo.textContent = stats.infiniteAmmo ? '\u221e' : `${info.ammo}/${info.magazineSize}`;
           slot.append(ammo);
 
           if (!stats.infiniteAmmo && info.reserveAmmo > 0) {

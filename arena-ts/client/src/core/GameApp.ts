@@ -36,8 +36,6 @@ import {
   getWeaponStats,
   isWeaponId,
   isProjectileKind,
-  nextWeaponId,
-  WEAPON_ORDER,
   type WeaponId,
   type WeaponStats,
 } from '@arena/shared/weapons/WeaponTypes';
@@ -1816,21 +1814,6 @@ export class GameApp {
     this.network?.sendReload();
   };
 
-  private switchWeapon = (weaponId: WeaponId): void => {
-    const network = this.network;
-    const me = network?.state?.players.get(network.sessionId);
-
-    // Gesperrte Waffen gibt es nur ueber Truhen - der Server prueft zusaetzlich
-    if (me && !isWeaponUnlocked(me.weaponMask ?? 0, weaponId)) {
-      this.hud.setStatus(
-        `${getWeaponStats(weaponId).name}: nicht freigeschaltet - Loot-Kiste öffnen`
-      );
-      return;
-    }
-
-    this.network?.sendSwitchWeapon(weaponId);
-  };
-
   // --- Loot und Truhen ----------------------------------------------------
 
   /** Items aus dem Zustand: erzeugen, animieren, entfernen. */
@@ -2240,8 +2223,8 @@ export class GameApp {
       return;
     }
 
-    const weaponId = WEAPON_ORDER[index];
-    if (weaponId) this.switchWeapon(weaponId);
+    // Der Slot ist die Identitaet (doppelte Waffen erlaubt) - nicht die Art
+    this.network?.sendSwitchSlot(index);
   };
 
   private cycleSelection = (direction: 1 | -1): void => {
@@ -2255,11 +2238,29 @@ export class GameApp {
     this.cycleWeapon(direction);
   };
 
+  /**
+   * Mausrad: zum naechsten belegten Slot.
+   *
+   * Die Slots kommen aus dem Schema (`player.weapons`), nicht aus einer festen
+   * Waffenreihenfolge - leere Slots werden uebersprungen, doppelte Waffen sind
+   * eigene Stationen.
+   */
   private cycleWeapon = (direction: 1 | -1): void => {
     const network = this.network;
     const me = network?.state?.players.get(network.sessionId);
-    const current: WeaponId = me && isWeaponId(me.currentWeaponId) ? me.currentWeaponId : DEFAULT_WEAPON_ID;
-    this.switchWeapon(nextWeaponId(current, direction));
+    if (!me || !me.weapons || me.weapons.length === 0) return;
+
+    const count = me.weapons.length;
+    const active = Number(me.activeSlot ?? 0);
+
+    for (let step = 1; step <= count; step += 1) {
+      const index = (((active + direction * step) % count) + count) % count;
+      const slot = me.weapons[index];
+      if (!slot || !slot.weaponId) continue;
+      if (index === active) return;
+      network?.sendSwitchSlot(index);
+      return;
+    }
   };
 
   /**
@@ -2295,8 +2296,8 @@ export class GameApp {
         reloadDurationMs: stats.reloadTimeMs,
       });
       this.hud.setWeaponSlots({
-        activeId: weaponId,
-        mask: me.weaponMask ?? 0,
+        slots: GameApp.readWeaponSlots(me),
+        activeSlot: Number(me.activeSlot ?? 0),
         ammo: me.ammo,
         reserveAmmo: me.reserveAmmo ?? 0,
         magazineSize,
@@ -2346,6 +2347,24 @@ export class GameApp {
     const network = this.network;
     const me = network?.state?.players.get(network.sessionId ?? '');
     return me && isWeaponId(me.currentWeaponId) ? me.currentWeaponId : DEFAULT_WEAPON_ID;
+  }
+
+  /**
+   * Slot-Liste aus dem Schema lesen (leere Slots als `null`).
+   *
+   * Der Server haelt fuenf Slots; Index 0 ist die Spitzhacke. Was hier steht,
+   * zeigt das HUD - doppelte Waffen erscheinen als zwei Slots.
+   */
+  private static readWeaponSlots(player: Player): Array<WeaponId | null> {
+    const slots: Array<WeaponId | null> = [];
+    const source = player.weapons;
+    if (!source) return slots;
+
+    for (let index = 0; index < source.length; index += 1) {
+      const id = source[index]?.weaponId;
+      slots.push(isWeaponId(id) ? id : null);
+    }
+    return slots;
   }
 
   private currentWeaponStats(): WeaponStats {

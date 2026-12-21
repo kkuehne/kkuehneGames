@@ -97,7 +97,7 @@ export const LOOT = {
   chestInteractRadius: 2.5,
   /** Truhe schliesst sich wieder und bekommt neuen Loot (ms) */
   chestRespawnMs: 35_000,
-  /** Wie viele Drops eine Truhe ausspuckt */
+  /** Wie viele Drops eine Truhe ausspuckt (Schild, Munition, hoechstens eine Waffe) */
   chestDropsMin: 2,
   chestDropsMax: 3,
   /** Lebenspunkte eines Gesundheitstropfens */
@@ -114,6 +114,24 @@ export const LOOT = {
   hoverHeight: 0.9,
   /** Truhe oeffnet sich, wenn sie so viel Schaden bekommt */
   chestHitPoints: 30,
+  /**
+   * Mindestabstand (m) zwischen zwei Waffen-Quellen auf der Karte.
+   *
+   * Gilt fuer feste Waffen-Spawns untereinander: keine zwei Waffen in
+   * unmittelbarer Nachbarschaft, damit man nicht an einer Stelle alles
+   * einsammelt. Die Kartenfilterung nutzt den halben Kartenradius als
+   * Untergrenze (siehe `MapDraft.build`).
+   */
+  weaponSourceSpacing: 26,
+  /**
+   * Ab diesem Abstand (m) gilt eine Truhe als "neben einer Waffe".
+   *
+   * Solche Truhen werfen keine Waffe mehr ab - sonst laegen Waffe und
+   * Waffen-Truhe uebereinander.
+   */
+  weaponChestSpacing: 12,
+  /** Kein zweiter Waffen-Loot innerhalb dieses Umkreises (m) */
+  weaponItemSpacing: 6,
 } as const;
 
 /**

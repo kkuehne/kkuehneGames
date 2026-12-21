@@ -44,12 +44,12 @@ import {
 } from '@arena/shared/building/BuildSnapping';
 import { gridBase, gridCenter, GRID_HEIGHT, type BuildPieceType } from '@arena/shared/building/BuildingConfig';
 import { TURBO_BUILD_INTERVAL_MS } from '@arena/shared/building/BuildingConfig';
-import { isWeaponId, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
 import {
-  ALL_WEAPON_MASK,
-  STARTER_WEAPON_MASK,
-  isWeaponUnlocked,
-} from '@arena/shared/loot/LootTypes';
+  CARRY_WEAPONS,
+  isWeaponId,
+  type WeaponId,
+} from '@arena/shared/weapons/WeaponTypes';
+import { STARTER_WEAPON_MASK } from '@arena/shared/loot/LootTypes';
 import {
   DEFAULT_DIFFICULTY,
   getBotDifficulty,
@@ -105,6 +105,7 @@ import {
 import { sanitizePlayerName } from '../schemas/Player.ts';
 import { PhysicsWorld, type CharacterHandle } from '@arena/shared/physics/PhysicsWorld';
 import { WeaponInventory, type ShotSpec } from '../weapons/WeaponInventory.ts';
+import { writeWeaponSlots } from '../weapons/weaponSchema.ts';
 import { LootManager } from '../loot/LootManager.ts';
 import { BarrelSystem, type BarrelExplosion } from '../world/BarrelSystem.ts';
 import { EXPLOSION_FEEL } from '@arena/shared/physics/ExplosionImpulse';
@@ -136,6 +137,11 @@ export interface ShootMessage {
 /** Waffenwechsel per Taste 1/2/3 oder Mausrad. */
 export interface SwitchWeaponMessage {
   weaponId: WeaponId;
+}
+
+/** Direkter Slot-Wechsel aus dem HUD (Tasten 1-5). */
+export interface SwitchSlotMessage {
+  index: number;
 }
 
 export interface JoinOptions {
@@ -446,6 +452,11 @@ export class GameRoom extends Room<GameState> {
 
     this.onMessage('switch-weapon', (client: Client, message: SwitchWeaponMessage) => {
       this.handleSwitchWeapon(client, message);
+    });
+
+    // HUD-Tasten 1-5: der Slot ist die Identitaet (doppelte Waffen erlaubt)
+    this.onMessage('switch-slot', (client: Client, message: SwitchSlotMessage) => {
+      this.handleSwitchSlot(client, message);
     });
 
     this.onMessage('reload', (client: Client) => {
@@ -775,7 +786,6 @@ export class GameRoom extends Room<GameState> {
       player.shield = 0;
       player.alive = true;
       player.respawnAt = 0;
-      player.weaponMask = this.unlockAll ? ALL_WEAPON_MASK : STARTER_WEAPON_MASK;
       player.abilityCooldownEndsAt = 0;
       player.abilityCooldownMs = backpackDefinition(player.backpackId).ability.cooldownMs;
       player.isGliding = false;
@@ -791,6 +801,7 @@ export class GameRoom extends Room<GameState> {
       const inventory = this.inventories.get(player.id);
       if (inventory) {
         inventory.reset();
+        if (this.unlockAll) inventory.setLoadout(CARRY_WEAPONS, 'sniper');
         this.syncWeaponState(player, inventory);
       }
 
@@ -905,8 +916,6 @@ export class GameRoom extends Room<GameState> {
     player.maxShield = 100;
     // Team-Wahl aus dem Startmenue (im FFA bleibt es bei "kein Team")
     player.team = this.chooseTeam(normalizeTeamChoice(options.team));
-    // Spitzhacke, Pistole und Schrotflinte - der Rest kommt aus Truhen
-    player.weaponMask = this.unlockAll ? ALL_WEAPON_MASK : STARTER_WEAPON_MASK;
 
     this.state.players.set(client.sessionId, player);
 
@@ -923,6 +932,8 @@ export class GameRoom extends Room<GameState> {
     const inventory = new WeaponInventory();
     // Munitions-Rucksack: 175 % Magazin ab dem ersten Schuss
     inventory.setAmmoMultiplier(backpackDefinition(look.backpackId).maxAmmoMultiplier);
+    // Testmodus: alle Waffen von Anfang an in den Slots
+    if (this.unlockAll) inventory.setLoadout(CARRY_WEAPONS, 'sniper');
     this.inventories.set(client.sessionId, inventory);
     this.syncWeaponState(player, inventory);
     this.motors.set(client.sessionId, new CharacterMotor(spawnY));
@@ -1182,15 +1193,16 @@ export class GameRoom extends Room<GameState> {
       if (inventory.currentId !== emptyWeaponId) return;
       if (inventory.hasAmmo(emptyWeaponId)) return;
 
-      const next = inventory.fallbackWeapon(player.weaponMask);
-      if (next === inventory.currentId) return;
-      if (!inventory.switchTo(next, Date.now())) return;
+      const next = inventory.fallbackSlot();
+      if (next === inventory.activeSlot) return;
+      if (!inventory.switchToSlot(next, Date.now())) return;
+      const nextId = inventory.currentId;
       // Falls die neue Waffe nur Reserve hat: direkt nachladen.
       if (inventory.ammo <= 0 && inventory.reserve > 0) inventory.reload(Date.now());
 
       this.syncWeaponState(player, inventory);
       this.clients.getById(playerId)?.send('weapon-auto-switched', {
-        weaponId: next,
+        weaponId: nextId,
         reason: 'empty',
       });
     }, 450);
@@ -1210,16 +1222,40 @@ export class GameRoom extends Room<GameState> {
     if (!player || !inventory || !player.alive) return;
     if (!message || !isWeaponId(message.weaponId)) return;
 
-    // Gesperrte Waffen gibt es nur ueber Truhen
-    if (!player.isBot && !isWeaponUnlocked(player.weaponMask, message.weaponId)) {
-      client.send('weapon-locked', { weaponId: message.weaponId });
+    this.cancelAutoSwitch(player.id);
+    if (inventory.switchTo(message.weaponId, Date.now())) {
+      this.syncWeaponState(player, inventory);
       return;
     }
 
-    this.cancelAutoSwitch(player.id);
-    const changed = inventory.switchTo(message.weaponId, Date.now());
-    if (!changed) return;
+    // Testmodus: fehlende Waffen wandern in einen freien Slot (oder ersetzen
+    // die Waffe in der Hand), damit ein Pruefskript jede Waffe ausprobieren kann.
+    if (this.unlockAll && !inventory.has(message.weaponId)) {
+      const free = inventory.pickup(message.weaponId, Date.now());
+      if (!free.ok) {
+        inventory.replaceSlot(
+          inventory.activeSlot > 0 ? inventory.activeSlot : 1,
+          message.weaponId,
+          Date.now()
+        );
+      }
+      this.syncWeaponState(player, inventory);
+      return;
+    }
 
+    // Gesperrte Waffen gibt es nur ueber Truhen
+    if (!player.isBot) client.send('weapon-locked', { weaponId: message.weaponId });
+  }
+
+  /** HUD-Tasten 1-5: direkt auf einen Slot wechseln. */
+  private handleSwitchSlot(client: Client, message: SwitchSlotMessage): void {
+    const player = this.state.players.get(client.sessionId);
+    const inventory = this.inventories.get(client.sessionId);
+    if (!player || !inventory || !player.alive) return;
+    if (!message || !Number.isInteger(message.index)) return;
+
+    this.cancelAutoSwitch(player.id);
+    if (!inventory.switchToSlot(message.index, Date.now())) return;
     this.syncWeaponState(player, inventory);
   }
 
@@ -1420,7 +1456,7 @@ export class GameRoom extends Room<GameState> {
       let label = 'Team-Paket';
       if (pack.kind === 'ammo') {
         const inventory = this.inventoryFor(recipient.id);
-        inventory?.addAmmoFraction(PACK_DROP.ammoFraction, recipient.weaponMask);
+        inventory?.addAmmoFraction(PACK_DROP.ammoFraction);
         label = '+50 % Munition';
       } else {
         recipient.buildBuffEndsAt = now + PACK_DROP.buildBuffMs;
@@ -1799,6 +1835,8 @@ export class GameRoom extends Room<GameState> {
 
   /** Munition und Waffenzustand in das Schema schreiben (Clients lesen es dort). */
   private syncWeaponState(player: Player, inventory: WeaponInventory): void {
+    // Slots, aktiver Slot und Maske
+    writeWeaponSlots(player, inventory);
     player.currentWeaponId = inventory.currentId;
     player.ammo = inventory.ammo;
     player.reserveAmmo = inventory.reserve;
@@ -2431,8 +2469,15 @@ export class GameRoom extends Room<GameState> {
     victim.alive = false;
     victim.deaths += 1;
     victim.respawnAt = Date.now() + RESPAWN.delayMs;
-    // Waffen-Freischaltungen gehen beim Tod verloren
-    victim.weaponMask = this.unlockAll ? ALL_WEAPON_MASK : STARTER_WEAPON_MASK;
+    // Waffen gehen beim Tod verloren: Spitzhacke, Pistole, Schrotflinte
+    const victimInventory = this.inventoryFor(victim.id);
+    if (victimInventory) {
+      victimInventory.reset();
+      if (this.unlockAll) victimInventory.setLoadout(CARRY_WEAPONS, 'sniper');
+      this.syncWeaponState(victim, victimInventory);
+    } else {
+      victim.weaponMask = STARTER_WEAPON_MASK;
+    }
     this.cancelAutoSwitch(victim.id);
 
     // Kleines Munitionspaket am Sterbeort: Nachschub nach langen Gefechten.
@@ -2468,7 +2513,6 @@ export class GameRoom extends Room<GameState> {
     player.ry = Math.atan2(spawn.x, spawn.z);
     player.hp = PLAYER.maxHp;
     player.shield = 0;
-    player.weaponMask = this.unlockAll ? ALL_WEAPON_MASK : STARTER_WEAPON_MASK;
     player.alive = true;
     player.respawnAt = 0;
     player.abilityCooldownEndsAt = 0;
@@ -2492,6 +2536,7 @@ export class GameRoom extends Room<GameState> {
       const inventory = this.inventories.get(player.id);
       if (inventory) {
         inventory.reset();
+        if (this.unlockAll) inventory.setLoadout(CARRY_WEAPONS, 'sniper');
         this.syncWeaponState(player, inventory);
       }
     }

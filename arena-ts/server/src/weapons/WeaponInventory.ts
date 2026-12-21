@@ -1,7 +1,7 @@
 import {
   DEFAULT_WEAPON_ID,
+  WEAPON_SLOT_COUNT,
   isWeaponId,
-  WEAPON_ORDER,
   type WeaponId,
 } from '@arena/shared/weapons/WeaponTypes';
 import { WEAPON_UNLOCK_BITS } from '@arena/shared/loot/LootTypes';
@@ -15,25 +15,98 @@ import { RocketWeapon } from './RocketWeapon.ts';
 import { ShotgunWeapon } from './ShotgunWeapon.ts';
 import { SniperWeapon } from './SniperWeapon.ts';
 
+/** Ergebnis einer Waffenaufnahme. */
+export interface WeaponPickup {
+  /** true = die Waffe liegt jetzt in einem Slot */
+  ok: boolean;
+  /** Slot, in den sie kam (-1 = nirgends) */
+  slot: number;
+  /** Grund, wenn es nicht geklappt hat */
+  reason?: 'voll' | 'unbekannt';
+}
+
 /**
- * WeaponInventory - alle Waffen eines Spielers plus die aktive Auswahl.
+ * WeaponInventory - fuenf Waffen-Slots plus die aktive Auswahl.
+ *
+ * Slot 0 ist immer die Spitzhacke (unendlich, nicht ablegbar). Die Slots 1-4
+ * nehmen Schusswaffen auf - **dieselbe Waffe darf mehrfach liegen**, jede mit
+ * eigener Munition und eigenem Nachladezustand. Der Slot ist damit die
+ * Identitaet der Waffe, nicht ihre Art.
  *
  * Der Raum fragt nur noch diese Klasse: "will dieser Spieler schiessen?" und
  * "welche Waffe hat er?". Munition und Nachladen bleiben hier gekapselt.
  */
 export class WeaponInventory {
-  private readonly weapons = new Map<WeaponId, BaseWeapon>();
-  private activeId: WeaponId = DEFAULT_WEAPON_ID;
+  private readonly slots: Array<BaseWeapon | null>;
+  private activeIndex = 0;
+  /** Munitions-Rucksack: 1.75 vergroessert jedes Magazin */
+  private ammoMultiplier = 1;
 
   constructor() {
-    for (const id of WEAPON_ORDER) {
-      this.weapons.set(id, WeaponInventory.createWeapon(id));
-    }
-    this.activeId = DEFAULT_WEAPON_ID;
+    this.slots = new Array<BaseWeapon | null>(WEAPON_SLOT_COUNT).fill(null);
+    this.slots[0] = new PickaxeWeapon();
+    // Start-Loadout: Pistole und Schrotflinte (wie bisher), Rest aus Truhen
+    this.slots[1] = WeaponInventory.createWeapon('pistol');
+    this.slots[2] = WeaponInventory.createWeapon('shotgun');
   }
 
+  // --- Slots --------------------------------------------------------------
+
+  public get slotCount(): number {
+    return WEAPON_SLOT_COUNT;
+  }
+
+  public get activeSlot(): number {
+    return this.activeIndex;
+  }
+
+  /** Waffenart in einem Slot; `null` = leer. */
+  public slotId(index: number): WeaponId | null {
+    return this.slots[index]?.id ?? null;
+  }
+
+  /** Belegung aller Slots (fuer Schema, HUD und Tests). */
+  public slotIds(): Array<WeaponId | null> {
+    return this.slots.map((weapon) => weapon?.id ?? null);
+  }
+
+  /** Ist kein Platz mehr fuer eine weitere Waffe? */
+  public isFull(): boolean {
+    return this.slots.every((weapon, index) => index === 0 || weapon !== null);
+  }
+
+  /** Wie viele freie Waffen-Slots gibt es noch? */
+  public freeSlots(): number {
+    return this.slots.reduce(
+      (count, weapon, index) => (index > 0 && weapon === null ? count + 1 : count),
+      0
+    );
+  }
+
+  /** Traegt der Spieler diese Waffe in irgendeinem Slot? */
+  public has(id: WeaponId): boolean {
+    return this.slots.some((weapon) => weapon?.id === id);
+  }
+
+  /** Erster Slot mit dieser Waffe (-1 = nicht vorhanden). */
+  public slotOf(id: WeaponId): number {
+    return this.slots.findIndex((weapon) => weapon?.id === id);
+  }
+
+  /** Bitmaske der getragenen Waffen (Schema, HUD-Graustufen, Tests). */
+  public get mask(): number {
+    let mask = 0;
+    for (const weapon of this.slots) {
+      if (!weapon) continue;
+      mask |= WEAPON_UNLOCK_BITS[weapon.id] ?? 0;
+    }
+    return mask;
+  }
+
+  // --- Aktive Waffe -------------------------------------------------------
+
   public get current(): BaseWeapon {
-    return this.weapons.get(this.activeId) ?? this.weapons.get(DEFAULT_WEAPON_ID)!;
+    return this.slots[this.activeIndex] ?? this.slots[0]!;
   }
 
   public get currentId(): WeaponId {
@@ -81,15 +154,67 @@ export class WeaponInventory {
     return this.current.isOverheated;
   }
 
-  /** Waffe wechseln. Gibt zurueck, ob sich wirklich etwas geaendert hat. */
+  // --- Wechseln -----------------------------------------------------------
+
+  /**
+   * Auf die erste Waffe dieser Art wechseln.
+   * Gibt zurueck, ob sich wirklich etwas geaendert hat.
+   */
   public switchTo(id: unknown, now: number): boolean {
     if (!isWeaponId(id)) return false;
-    if (id === this.activeId) return false;
+    const index = this.slotOf(id);
+    if (index < 0) return false;
+    return this.switchToSlot(index, now);
+  }
 
-    this.activeId = id;
+  /** Direkt auf einen Slot wechseln (HUD-Tasten 1-5). */
+  public switchToSlot(index: number, now: number): boolean {
+    if (!Number.isInteger(index) || index < 0 || index >= this.slots.length) return false;
+    if (!this.slots[index]) return false;
+    if (index === this.activeIndex) return false;
+
+    this.activeIndex = index;
     this.current.update(now);
     return true;
   }
+
+  /** Naechster belegter Slot in Richtung (Mausrad). */
+  public cycleSlot(direction: 1 | -1, now: number): boolean {
+    const count = this.slots.length;
+    for (let step = 1; step <= count; step += 1) {
+      const index = (((this.activeIndex + direction * step) % count) + count) % count;
+      if (!this.slots[index]) continue;
+      return this.switchToSlot(index, now);
+    }
+    return false;
+  }
+
+  // --- Aufnehmen ----------------------------------------------------------
+
+  /**
+   * Waffe aufheben: landet im ersten freien Slot.
+   *
+   * Bei vollen Slots bleibt die Waffe liegen (`ok: false, reason: 'voll'`) -
+   * automatisch etwas wegwerfen waere ueberraschend. Dieselbe Waffe mehrfach
+   * aufzunehmen ist ausdruecklich erlaubt und belegt dann einen zweiten Slot.
+   */
+  public pickup(id: WeaponId, now: number): WeaponPickup {
+    if (!isWeaponId(id) || id === DEFAULT_WEAPON_ID) {
+      return { ok: false, slot: -1, reason: 'unbekannt' };
+    }
+
+    const free = this.slots.findIndex((weapon, index) => index > 0 && weapon === null);
+    if (free < 0) return { ok: false, slot: -1, reason: 'voll' };
+
+    const weapon = WeaponInventory.createWeapon(id);
+    weapon.setAmmoMultiplier(this.ammoMultiplier);
+    this.slots[free] = weapon;
+    this.activeIndex = free;
+    weapon.update(now);
+    return { ok: true, slot: free };
+  }
+
+  // --- Schiessen und Nachladen -------------------------------------------
 
   /** Schuss mit der aktiven Waffe. */
   public tryFire(now: number, context: Omit<FireContext, 'weaponId'>): boolean {
@@ -101,112 +226,174 @@ export class WeaponInventory {
     return this.current.reload(now);
   }
 
-  /**
-   * Rucksack-Multiplikator auf alle Waffen (Munitions-Rucksack: 1.75).
-   * Gilt auch fuer Bots - deren Inventar haengt am selben Look.
-   */
-  public setAmmoMultiplier(multiplier: number): void {
-    for (const weapon of this.weapons.values()) weapon.setAmmoMultiplier(multiplier);
-  }
-
-  /**
-   * Munition fuer alle freigeschalteten Waffen nachfuellen.
-   *
-   * `amount` ist Munition je Waffe; gesperrte Waffen bleiben aussen vor, damit
-   * eine Kiste keine Truhen-Waffe vorwegnimmt.
-   */
-  public addAmmo(amount: number, weaponMask: number): number {
-    let added = 0;
-    for (const [id, weapon] of this.weapons) {
-      const bit = WEAPON_UNLOCK_BITS[id];
-      if (bit !== 0 && (weaponMask & bit) === 0) continue;
-      added += weapon.addAmmo(amount);
-    }
-    return added;
-  }
-
-  /** Anteil der Magazingroesse aller freigeschalteten Waffen (Munitionspaket). */
-  public addAmmoFraction(fraction: number, weaponMask: number): number {
-    let added = 0;
-    for (const [id, weapon] of this.weapons) {
-      const bit = WEAPON_UNLOCK_BITS[id];
-      if (bit !== 0 && (weaponMask & bit) === 0) continue;
-      added += weapon.addAmmo(Math.ceil(weapon.maxReserve * Math.max(0, fraction)));
-    }
-    return added;
-  }
-
-  /** Ist in irgendeiner freigeschalteten Waffe noch Platz fuer Munition? */
-  public hasAmmoRoom(weaponMask: number): boolean {
-    for (const [id, weapon] of this.weapons) {
-      const bit = WEAPON_UNLOCK_BITS[id];
-      if (bit !== 0 && (weaponMask & bit) === 0) continue;
-      if (weapon.reserve < weapon.maxReserve) return true;
-    }
-    return false;
-  }
-
   /** Vorwaermen ohne Schuss (Minigun per Rechtsklick). */
   public setSpinHeld(held: boolean, now: number): void {
     this.current.setSpinHeld(held, now);
   }
 
+  // --- Munition -----------------------------------------------------------
+
+  /**
+   * Rucksack-Multiplikator auf alle Waffen (Munitions-Rucksack: 1.75).
+   * Gilt auch fuer Bots und fuer Waffen, die spaeter aufgenommen werden.
+   */
+  public setAmmoMultiplier(multiplier: number): void {
+    this.ammoMultiplier = multiplier;
+    for (const weapon of this.slots) weapon?.setAmmoMultiplier(multiplier);
+  }
+
+  /**
+   * Munition fuer alle getragenen Waffen nachfuellen.
+   *
+   * Jeder Slot zaehlt einzeln: zwei Schrotflinten bekommen beide ihre Portion.
+   */
+  public addAmmo(amount: number): number {
+    let added = 0;
+    for (const weapon of this.slots) {
+      if (!weapon || weapon.stats.infiniteAmmo) continue;
+      added += weapon.addAmmo(amount);
+    }
+    return added;
+  }
+
+  /** Anteil der Magazingroesse aller getragenen Waffen (Munitionspaket). */
+  public addAmmoFraction(fraction: number): number {
+    let added = 0;
+    for (const weapon of this.slots) {
+      if (!weapon || weapon.stats.infiniteAmmo) continue;
+      added += weapon.addAmmo(Math.ceil(weapon.maxReserve * Math.max(0, fraction)));
+    }
+    return added;
+  }
+
+  /** Ist in irgendeinem Slot noch Platz fuer Munition? */
+  public hasAmmoRoom(): boolean {
+    return this.slots.some(
+      (weapon) => weapon !== null && !weapon.stats.infiniteAmmo && weapon.reserve < weapon.maxReserve
+    );
+  }
+
+  // --- Zustand ------------------------------------------------------------
+
   /** Zyklisch aufrufen, damit Nachladevorgaenge abschliessen. */
   public update(now: number): void {
-    for (const weapon of this.weapons.values()) weapon.update(now);
+    for (const weapon of this.slots) weapon?.update(now);
   }
 
-  /** Alles auffuellen (z. B. nach Respawn). */
+  /**
+   * Loadout zuruecksetzen: Spitzhacke, Pistole, Schrotflinte - Rest leer.
+   *
+   * Passiert beim Respawn und bei einer neuen Runde; die Munition aller
+   * getragenen Waffen wird dabei aufgefuellt.
+   */
   public reset(): void {
-    for (const weapon of this.weapons.values()) weapon.reset();
-    this.activeId = DEFAULT_WEAPON_ID;
+    for (let index = 1; index < this.slots.length; index += 1) this.slots[index] = null;
+    this.slots[0] = new PickaxeWeapon();
+    this.slots[1] = WeaponInventory.createWeapon('pistol');
+    this.slots[2] = WeaponInventory.createWeapon('shotgun');
+    for (const weapon of this.slots) {
+      weapon?.setAmmoMultiplier(this.ammoMultiplier);
+      weapon?.reset();
+    }
+    this.activeIndex = 0;
   }
 
-  /** Einzelne Waffe auffuellen (Loot: Munition fuer eine freigeschaltete Waffe). */
+  /**
+   * Test- und Bot-Loadout: genau diese Waffen in die Slots legen.
+   *
+   * Reihenfolge bleibt erhalten; mehr als `WEAPON_SLOT_COUNT - 1` Waffen
+   * werden abgeschnitten. Die letzte Waffe wird aktiv.
+   */
+  public setLoadout(ids: readonly WeaponId[], active?: WeaponId): void {
+    for (let index = 1; index < this.slots.length; index += 1) this.slots[index] = null;
+
+    let slot = 1;
+    for (const id of ids) {
+      if (slot >= this.slots.length) break;
+      if (!isWeaponId(id) || id === DEFAULT_WEAPON_ID) continue;
+      const weapon = WeaponInventory.createWeapon(id);
+      weapon.setAmmoMultiplier(this.ammoMultiplier);
+      this.slots[slot] = weapon;
+      slot += 1;
+    }
+
+    const activeIndex = active ? this.slotOf(active) : -1;
+    this.activeIndex = activeIndex >= 0 ? activeIndex : Math.max(0, slot - 1);
+  }
+
+  /** Waffe in einem Slot auffuellen (Munition auf Anschlag). */
+  public refillSlot(index: number): void {
+    this.slots[index]?.reset();
+  }
+
+  /**
+   * Waffe in einen Slot legen und dabei ersetzen, was dort lag.
+   *
+   * Nur fuer Test- und Bot-Loadouts gedacht - im Spiel wird nichts ersetzt,
+   * solange ein Slot frei ist (`pickup`), und bei vollen Slots bleibt die
+   * Waffe liegen.
+   */
+  public replaceSlot(index: number, id: WeaponId, now: number): boolean {
+    if (!Number.isInteger(index) || index <= 0 || index >= this.slots.length) return false;
+    if (!isWeaponId(id) || id === DEFAULT_WEAPON_ID) return false;
+
+    const weapon = WeaponInventory.createWeapon(id);
+    weapon.setAmmoMultiplier(this.ammoMultiplier);
+    this.slots[index] = weapon;
+    this.activeIndex = index;
+    weapon.update(now);
+    return true;
+  }
+
+  /** Waffe einer Art auffuellen (alle Slots dieser Art). */
   public refill(id: WeaponId): void {
-    this.weapons.get(id)?.reset();
+    for (const weapon of this.slots) {
+      if (weapon?.id === id) weapon.reset();
+    }
   }
 
   /** Munition einer bestimmten Waffe (Tests, HUD-Anzeige). */
   public ammoOf(id: WeaponId): number {
-    return this.weapons.get(id)?.ammo ?? 0;
+    return this.slots[this.slotOf(id)]?.ammo ?? 0;
   }
 
   /** Reservemunition einer bestimmten Waffe (Tests, Auto-Switch). */
   public reserveOf(id: WeaponId): number {
-    return this.weapons.get(id)?.reserve ?? 0;
+    return this.slots[this.slotOf(id)]?.reserve ?? 0;
   }
 
   /** Hat diese Waffe noch Magazin oder Reserve? Spitzhacke immer. */
   public hasAmmo(id: WeaponId): boolean {
-    const weapon = this.weapons.get(id);
+    return this.hasAmmoAt(this.slotOf(id));
+  }
+
+  /** Hat der Slot noch Magazin oder Reserve? */
+  public hasAmmoAt(index: number): boolean {
+    const weapon = this.slots[index];
     if (!weapon) return false;
     return weapon.stats.infiniteAmmo || weapon.ammo > 0 || weapon.reserve > 0;
   }
 
   /**
-   * Waffe fuer den automatischen Wechsel nach einem Trockenklick.
+   * Slot fuer den automatischen Wechsel nach einem Trockenklick.
    *
-   * Zuerst die naechste freigeschaltete Schusswaffe mit Magazin oder Reserve,
-   * sonst die immer verfuegbare Spitzhacke. Die aktuelle Waffe wird
-   * uebersprungen - sie ist ja leer.
+   * Zuerst ein anderer Slot mit geladenem Magazin, dann einer mit Reserve,
+   * sonst die immer verfuegbare Spitzhacke (Slot 0).
    */
-  public fallbackWeapon(weaponMask: number): WeaponId {
-    // Zuerst eine Waffe mit geladenem Magazin, dann eine mit Reserve.
-    for (const id of WEAPON_ORDER) {
-      if (id === 'pickaxe' || id === this.activeId) continue;
-      const bit = WEAPON_UNLOCK_BITS[id];
-      if (bit !== 0 && (weaponMask & bit) === 0) continue;
-      if ((this.weapons.get(id)?.ammo ?? 0) > 0) return id;
+  public fallbackSlot(): number {
+    for (let index = 1; index < this.slots.length; index += 1) {
+      if (index === this.activeIndex) continue;
+      const weapon = this.slots[index];
+      if (weapon && weapon.ammo > 0) return index;
     }
 
-    for (const id of WEAPON_ORDER) {
-      if (id === 'pickaxe' || id === this.activeId) continue;
-      const bit = WEAPON_UNLOCK_BITS[id];
-      if (bit !== 0 && (weaponMask & bit) === 0) continue;
-      if ((this.weapons.get(id)?.reserve ?? 0) > 0) return id;
+    for (let index = 1; index < this.slots.length; index += 1) {
+      if (index === this.activeIndex) continue;
+      const weapon = this.slots[index];
+      if (weapon && weapon.reserve > 0) return index;
     }
-    return 'pickaxe';
+
+    return 0;
   }
 
   private static createWeapon(id: WeaponId): BaseWeapon {

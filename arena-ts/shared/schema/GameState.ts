@@ -5,7 +5,7 @@
  * der Server schreibt sie, der Client liest sie typisiert.
  */
 
-import { Schema, MapSchema, type } from '@colyseus/schema';
+import { Schema, ArraySchema, MapSchema, type } from '@colyseus/schema';
 
 import type { GameModeId, TeamId } from '../teams/TeamConfig';
 
@@ -68,6 +68,18 @@ export class Barrel extends Schema {
   @type('number') qw: number = 1;
 }
 
+/**
+ * Ein Waffen-Slot des Spielers.
+ *
+ * Slot 0 ist immer die Spitzhacke, die Slots 1-4 nehmen Schusswaffen auf.
+ * Dieselbe Waffe darf mehrfach liegen (zwei Schrotflinten mit eigener
+ * Munition) - der Slot ist die Identitaet, nicht die Waffenart.
+ * `weaponId === ''` heisst: Slot leer.
+ */
+export class WeaponSlot extends Schema {
+  @type('string') weaponId: string = '';
+}
+
 /** Ein Spieler mit Position, Blickrichtung und Lebenspunkten. */
 export class Player extends Schema {
   @type('string') id: string = '';
@@ -126,6 +138,13 @@ export class Player extends Schema {
   @type('number') buildBuffEndsAt: number = 0;
 
   // --- Waffen -----------------------------------------------------------
+  /**
+   * Fuenf Waffen-Slots (`WEAPON_SLOT_COUNT`): 0 = Spitzhacke, 1-4 Waffen.
+   * Doppelte Waffen sind erlaubt - jede hat ihre eigene Munition.
+   */
+  @type([WeaponSlot]) weapons = new ArraySchema<WeaponSlot>();
+  /** Index des aktiven Slots (0-4) */
+  @type('number') activeSlot: number = 0;
   /** Aktive Waffe (Slot 1 = Spitzhacke) */
   @type('string') currentWeaponId: string = 'pickaxe';
   /** Schüsse im Magazin der aktiven Waffe */
