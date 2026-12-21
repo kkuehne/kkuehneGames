@@ -239,6 +239,34 @@ weiterhin sofort (Druckwelle, siehe oben).
 
 ## Raster
 
+### Eine Wahrheit: `BuildPlacement.ts`
+
+Client (Vorschau) und Server (Bauauftrag) rufen **dieselbe** Funktion auf:
+
+```ts
+computeBuildPlacement({ type, aim, pieceAt, groundY }) → {
+  gridX, gridY, gridZ, rotationY, baseY, bottom, top, descend, rampDown, insideArena
+}
+```
+
+`bottom = gridY * 4 + baseY` und `top = bottom + Höhe` — damit stehen die
+Weltkoordinaten in der Antwort, nicht erst in der Darstellung. Auf flachem
+Raster (`baseY = 0`) liegt eine Bodenplatte exakt auf `y = gridY * 4`
+(0,3 m dick), eine Wand von `gridY * 4` bis `(gridY + 1) * 4`, eine Rampe
+diagonal ebenso. Kein Client-Offset, keine Sonderregeln im Client.
+
+**Andocken** (deterministisch vom Bauteil **unter** dem Spieler aus, Zielzelle
+ist immer die nächste in Blickrichtung):
+
+| Unter mir | Bodenplatte | Rampe | Wand |
+| --- | --- | --- | --- |
+| Aufwärts-Rampe (L) | `L + 1` | `L + 1`, gleiche Drehung | eigene Etage |
+| Abwärts-Rampe (L) | `L` | `L − 1`, gleiche Drehung | eigene Etage |
+| Bodenplatte (L) | `L` | Blick ≥ −20°: `L`, sonst `L − 1` | `L` |
+
+Die Standhöhe (`baseY`) wird vom Bauteil unter mir übernommen — deshalb liegen
+Reihen und Ketten exakt Kante an Kante, auch auf Hügeln und Decks.
+
 `GRID_SIZE = 4`. Waagerecht rasten Bauteile auf den **Rasterlinien** ein (Feld `g`
 liegt bei `g × 4`), damit ein Teil genau dort steht, wohin man zielt. Senkrecht wird
 in Stufen geschichtet: Feld 0 = 0 bis 4, Feld 1 = 4 bis 8. Pro Feld ist **ein**

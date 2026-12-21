@@ -692,9 +692,9 @@ console.log('');
       placed.reason ?? `${placed.piece?.gridX}/${placed.piece?.gridY}/${placed.piece?.gridZ}`
     );
     check(
-      'und haengt sie genau auf Spielerebene',
-      Math.abs(bottom + GRID_SIZE - towerFeet) < 0.01,
-      `${(bottom + GRID_SIZE).toFixed(2)} statt ${towerFeet.toFixed(2)}`
+      'und ihre Oberkante liegt buendig an der Plattform',
+      Math.abs(bottom + GRID_SIZE - gridBase(4)) < 0.01,
+      `${(bottom + GRID_SIZE).toFixed(2)} statt ${gridBase(4).toFixed(2)}`
     );
     system.clear();
   }

@@ -14,6 +14,7 @@
     "./building/BuildingConfig": "./building/BuildingConfig.ts",
     "./building/BuildingMath": "./building/BuildingMath.ts",
     "./building/BuildSnapping": "./building/BuildSnapping.ts",
+    "./building/BuildPlacement": "./building/BuildPlacement.ts",
     "./building/BuildSupport": "./building/BuildSupport.ts",
     "./ai/BotDifficulty": "./ai/BotDifficulty.ts",
     "./customization/SkinConfig": "./customization/SkinConfig.ts",

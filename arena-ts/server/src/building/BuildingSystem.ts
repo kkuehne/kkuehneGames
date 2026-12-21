@@ -11,6 +11,7 @@ import {
   type BuildPieceType,
 } from '@arena/shared/building/BuildingConfig';
 import { snapBuildTarget, normalizeBuildAim, type BuildAim } from '@arena/shared/building/BuildSnapping';
+import { computeBuildPlacement } from '@arena/shared/building/BuildPlacement';
 import {
   SUPPORT_OVERLAP_TOLERANCE,
   isSupportedPlacement,
@@ -184,6 +185,12 @@ export class BuildingSystem {
     return best;
   }
 
+  /** Bauteil in genau dieser Zelle (null = leer). */
+  public pieceAtCell(gridX: number, gridY: number, gridZ: number): BuildingPiece | null {
+    const id = this.occupancy.get(cellKey(gridX, gridY, gridZ));
+    return id ? this.pieces.get(id) ?? null : null;
+  }
+
   /**
    * Rampe in dieser Saeule mit Drehung und Standhoehe.
    *
@@ -227,19 +234,33 @@ export class BuildingSystem {
     let suggestedRotation: number | null = null;
     // Runterbauen: das Teil haengt eine Etage tiefer an der Kante.
     let descend = false;
-    // Standhoehe aus der Rampen-Kette (sonst aus Gelaende/Spielerebene)
-    let snappedBaseY: number | undefined;
+    // Standhoehe aus der Platzierung (sonst aus Gelaende/Spielerebene)
+    let placementBaseY: number | undefined;
     if (aim) {
-      const snapped = snapBuildTarget(request.type, aim, options.aimDistance, {
-        rampLevelAt: (gridX, gridZ) => this.rampLevelAt(gridX, gridZ),
-        rampAt: (gridX, gridZ) => this.rampAt(gridX, gridZ),
+      // Dieselbe Funktion wie die Vorschau des Clients - eine Wahrheit.
+      const placement = computeBuildPlacement({
+        type: request.type,
+        aim,
+        pieceAt: (x, y, z) => {
+          const piece = this.pieceAtCell(x, y, z);
+          return piece
+            ? {
+                type: piece.type,
+                gridY: piece.gridY,
+                rotationY: piece.rotationY,
+                baseY: piece.baseY,
+              }
+            : null;
+        },
+        groundY: (x, z) =>
+          this.terrain ? pieceGroundHeight(this.terrain, request.type, x, z, 0) : 0,
       });
-      gridX = snapped.gridX;
-      gridY = snapped.gridY;
-      gridZ = snapped.gridZ;
-      suggestedRotation = snapped.rotationY;
-      descend = snapped.descend;
-      snappedBaseY = snapped.baseY;
+      gridX = placement.gridX;
+      gridY = placement.gridY;
+      gridZ = placement.gridZ;
+      suggestedRotation = placement.rotationY;
+      descend = placement.descend;
+      placementBaseY = placement.baseY;
     }
 
     if (!isGridInsideArena(gridX, gridY, gridZ)) return { ok: false, reason: 'ausserhalb' };
@@ -255,7 +276,7 @@ export class BuildingSystem {
     // des Spielers (runterbauen vom Turm oder von der Mauer).
     const feetY = aim ? (descend ? aim.feetY - GRID_SIZE : aim.feetY) : undefined;
     const baseY =
-      snappedBaseY ?? this.baseOffsetAt(gridX, gridZ, gridY, request.type, rotationY, feetY);
+      placementBaseY ?? this.baseOffsetAt(gridX, gridZ, gridY, request.type, rotationY, feetY);
 
     // Niemand baut sich (oder einen Mitspieler) in die eigene Kapsel ein: eine
     // Platte ueber dem Kopf oder im Koerper klemmt die Figur fest. Die Probe

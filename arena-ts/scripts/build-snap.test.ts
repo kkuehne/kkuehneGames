@@ -24,6 +24,11 @@ import {
   supportProbePoints,
 } from '../shared/building/BuildSupport.ts';
 import {
+  computeBuildPlacement,
+  type PlacementPiece,
+} from '../shared/building/BuildPlacement.ts';
+import type { BuildPieceType } from '../shared/building/BuildingConfig.ts';
+import {
   BUILD_AIM_DISTANCE,
   BUILD_AIM_TRUST_RADIUS,
   FLOOR_LOOK_UP_DEG,
@@ -395,6 +400,101 @@ console.log('');
 }
 
 console.log('');
+console.log('Bau-Platzierung: Boden -> Rampe hoch -> Boden -> Rampe runter -> Boden + Wand');
+console.log('');
+
+{
+  // Flaches Raster (Gelaende 0): dann muessen alle Kanten exakt auf
+  // Vielfachen von 4 m liegen - auf den Millimeter.
+  const world = new Map<string, PlacementPiece>();
+  const pieceAt = (gridX: number, gridY: number, gridZ: number) =>
+    world.get(`${gridX},${gridY},${gridZ}`) ?? null;
+
+  const build = (type: BuildPieceType, feetX: number, feetY: number, feetZ: number, pitchDeg: number) => {
+    const placement = computeBuildPlacement({
+      type,
+      aim: { feetX, feetY, feetZ, yaw: 0, pitchUp: (pitchDeg * Math.PI) / 180 },
+      pieceAt,
+      groundY: () => 0,
+    });
+    world.set(`${placement.gridX},${placement.gridY},${placement.gridZ}`, {
+      type,
+      gridY: placement.gridY,
+      rotationY: placement.rotationY,
+      baseY: placement.baseY,
+    });
+    return placement;
+  };
+
+  const mm = (value: number) => Math.round(value * 1000) / 1000;
+
+  // 1) Bodenplatte auf flachem Grund
+  const floor1 = build('floor', 0, 0, 0, 0);
+  check(
+    'Boden: Zelle (0/-1, Etage 0), y 0 bis 0,3',
+    floor1.gridX === 0 && floor1.gridY === 0 && floor1.gridZ === -1 &&
+      mm(floor1.bottom) === 0 && mm(floor1.top) === 0.3,
+    `${floor1.gridX}/${floor1.gridY}/${floor1.gridZ} · ${mm(floor1.bottom)}..${mm(floor1.top)}`
+  );
+
+  // 2) Aufwaerts-Rampe von der Platte (Blick gerade): gleiche Etage
+  const rampUp = build('ramp', 0, 0.3, -4, 0);
+  check(
+    'Rampe hoch: Zelle (0/-2, Etage 0), y 0 bis 4, Drehung 0',
+    rampUp.gridX === 0 && rampUp.gridY === 0 && rampUp.gridZ === -2 &&
+      mm(rampUp.bottom) === 0 && mm(rampUp.top) === 4 &&
+      rampUp.rotationY === 0 && rampUp.rampDown === false,
+    `${rampUp.gridX}/${rampUp.gridY}/${rampUp.gridZ} · ${mm(rampUp.bottom)}..${mm(rampUp.top)} · r${rampUp.rotationY}`
+  );
+
+  // 3) Bodenplatte oben auf der Rampe: eine Etage hoeher, Unterkante = Oberkante
+  const floor2 = build('floor', 0, 2, -8, 0);
+  check(
+    'Boden oben: Zelle (0/-3, Etage 1), y 4 bis 4,3 (buendig)',
+    floor2.gridX === 0 && floor2.gridY === 1 && floor2.gridZ === -3 &&
+      mm(floor2.bottom) === 4 && mm(floor2.top) === 4.3,
+    `${floor2.gridX}/${floor2.gridY}/${floor2.gridZ} · ${mm(floor2.bottom)}..${mm(floor2.top)}`
+  );
+  check('die Platte schliesst exakt an die Rampenoberkante an', mm(floor2.bottom) === mm(rampUp.top));
+
+  // 4) Abwaerts-Rampe von der Platte (Blick nach unten): eine Etage tiefer,
+  //    Oberkante buendig an der Platte
+  const rampDown = build('ramp', 0, 4.3, -12, -30);
+  check(
+    'Rampe runter: Zelle (0/-4, Etage 0), y 0 bis 4, Drehung 180',
+    rampDown.gridX === 0 && rampDown.gridY === 0 && rampDown.gridZ === -4 &&
+      mm(rampDown.bottom) === 0 && mm(rampDown.top) === 4 &&
+      rampDown.rotationY === 180 && rampDown.rampDown === true,
+    `${rampDown.gridX}/${rampDown.gridY}/${rampDown.gridZ} · ${mm(rampDown.bottom)}..${mm(rampDown.top)} · r${rampDown.rotationY}`
+  );
+  check('ihre Oberkante liegt auf der Plattenebene', mm(rampDown.top) === mm(floor2.bottom));
+
+  // 5) Bodenplatte am Rampenfuss: gleiche Etage, buendig
+  const floor3 = build('floor', 0, 0.3, -16, -30);
+  check(
+    'Boden unten: Zelle (0/-5, Etage 0), y 0 bis 0,3',
+    floor3.gridX === 0 && floor3.gridY === 0 && floor3.gridZ === -5 &&
+      mm(floor3.bottom) === 0 && mm(floor3.top) === 0.3,
+    `${floor3.gridX}/${floor3.gridY}/${floor3.gridZ} · ${mm(floor3.bottom)}..${mm(floor3.top)}`
+  );
+
+  // 6) Wand von der Platte: Vorderkante der Etage, quer zum Blick
+  const wall = build('wall', 0, 0.3, -20, 0);
+  check(
+    'Wand: Zelle (0/-6, Etage 0), y 0 bis 4, Drehung 90',
+    wall.gridX === 0 && wall.gridY === 0 && wall.gridZ === -6 &&
+      mm(wall.bottom) === 0 && mm(wall.top) === 4 && wall.rotationY === 90,
+    `${wall.gridX}/${wall.gridY}/${wall.gridZ} · ${mm(wall.bottom)}..${mm(wall.top)} · r${wall.rotationY}`
+  );
+
+  // Alle Unterkanten liegen exakt auf dem 4-m-Raster (bzw. der Plattenebene).
+  const allOnGrid = [floor1, rampUp, floor2, rampDown, floor3, wall].every(
+    (placement) => Math.abs(placement.bottom - Math.round(placement.bottom)) < 0.001
+  );
+  check('alle Unterkanten liegen auf ganzen Metern (kein Versatz)', allOnGrid);
+}
+
+console.log('');
 console.log('Bau-Snapping: Reihe ohne Luecken (genau eine Zelle voraus)');
 console.log('');
 
@@ -566,7 +666,13 @@ const cases = [
 for (const entry of cases) {
   const system = new BuildingSystem();
   const aimData = aim(entry.feetY, entry.pitch);
-  const clientTarget = snapBuildTarget('floor', aimData);
+  // Client-Vorschau: dieselbe Funktion, dieselben Eingaben (leere Welt)
+  const clientTarget = computeBuildPlacement({
+    type: 'floor',
+    aim: aimData,
+    pieceAt: () => null,
+    groundY: () => 0,
+  });
 
   // Der Client schickt absichtlich ein falsches Feld mit - der Server ignoriert es
   const result = system.place('tester', {

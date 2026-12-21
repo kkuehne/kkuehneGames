@@ -18,6 +18,10 @@ import {
   type BuildAim,
   type BuildNeighbourhood,
 } from '@arena/shared/building/BuildSnapping';
+import {
+  computeBuildPlacement,
+  type PlacementPiece,
+} from '@arena/shared/building/BuildPlacement';
 import { pieceGroundHeight, type TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
 
 /** Schluessel der zuletzt gewaehlten Bauteil-Art im Browser-Speicher. */
@@ -41,6 +45,11 @@ export interface BuildTarget {
   descend: boolean;
   /** Blickdaten, mit denen dieses Feld gerechnet wurde (fuer die Baunachricht) */
   aim: BuildAim;
+}
+
+/** Was steht in einer Zelle? (fuer das Andocken an das Bauteil unter mir) */
+export interface BuildPlacementContext {
+  pieceAt?: (gridX: number, gridY: number, gridZ: number) => PlacementPiece | null;
 }
 
 /** So lange bleibt eine frisch gebaute Zelle (und die Etage darueber) gesperrt. */
@@ -366,42 +375,32 @@ export class BuildController {
     pitch = 0,
     /** Bau-Reichweite in Metern (Bau-Rucksack: +2 m) */
     reach: number = BUILD_AIM_DISTANCE,
-    /** Rampen in der Naehe (fuer das Einrasten am oberen Rampenende) */
-    neighbourhood?: BuildNeighbourhood
+    /** Was steht in den Zellen? (fuer das Andocken ans Bauteil unter mir) */
+    context?: BuildPlacementContext
   ): BuildTarget {
     const aim = this.computeAim(position, yaw, pitch);
-    const snapped = snapBuildTarget(this.pieceType, aim, reach, neighbourhood);
-    // Fuer die naechste Berechnung merken (Raster-Hysterese)
-    this.lastCell = { gridX: snapped.gridX, gridZ: snapped.gridZ };
-    // Das Einrasten bringt die Drehung mit: Wand quer, Rampe in Lauf- oder
-    // Fallrichtung. Ohne Vorschlag bleibt es bei 0 (Boden).
-    const rotationY = normalizeRotation(snapped.rotationY ?? 0);
-    // Standhoehe **innerhalb** der Etage: die Etage selbst steckt schon in
-    // `gridY`. Gebaut wird auf dem hoeheren von Gelaende und Spielerebene -
-    // so sitzt das Teil auf Plateaus und auf eigenen Bauwerken satt auf.
-    const groundY = this.terrain
-      ? pieceGroundHeight(this.terrain, this.pieceType, snapped.gridX, snapped.gridZ, rotationY)
-      : 0;
-    // Runterbauen: das Teil haengt an der Kante des Spielers - seine Oberkante
-    // (bei der Rampe die hohe Kante) endet genau auf dessen Ebene. Sonst
-    // haengt es am Turm in der Luft und man kommt nicht runter. Am Gelaende
-    // (Kante mit Boden darunter) gewinnt der Boden, weil `max` ihn nimmt.
-    const standY = snapped.descend
-      ? Math.max(groundY, position.y - GRID_SIZE)
-      : position.y;
-    // Die Rampen-Kette bringt ihre Standhoehe mit (buendig auf der vorigen
-    // Rampe); sonst gilt Gelaende bzw. Spielerebene.
-    const baseY = snapped.baseY ?? buildBaseOffset(snapped.gridY, groundY, standY);
+
+    // Die eine Wahrheit: dieselbe Funktion benutzt der Server.
+    const placement = computeBuildPlacement({
+      type: this.pieceType,
+      aim,
+      pieceAt: context?.pieceAt,
+      groundY: this.terrain
+        ? (gridX, gridZ) => pieceGroundHeight(this.terrain!, this.pieceType, gridX, gridZ, 0)
+        : undefined,
+    });
+
+    this.lastCell = { gridX: placement.gridX, gridZ: placement.gridZ };
 
     return {
-      gridX: snapped.gridX,
-      gridY: snapped.gridY,
-      gridZ: snapped.gridZ,
-      rotationY,
-      baseY,
-      insideArena: snapped.insideArena,
-      rampDown: snapped.rampDown,
-      descend: snapped.descend,
+      gridX: placement.gridX,
+      gridY: placement.gridY,
+      gridZ: placement.gridZ,
+      rotationY: placement.rotationY,
+      baseY: placement.baseY,
+      insideArena: placement.insideArena,
+      rampDown: placement.rampDown,
+      descend: placement.descend,
       aim,
     };
   }
