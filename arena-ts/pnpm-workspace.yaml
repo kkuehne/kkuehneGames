@@ -3,6 +3,12 @@ packages:
   - server
   - client
 
+# Smart App Control blockiert die native Rollup-DLL der Version 4.71.1
+# (unbekannter Datei-Hash). 4.71.0 ist derselbe Stand ohne den Patch und wird
+# freigegeben - so bleibt Vite bei der schnellen nativen Build-Variante.
+overrides:
+  rollup: 4.71.0
+
 # pnpm 11 fragt Build-Skripte explizit frei (Map statt Liste).
 # esbuild braucht sein Postinstall fuer die Plattform-Binary.
 # (Aendern mit: pnpm approve-builds)
