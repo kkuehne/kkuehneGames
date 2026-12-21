@@ -10,9 +10,12 @@
 import {
   FLOOR_THICKNESS,
   GRID_HEIGHT,
+  GRID_LIMIT_Y,
   GRID_SIZE,
+  MAX_BUILD_HEIGHT,
   gridBase,
   gridCenter,
+  isGridInsideArena,
 } from '../shared/building/BuildingConfig.ts';
 import {
   SUPPORT_OVERLAP_TOLERANCE,
@@ -143,6 +146,111 @@ console.log('');
     'bei -24 Grad fuehrt sie noch nach oben (eigene Etage)',
     shallow.gridY === 2 && shallow.descend === false && shallow.rampDown === false,
     `${shallow.gridY} / descend ${shallow.descend}`
+  );
+}
+
+console.log('');
+console.log('Bau-Snapping: Rampen-Kette (aufwaerts 0-1-2, abwaerts 3-2-1)');
+console.log('');
+
+{
+  // Kleine Welt: hoechstens eine Rampe je Saeule, mit Etage/Drehung/Standhoehe
+  type ChainRamp = { level: number; rotationY: number; baseY: number };
+  const world = new Map<string, ChainRamp>();
+  const put = (gridX: number, gridZ: number, level: number, rotationY: number, baseY = 0) => {
+    world.set(`${gridX},${gridZ}`, { level, rotationY, baseY });
+  };
+
+  const neighbourhood = {
+    rampLevelAt: (gridX: number, gridZ: number) => world.get(`${gridX},${gridZ}`)?.level ?? null,
+    rampAt: (gridX: number, gridZ: number) => world.get(`${gridX},${gridZ}`) ?? null,
+  };
+  const query = {
+    hasPiece: (gridX: number, gridY: number, gridZ: number) =>
+      world.get(`${gridX},${gridZ}`)?.level === gridY,
+    groundY: () => 0,
+  };
+
+  // --- Aufwaerts: 0 -> 1 -> 2 ---------------------------------------------
+  put(0, 0, 0, 0); // Rampe Etage 0, hoch nach -Z
+  const up1 = snapBuildTarget('ramp', aim(3, 0), undefined, neighbourhood);
+
+  check(
+    'Kette hoch: aus Etage 0 wird Etage 1',
+    up1.gridY === 1 && up1.gridZ === -1 && up1.descend === false,
+    `${up1.gridX}/${up1.gridY}/${up1.gridZ}`
+  );
+  check(
+    'ihre Unterkante liegt buendig auf der alten Rampe',
+    up1.baseY === 0 && gridBase(up1.gridY) + (up1.baseY ?? 0) === gridBase(0) + 4,
+    `baseY ${up1.baseY}`
+  );
+  check(
+    'Stuetzpunkt ist die Kante der alten Rampe',
+    findSupport('ramp', up1.gridX, up1.gridY, up1.gridZ, query) === 'corner',
+    supportLabel(findSupport('ramp', up1.gridX, up1.gridY, up1.gridZ, query))
+  );
+
+  put(0, -1, 1, 0); // zweite Rampe Etage 1
+  const up2 = snapBuildTarget('ramp', aim(7, 0, 0, -4), undefined, neighbourhood);
+
+  check(
+    'Kette hoch: aus Etage 1 wird Etage 2',
+    up2.gridY === 2 && up2.gridZ === -2,
+    `${up2.gridX}/${up2.gridY}/${up2.gridZ}`
+  );
+  check(
+    'auch dort traegt die Kante',
+    findSupport('ramp', up2.gridX, up2.gridY, up2.gridZ, query) === 'corner'
+  );
+
+  // --- Abwaerts: 3 -> 2 -> 1 ---------------------------------------------
+  put(0, -1, 3, 180); // Abwaerts-Rampe Etage 3
+  const down1 = snapBuildTarget('ramp', aim(12.5, -30, 0, -4), undefined, neighbourhood);
+
+  check(
+    'Kette runter: aus Etage 3 wird Etage 2',
+    down1.gridY === 2 && down1.descend === true && down1.rampDown === true,
+    `${down1.gridX}/${down1.gridY}/${down1.gridZ}`
+  );
+  check(
+    'ihre Oberkante liegt buendig an der alten Rampe',
+    down1.baseY === 0 && gridBase(down1.gridY) + (down1.baseY ?? 0) + 4 === gridBase(3),
+    `baseY ${down1.baseY}`
+  );
+  check('und sie zeigt um 180 Grad vom Spieler weg', down1.rotationY === 180, String(down1.rotationY));
+  check(
+    'Stuetzpunkt ist die haengende Kante',
+    findSupport('ramp', down1.gridX, down1.gridY, down1.gridZ, { ...query, hanging: true }) ===
+      'corner',
+    supportLabel(
+      findSupport('ramp', down1.gridX, down1.gridY, down1.gridZ, { ...query, hanging: true })
+    )
+  );
+
+  put(0, -2, 2, 180); // zweite Abwaerts-Rampe Etage 2
+  const down2 = snapBuildTarget('ramp', aim(8.5, -30, 0, -8), undefined, neighbourhood);
+
+  check(
+    'Kette runter: aus Etage 2 wird Etage 1',
+    down2.gridY === 1 && down2.gridZ === -3 && down2.descend === true,
+    `${down2.gridX}/${down2.gridY}/${down2.gridZ}`
+  );
+  check(
+    'auch dort traegt die haengende Kante',
+    findSupport('ramp', down2.gridX, down2.gridY, down2.gridZ, { ...query, hanging: true }) ===
+      'corner'
+  );
+
+  // --- Bauhoehe -----------------------------------------------------------
+  check(
+    'Bauhoehe erlaubt mindestens 80 m (20 Etagen)',
+    MAX_BUILD_HEIGHT >= 80 && GRID_LIMIT_Y >= 20,
+    `${MAX_BUILD_HEIGHT} m / ${GRID_LIMIT_Y} Etagen`
+  );
+  check(
+    'Etage 20 ist im Baubereich, Etage 21 nicht',
+    isGridInsideArena(0, 20, 0) === true && isGridInsideArena(0, 21, 0) === false
   );
 }
 

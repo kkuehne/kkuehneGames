@@ -2230,6 +2230,20 @@ export class GameApp {
   private buildNeighbourhood() {
     return {
       rampLevelAt: (gridX: number, gridZ: number) => this.buildingView.rampLevelAt(gridX, gridZ),
+      // Rampe in der Zelle mit Drehung und Standhoehe (fuer die Rampen-Kette)
+      rampAt: (gridX: number, gridZ: number) => {
+        const buildings = this.network?.state?.buildings;
+        if (!buildings) return null;
+
+        let found: { level: number; rotationY: number; baseY: number } | null = null;
+        for (const piece of buildings.values()) {
+          if (piece.type !== 'ramp' || piece.gridX !== gridX || piece.gridZ !== gridZ) continue;
+          if (found === null || piece.gridY > found.level) {
+            found = { level: piece.gridY, rotationY: piece.rotationY, baseY: piece.baseY };
+          }
+        }
+        return found;
+      },
     };
   }
 

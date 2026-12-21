@@ -364,3 +364,24 @@ einzeln X und Z – man bleibt also nicht hart an einer Kante hängen.
 
 Die Höhe wird ausserhalb der Grundfläche auf die Kante geklemmt und **nicht**
 fortgeschrieben – daneben steht man auf dem Boden, nicht auf der verlängerten Schräge.
+
+## Rampen-Kette (beliebig viele Etagen)
+
+Steht der Spieler **auf einer Rampe** und baut die nächste, setzt sie bündig an
+der vorigen an — aufwärts wie abwärts, ohne Lücke:
+
+| Blick | Bedingung | Ergebnis |
+| --- | --- | --- |
+| nicht nach unten (≥ −15°, `RAMP_CHAIN_UP_DEG`) | steht auf der **oberen Hälfte** einer Aufwärts-Rampe (Etage `L`) | neue Rampe auf **`L + 1`** in der nächsten Zelle in Blickrichtung; Unterkante = Oberkante der alten |
+| nach unten (< −25°, `RAMP_DESCEND_DEG`) | steht auf der **unteren Hälfte** einer Abwärts-Rampe (Etage `L`) | neue, um 180° gedrehte Rampe auf **`L − 1`**; Oberkante = Unterkante der alten |
+
+Beide übernehmen die **Standhöhe** der alten Rampe (`baseY`), damit die Kette
+auch auf Hügeln und Decks lückenlos bleibt. Die Zielzelle ist immer die
+**nächste Zelle in Blickrichtung** (bzw. in der Zug-Richtung), nicht das
+3,8-m-Ziel — so rutscht keine Rampe in die eigene Zelle.
+
+Der Stützpunkt passt dazu: aufwärts trägt die **Kante der Rampe darunter**
+(`corner`), abwärts die **hängende Kante** der Rampe darüber (`hanging`).
+
+**Bauhöhe:** `MAX_BUILD_HEIGHT = 80` m = **20 Etagen** (`GRID_LIMIT_Y`). Höher
+lehnt der Server mit `ausserhalb` ab.

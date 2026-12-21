@@ -368,7 +368,9 @@ export class BuildController {
     const standY = snapped.descend
       ? Math.max(groundY, position.y - GRID_SIZE)
       : position.y;
-    const baseY = buildBaseOffset(snapped.gridY, groundY, standY);
+    // Die Rampen-Kette bringt ihre Standhoehe mit (buendig auf der vorigen
+    // Rampe); sonst gilt Gelaende bzw. Spielerebene.
+    const baseY = snapped.baseY ?? buildBaseOffset(snapped.gridY, groundY, standY);
 
     return {
       gridX: snapped.gridX,

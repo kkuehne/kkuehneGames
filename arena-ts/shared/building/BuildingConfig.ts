@@ -106,7 +106,15 @@ export const BUILD_PIECE_SNAP_MS = 80;
 export const GRID_CELLS_HALF = Math.floor(WORLD.halfSize / GRID_SIZE);
 /** Hoechster Feldindex in +X/+Z */
 export const GRID_LIMIT_XZ = GRID_CELLS_HALF - 1;
-export const GRID_LIMIT_Y = 7;
+
+/**
+ * Hoechste Bauhoehe ueber dem Nullniveau (Meter).
+ *
+ * 80 m sind **20 Etagen** - genug fuer Tuerme und lange Rampen-Ketten. Frueher
+ * waren es 7 Etagen (28 m); jede groessere Konstruktion galt als "ausserhalb".
+ */
+export const MAX_BUILD_HEIGHT = 80;
+export const GRID_LIMIT_Y = Math.floor(MAX_BUILD_HEIGHT / GRID_HEIGHT);
 
 export interface GridPosition {
   gridX: number;

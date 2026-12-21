@@ -184,6 +184,28 @@ export class BuildingSystem {
     return best;
   }
 
+  /**
+   * Rampe in dieser Saeule mit Drehung und Standhoehe.
+   *
+   * Fuer die Rampen-Kette: die naechste Rampe setzt buendig an ihrer Ober-
+   * bzw. Unterkante an (dieselbe Abfrage macht der Client).
+   */
+  public rampAt(
+    gridX: number,
+    gridZ: number
+  ): { level: number; rotationY: number; baseY: number } | null {
+    let found: { level: number; rotationY: number; baseY: number } | null = null;
+
+    for (const piece of this.pieces.values()) {
+      if (piece.type !== 'ramp' || piece.gridX !== gridX || piece.gridZ !== gridZ) continue;
+      if (found === null || piece.gridY > found.level) {
+        found = { level: piece.gridY, rotationY: piece.rotationY, baseY: piece.baseY };
+      }
+    }
+
+    return found;
+  }
+
   /** Baut ein Bauteil, wenn Raster frei und innerhalb der Arena. */
   public place(ownerId: string, request: BuildRequest, options: BuildOptions = {}): BuildResult {
     if (!request || !isBuildPieceType(request.type)) return { ok: false, reason: 'unbekannter-typ' };
@@ -205,15 +227,19 @@ export class BuildingSystem {
     let suggestedRotation: number | null = null;
     // Runterbauen: das Teil haengt eine Etage tiefer an der Kante.
     let descend = false;
+    // Standhoehe aus der Rampen-Kette (sonst aus Gelaende/Spielerebene)
+    let snappedBaseY: number | undefined;
     if (aim) {
       const snapped = snapBuildTarget(request.type, aim, options.aimDistance, {
         rampLevelAt: (gridX, gridZ) => this.rampLevelAt(gridX, gridZ),
+        rampAt: (gridX, gridZ) => this.rampAt(gridX, gridZ),
       });
       gridX = snapped.gridX;
       gridY = snapped.gridY;
       gridZ = snapped.gridZ;
       suggestedRotation = snapped.rotationY;
       descend = snapped.descend;
+      snappedBaseY = snapped.baseY;
     }
 
     if (!isGridInsideArena(gridX, gridY, gridZ)) return { ok: false, reason: 'ausserhalb' };
@@ -228,7 +254,8 @@ export class BuildingSystem {
     // nimmt eine Etage tiefer an und haengt mit der hohen Kante an der Ebene
     // des Spielers (runterbauen vom Turm oder von der Mauer).
     const feetY = aim ? (descend ? aim.feetY - GRID_SIZE : aim.feetY) : undefined;
-    const baseY = this.baseOffsetAt(gridX, gridZ, gridY, request.type, rotationY, feetY);
+    const baseY =
+      snappedBaseY ?? this.baseOffsetAt(gridX, gridZ, gridY, request.type, rotationY, feetY);
 
     // Niemand baut sich (oder einen Mitspieler) in die eigene Kapsel ein: eine
     // Platte ueber dem Kopf oder im Koerper klemmt die Figur fest. Die Probe

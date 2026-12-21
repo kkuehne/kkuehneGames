@@ -19,6 +19,7 @@ import { CAMERA } from '../config/GameConfig';
 import {
   GRID_SIZE,
   GRID_HEIGHT,
+  gridBase,
   isGridInsideArena,
   worldToGrid,
   worldToGridHeight,
@@ -62,6 +63,14 @@ export const RAMP_DOWN_DEG = 30;
 export const RAMP_DESCEND_DEG = 25;
 
 /**
+ * Bis zu diesem Blick nach unten gilt "ich baue weiter hoch" (Grad).
+ *
+ * Wer auf der oberen Haelfte einer Aufwaerts-Rampe steht und nicht deutlich
+ * nach unten schaut, will die naechste Rampe darueber setzen.
+ */
+export const RAMP_CHAIN_UP_DEG = 15;
+
+/**
  * So nah muss der Spieler an der Rampenoberkante stehen, damit eine Bodenplatte
  * ueber der Rampe auf der naechsten Etage einrastet (Meter).
  */
@@ -80,6 +89,7 @@ const STEEP_DOWN_RAD = FLOOR_STEEP_DOWN_DEG * DEG;
 const LOOK_UP_RAD = FLOOR_LOOK_UP_DEG * DEG;
 const RAMP_DOWN_RAD = RAMP_DOWN_DEG * DEG;
 const RAMP_DESCEND_RAD = RAMP_DESCEND_DEG * DEG;
+const RAMP_CHAIN_UP_RAD = RAMP_CHAIN_UP_DEG * DEG;
 const HALF_PI = Math.PI / 2;
 
 export interface BuildAim {
@@ -144,6 +154,12 @@ export interface SnappedBuildTarget {
    * (Runterbauen vom Turm oder von der Mauer). Gilt fuer alle Bauteile.
    */
   descend: boolean;
+  /**
+   * Standhoehe **innerhalb** der Etage, wenn das Einrasten sie selbst bestimmt
+   * (Rampen-Kette: die naechste Rampe sitzt buendig auf der vorigen).
+   * `undefined` = der Aufrufer rechnet sie aus Gelaende und Spielerebene.
+   */
+  baseY?: number;
   insideArena: boolean;
   /** 3D-Zielpunkt vor dem Einrasten (Augen + Blick * BUILD_AIM_DISTANCE) */
   aimX: number;
@@ -161,6 +177,16 @@ export interface SnappedBuildTarget {
 export interface BuildNeighbourhood {
   /** Etage einer Rampe in dieser Zelle (null = keine Rampe) */
   rampLevelAt?: (gridX: number, gridZ: number) => number | null;
+  /**
+   * Rampe in dieser Zelle mit Drehung und Standhoehe.
+   *
+   * Fuer die Rampen-Kette: steht der Spieler auf einer Rampe, setzt die
+   * naechste Rampe buendig an ihrer Ober- bzw. Unterkante an.
+   */
+  rampAt?: (
+    gridX: number,
+    gridZ: number
+  ) => { level: number; rotationY: number; baseY: number } | null;
 }
 
 /** Augenhoehe ueber den Fuessen - fuer Client und Server derselbe Wert. */
@@ -297,6 +323,67 @@ export function dominantBuildDirection(yaw: number): { x: number; z: number } {
 }
 
 /**
+ * Rampen-Kette: die naechste Rampe buendig an der vorigen.
+ *
+ * Steht der Spieler auf einer Rampe, setzt die naechste Rampe in der naechsten
+ * Rasterzelle in Blickrichtung an - **aufwaerts** eine Etage hoeher (Unterkante
+ * = Oberkante der alten Rampe), **abwaerts** eine Etage tiefer (Oberkante =
+ * Unterkante der alten). Die Standhoehe der alten Rampe wird uebernommen,
+ * damit die Kette auf jedem Gelaende lueckenlos bleibt.
+ */
+function rampChain(
+  neighbourhood: BuildNeighbourhood | undefined,
+  aim: BuildAim,
+  yaw: number,
+  pitchUp: number,
+  feetCell: { gridX: number; gridZ: number },
+  wantsDown: boolean
+): {
+  gridX: number;
+  gridY: number;
+  gridZ: number;
+  rotationY: number;
+  baseY: number;
+  descend: boolean;
+} | null {
+  const ramp = neighbourhood?.rampAt?.(feetCell.gridX, feetCell.gridZ);
+  if (!ramp) return null;
+
+  // "Obere Haelfte" der Rampe: ueber der Mitte ihrer Etage
+  const upperHalf = aim.feetY >= gridBase(ramp.level) + GRID_SIZE / 2;
+  const direction =
+    aim.strokeDirection && (aim.strokeDirection.x !== 0 || aim.strokeDirection.z !== 0)
+      ? aim.strokeDirection
+      : dominantBuildDirection(yaw);
+
+  // Aufwaerts: nicht (deutlich) nach unten geschaut und oben auf der Rampe
+  if (!wantsDown && pitchUp >= -RAMP_CHAIN_UP_RAD && upperHalf) {
+    return {
+      gridX: feetCell.gridX + direction.x,
+      gridZ: feetCell.gridZ + direction.z,
+      gridY: ramp.level + 1,
+      rotationY: rampUpRotation(yaw),
+      baseY: ramp.baseY,
+      descend: false,
+    };
+  }
+
+  // Abwaerts: steil nach unten geschaut und unten auf der Rampe
+  if (wantsDown && pitchUp < -RAMP_DESCEND_RAD && !upperHalf && ramp.level - 1 >= 0) {
+    return {
+      gridX: feetCell.gridX + direction.x,
+      gridZ: feetCell.gridZ + direction.z,
+      gridY: ramp.level - 1,
+      rotationY: rampDownRotation(yaw),
+      baseY: ramp.baseY,
+      descend: true,
+    };
+  }
+
+  return null;
+}
+
+/**
  * Bodenplatte ueber dem oberen Rampenende.
  *
  * Steht der Spieler oben auf einer Rampe (Feld der Fuesse), gehoert die Platte
@@ -374,6 +461,8 @@ export function snapBuildTarget(
   let rotationY: number | null = null;
   let rampDown = false;
   let descend = false;
+  /** Standhoehe aus dem Einrasten (Rampen-Kette); sonst rechnet der Aufrufer */
+  let chainBaseY: number | undefined;
 
   // Steiler Blick nach unten: an der Kante wird runtergebaut. Unter Etage 0
   // gibt es nichts - dort bleibt es beim normalen Ziel.
@@ -424,7 +513,32 @@ export function snapBuildTarget(
     gridX = worldToGrid(targetX);
     gridZ = worldToGrid(targetZ);
 
-    if (descending) {
+    // Rampen-Kette: steht der Spieler auf einer Rampe, dockt die naechste
+    // buendig darueber (aufwaerts) bzw. darunter (abwaerts) an.
+    const chain =
+      pieceType === 'ramp'
+        ? rampChain(
+            neighbourhood,
+            aim,
+            yaw,
+            pitchUp,
+            { gridX: worldToGrid(aim.feetX), gridZ: worldToGrid(aim.feetZ) },
+            aim.descend ?? descending
+          )
+        : null;
+
+    if (chain) {
+      gridX = chain.gridX;
+      gridZ = chain.gridZ;
+      gridY = chain.gridY;
+      rotationY = chain.rotationY;
+      descend = chain.descend;
+      chainBaseY = chain.baseY;
+      rampDown = chain.descend;
+      // Die Kette bestimmt Zelle und Etage - Hysterese waere hier falsch
+      targetX = gridX * GRID_SIZE;
+      targetZ = gridZ * GRID_SIZE;
+    } else if (descending) {
       // Abbruchkante: das Teil haengt eine Etage tiefer. Eine Rampe fuehrt
       // dabei mit der hohen Kante zum Spieler hinunter.
       gridY = feetLevelOf(aim.feetY) - 1;
@@ -459,6 +573,7 @@ export function snapBuildTarget(
     rotationY,
     rampDown,
     descend,
+    baseY: chainBaseY,
     insideArena: isGridInsideArena(gridX, gridY, gridZ),
     aimX,
     aimY,
