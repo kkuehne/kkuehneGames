@@ -430,6 +430,62 @@ function rampChain(
 }
 
 /**
+ * Bodenplatte am Ende einer Rampe: buendig oben bzw. unten anschliessen.
+ *
+ * Steht der Spieler auf einer Rampe und hat eine **Bodenplatte** gewaehlt,
+ * rastet sie deterministisch an das Ende, zu dem er schaut:
+ *
+ * - Blick nach vorn (>= -15 Grad): hinter die **hohe** Kante, eine Etage
+ *   hoeher - die Platte schliesst an die Oberkante der Aufwaerts-Rampe an.
+ * - Blick nach unten (< -20 Grad): hinter die **niedrige** Kante, auf derselben
+ *   Etage - die Platte schliesst an die Unterkante der Abwaerts-Rampe an.
+ *
+ * In beiden Faellen muss der Spieler mindestens `RAMP_CHAIN_PROGRESS` (35 %)
+ * von diesem Ende weg sein, damit die Kette erst auf der Rampe greift.
+ */
+function floorAtRampEnd(
+  neighbourhood: BuildNeighbourhood | undefined,
+  aim: BuildAim,
+  pitchUp: number,
+  feetCell: { gridX: number; gridZ: number }
+): { gridX: number; gridY: number; gridZ: number; baseY: number } | null {
+  const ramp = neighbourhood?.rampAt?.(feetCell.gridX, feetCell.gridZ);
+  if (!ramp) return null;
+
+  const centerX = gridCenter(feetCell.gridX);
+  const centerZ = gridCenter(feetCell.gridZ);
+  const high = rampHighDirection(ramp.rotationY);
+  const highDistance = clamp(
+    GRID_SIZE / 2 - ((aim.feetX - centerX) * high.x + (aim.feetZ - centerZ) * high.z),
+    0,
+    GRID_SIZE
+  );
+  const minDistance = RAMP_CHAIN_PROGRESS * GRID_SIZE;
+
+  // Hoch: die Platte liegt hinter der hohen Kante, eine Etage hoeher
+  if (pitchUp >= -RAMP_CHAIN_UP_RAD && highDistance >= minDistance) {
+    return {
+      gridX: feetCell.gridX + high.x,
+      gridY: ramp.level + 1,
+      gridZ: feetCell.gridZ + high.z,
+      baseY: ramp.baseY,
+    };
+  }
+
+  // Runter: die Platte liegt hinter der niedrigen Kante, gleiche Etage
+  if (pitchUp < -RAMP_CHAIN_DOWN_RAD && GRID_SIZE - highDistance >= minDistance) {
+    return {
+      gridX: feetCell.gridX - high.x,
+      gridY: ramp.level,
+      gridZ: feetCell.gridZ - high.z,
+      baseY: ramp.baseY,
+    };
+  }
+
+  return null;
+}
+
+/**
  * Bodenplatte ueber dem oberen Rampenende.
  *
  * Steht der Spieler oben auf einer Rampe (Feld der Fuesse), gehoert die Platte
@@ -529,21 +585,40 @@ export function snapBuildTarget(
     targetZ = aimZ;
     gridX = worldToGrid(targetX);
     gridZ = worldToGrid(targetZ);
-    // Blick auf die eigenen Fuesse (eigene Zelle): dort wird keine Etage tiefer
-    // gebaut, sondern eine Platte auf Standhoehe - die verlaengert die
-    // Plattform bis zur naechsten Rasterlinie.
-    const ownCell =
-      gridX === worldToGrid(aim.feetX) && gridZ === worldToGrid(aim.feetZ);
-    descend = descending && !ownCell;
 
-    if (descend) {
-      // Runterbauen: die Platte haengt eine Etage tiefer an der Kante.
-      gridY = feetLevelOf(aim.feetY) - 1;
+    // Bodenplatte am Rampenende: deterministisch an Ober- bzw. Unterkante
+    const rampPlate = floorAtRampEnd(neighbourhood, aim, pitchUp, {
+      gridX: worldToGrid(aim.feetX),
+      gridZ: worldToGrid(aim.feetZ),
+    });
+
+    if (rampPlate) {
+      gridX = rampPlate.gridX;
+      gridY = rampPlate.gridY;
+      gridZ = rampPlate.gridZ;
+      chainBaseY = rampPlate.baseY;
+      rotationY = 0;
+      descend = false;
+      // Zelle steht fest - Hysterese waere hier falsch
+      targetX = gridX * GRID_SIZE;
+      targetZ = gridZ * GRID_SIZE;
     } else {
-      gridY = floorLevelForAim(pitchUp, aimY, aim.feetY);
+      // Blick auf die eigenen Fuesse (eigene Zelle): dort wird keine Etage
+      // tiefer gebaut, sondern eine Platte auf Standhoehe - die verlaengert
+      // die Plattform bis zur naechsten Rasterlinie.
+      const ownCell =
+        gridX === worldToGrid(aim.feetX) && gridZ === worldToGrid(aim.feetZ);
+      descend = descending && !ownCell;
 
-      const rampTop = rampTopFloorLevel(neighbourhood, aim, gridY);
-      if (rampTop !== null) gridY = rampTop;
+      if (descend) {
+        // Runterbauen: die Platte haengt eine Etage tiefer an der Kante.
+        gridY = feetLevelOf(aim.feetY) - 1;
+      } else {
+        gridY = floorLevelForAim(pitchUp, aimY, aim.feetY);
+
+        const rampTop = rampTopFloorLevel(neighbourhood, aim, gridY);
+        if (rampTop !== null) gridY = rampTop;
+      }
     }
   } else {
     // Waende und Rampen: waagerecht volle Reichweite, Hoehe = eigene Fussebene

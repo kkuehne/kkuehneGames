@@ -329,6 +329,72 @@ console.log('');
 }
 
 console.log('');
+console.log('Bau-Snapping: Bodenplatte am Rampenende (oben und unten)');
+console.log('');
+
+{
+  type PlateRamp = { level: number; rotationY: number; baseY: number };
+  const world = new Map<string, PlateRamp>();
+  const put = (gridX: number, gridZ: number, level: number, rotationY: number, baseY = 0) => {
+    world.set(`${gridX},${gridZ}`, { level, rotationY, baseY });
+  };
+
+  const neighbourhood = {
+    rampLevelAt: (gridX: number, gridZ: number) => world.get(`${gridX},${gridZ}`)?.level ?? null,
+    rampAt: (gridX: number, gridZ: number) => world.get(`${gridX},${gridZ}`) ?? null,
+  };
+  const query = {
+    hasPiece: (gridX: number, gridY: number, gridZ: number) =>
+      world.get(`${gridX},${gridZ}`)?.level === gridY,
+    groundY: () => 0,
+  };
+
+  // --- Oben an einer Aufwaerts-Rampe ------------------------------------
+  // Rampe Etage 0, hohe Kante nach -Z (Drehung 0). Der Spieler steht 3 m von
+  // der hohen Kante weg (progress 0,75) und blickt geradeaus.
+  put(0, 0, 0, 0);
+  const top = snapBuildTarget('floor', aim(3, 0, 0, 1), undefined, neighbourhood);
+
+  check(
+    'Platte am oberen Rampenende: eine Zelle weiter, eine Etage hoeher',
+    top.gridY === 1 && top.gridZ === -1 && top.gridX === 0,
+    `${top.gridX}/${top.gridY}/${top.gridZ}`
+  );
+  check(
+    'ihre Unterkante schliesst an die Oberkante der Rampe an',
+    gridBase(top.gridY) + (top.baseY ?? 0) === gridBase(0) + 4,
+    `${(gridBase(top.gridY) + (top.baseY ?? 0)).toFixed(2)} statt ${(gridBase(0) + 4).toFixed(2)}`
+  );
+  check(
+    'Stuetzpunkt ist die Rampenkante',
+    findSupport('floor', top.gridX, top.gridY, top.gridZ, query) === 'corner',
+    supportLabel(findSupport('floor', top.gridX, top.gridY, top.gridZ, query))
+  );
+
+  // --- Unten an einer Abwaerts-Rampe ------------------------------------
+  // Rampe Etage 3, hohe Kante nach +Z (Drehung 180) - gelaufen wird nach -Z.
+  // Der Spieler steht 1,5 m vor der niedrigen Kante und blickt nach unten.
+  put(0, 0, 3, 180);
+  const bottom = snapBuildTarget('floor', aim(12.5, -30, 0, -0.5), undefined, neighbourhood);
+
+  check(
+    'Platte am unteren Rampenende: eine Zelle weiter, gleiche Etage',
+    bottom.gridY === 3 && bottom.gridZ === -1 && bottom.gridX === 0,
+    `${bottom.gridX}/${bottom.gridY}/${bottom.gridZ}`
+  );
+  check(
+    'ihre Unterkante schliesst an die Unterkante der Rampe an',
+    gridBase(bottom.gridY) + (bottom.baseY ?? 0) === gridBase(3),
+    `${(gridBase(bottom.gridY) + (bottom.baseY ?? 0)).toFixed(2)} statt ${gridBase(3).toFixed(2)}`
+  );
+  check(
+    'auch dort traegt die Rampe (gleiche Etage daneben)',
+    findSupport('floor', bottom.gridX, bottom.gridY, bottom.gridZ, query) === 'neighbour',
+    supportLabel(findSupport('floor', bottom.gridX, bottom.gridY, bottom.gridZ, query))
+  );
+}
+
+console.log('');
 console.log('Bau-Snapping: Hysterese an der Rasterkante');
 console.log('');
 

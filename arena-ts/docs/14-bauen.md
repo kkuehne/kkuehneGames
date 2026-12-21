@@ -394,5 +394,20 @@ gilt die normale Blick-Projektion (Kante einer Bodenplatte).
 Der Stützpunkt passt dazu: aufwärts trägt die **Kante der Rampe darunter**
 (`corner`), abwärts die **hängende Kante** der Rampe darüber (`hanging`).
 
+### Bodenplatte am Rampenende
+
+Auch eine Bodenplatte dockt deterministisch an, wenn man auf einer Rampe steht
+(mindestens **35 %** von dem Ende weg, `RAMP_CHAIN_PROGRESS`):
+
+| Blick | Stelle | Zelle | Unterkante |
+| --- | --- | --- | --- |
+| nach vorn (≥ −15°) | oberes Ende der Aufwärts-Rampe | `(gridX + highX, gridY + 1, gridZ + highZ)` | = Oberkante der Rampe |
+| nach unten (< −20°) | unteres Ende der Abwärts-Rampe | `(gridX − highX, gridY, gridZ − highZ)` | = Unterkante der Rampe |
+
+`highX/highZ` ist dabei die Richtung der hohen Rampenkante
+(`rampHighDirection`). Die Platte übernimmt die Standhöhe der Rampe, sitzt also
+Kante an Kante — oben als Fortsetzung der Plattform, unten als Ablage am
+Rampenfuß.
+
 **Bauhöhe:** `MAX_BUILD_HEIGHT = 80` m = **20 Etagen** (`GRID_LIMIT_Y`). Höher
 lehnt der Server mit `ausserhalb` ab.
