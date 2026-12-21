@@ -33,6 +33,14 @@
           <button id="friendlyFireToggle" class="debug-toggle" type="button" aria-pressed="false">
             <span>Friendly Fire</span><strong id="friendlyFireState">aus</strong>
           </button>
+          <button
+            id="leaveRoom"
+            class="debug-toggle leave-room"
+            type="button"
+            title="Verbindung trennen und zurueck ins Start-/Lobby-Menue (ESC gibt die Maus frei)"
+          >
+            <span>Raum verlassen</span><strong>↩</strong>
+          </button>
         </section>
       </div>
 
@@ -154,7 +162,9 @@
         <p class="join-label">Wie heißt du?</p>
         <input id="joinName" type="text" maxlength="16" autocomplete="off" placeholder="Spielername" />
 
-        <!-- Spielmodus: jeder gegen jeden oder Team Blau gegen Team Rot -->
+        <!-- Spielmodus und Team: wie im gewohnten Startmenue, oben ueber dem
+             Charakter. Der Modus gilt beim Oeffnen eines eigenen Raums, die
+             Team-Wahl im Teammodus. -->
         <div class="join-look">
           <p class="join-label small">Spielmodus</p>
           <div id="modeChoices" class="choice-row" role="group" aria-label="Spielmodus"></div>
@@ -162,6 +172,9 @@
             <span class="choice-caption">Team</span>
             <div id="teamChoices" class="choice-row tight" role="group" aria-label="Team"></div>
           </div>
+          <p class="join-note">
+            Gilt beim Öffnen eines eigenen Raums - laufende Runden behalten ihren Modus.
+          </p>
         </div>
 
         <!-- Charakter-Auswahl: Skin, Akzentfarbe, Rucksack -->
@@ -178,9 +191,82 @@
           </div>
         </div>
 
-        <button id="joinButton">Arena betreten</button>
+        <!-- Lobby: laufende Räume, automatisch aktualisiert -->
+        <div class="join-look lobby-panel">
+          <div class="lobby-head">
+            <p class="join-label small">Laufende Räume</p>
+            <button id="roomRefresh" class="lobby-refresh" type="button" title="Raumliste jetzt neu laden">
+              ↻ Aktualisieren
+            </button>
+          </div>
+          <ul id="roomList" class="room-list" aria-label="Laufende Räume"></ul>
+          <p id="roomListEmpty" class="join-note hidden">
+            Kein offener Raum - öffne unten einen neuen oder nimm den Schnellstart.
+          </p>
+          <p id="roomListError" class="join-error hidden"></p>
+        </div>
+
+        <!-- Lobby: eigenen Raum öffnen -->
+        <div class="join-look lobby-panel">
+          <button id="createRoomToggle" class="lobby-toggle" type="button" aria-expanded="false">
+            <span>＋ Neuen Raum öffnen</span><strong>▾</strong>
+          </button>
+
+          <div id="createRoomForm" class="create-room hidden">
+            <label class="join-label small" for="newRoomName">Raumname</label>
+            <input
+              id="newRoomName"
+              type="text"
+              maxlength="28"
+              autocomplete="off"
+              placeholder="z. B. Kühnes Arena"
+            />
+
+            <p class="join-label small">Rundenmodus</p>
+            <div id="newRoomRound" class="choice-row" role="group" aria-label="Rundenmodus"></div>
+
+            <button
+              id="newRoomFriendly"
+              class="lobby-toggle small"
+              type="button"
+              aria-pressed="false"
+              title="Im Teammodus: Teamkameraden nehmen Schaden"
+            >
+              <span>Friendly Fire</span><strong id="newRoomFriendlyState">aus</strong>
+            </button>
+
+            <label class="join-label small" for="newRoomPassword">Passwort (optional)</label>
+            <input
+              id="newRoomPassword"
+              type="password"
+              maxlength="32"
+              autocomplete="new-password"
+              placeholder="leer = offener Raum"
+            />
+
+            <button id="createRoomButton" class="lobby-primary" type="button">
+              Raum erstellen &amp; betreten
+            </button>
+          </div>
+        </div>
+
+        <button id="joinButton">Schnellstart</button>
         <p id="joinError" class="join-error"></p>
         <p class="hint">Max. 16 Zeichen · wird gespeichert</p>
+      </div>
+
+      <!-- Passwort-Abfrage beim Beitritt in einen geschützten Raum -->
+      <div id="passwordDialog" class="hidden">
+        <div class="password-box">
+          <h2>Passwortgeschützter Raum</h2>
+          <p id="passwordRoomName" class="join-label"></p>
+          <input id="passwordInput" type="password" maxlength="32" autocomplete="off" placeholder="Raum-Passwort" />
+          <p id="passwordError" class="join-error"></p>
+          <div class="password-actions">
+            <button id="passwordCancel" type="button">Abbrechen</button>
+            <button id="passwordOk" type="button">Beitreten</button>
+          </div>
+        </div>
       </div>
     </div>
 

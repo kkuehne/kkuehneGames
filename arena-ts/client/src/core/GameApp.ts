@@ -93,6 +93,8 @@ import {
   normalizeGameMode,
   normalizeTeamChoice,
   normalizeTeamId,
+  teamCss,
+  teamName,
   type GameModeId,
   type TeamChoice,
 } from '@arena/shared/teams/TeamConfig';
@@ -203,6 +205,12 @@ export class GameApp {
   private spinHeld = false;
 
   private network: NetworkManager | null = null;
+  /** Startmenue mit Name, Charakter und Lobby-Browser */
+  private joinOverlay: JoinOverlay | null = null;
+  /** Wird aufgeloest, wenn der aktuelle Raum endet ("Raum verlassen", Abbruch) */
+  private endSession: (() => void) | null = null;
+  /** `?name=` springt nur beim ersten Durchlauf direkt in einen Raum */
+  private urlQuickStartUsed = false;
   private input: InputController | null = null;
 
   private readonly entities = new Map<string, PlayerEntity>();
@@ -234,6 +242,16 @@ export class GameApp {
   private moveSpeedRatio = 0;
 
   private localEntity: PlayerEntity | null = null;
+
+  /**
+   * Modus- und Team-Wahl aus dem Startmenue.
+   *
+   * Der Raum entscheidet, welcher Modus gilt - die Wahl gilt nur, wenn dieser
+   * Client den Raum erstellt. Weicht sie ab, sagt `announceRoomMode()` es
+   * einmal deutlich.
+   */
+  private joinChoice: { gameMode: GameModeId; team: TeamChoice } | null = null;
+  private joinNoticeShown = false;
   private readonly position = new THREE.Vector3();
 
   private physics: PhysicsWorld | null = null;
@@ -428,6 +446,8 @@ export class GameApp {
       onBotDelta: this.changeBotCount,
       onToggleEndless: this.toggleEndless,
       onToggleFriendlyFire: this.toggleFriendlyFire,
+      // "Raum verlassen": Verbindung trennen, danach steht wieder das Startmenue
+      onLeaveRoom: () => this.leaveCurrentRoom(),
     });
     this.hud.setHealth(PLAYER.maxHp);
 
@@ -435,57 +455,145 @@ export class GameApp {
 
     this.network = new NetworkManager(GameApp.resolveServerUrl());
 
-    // Erst den Namen und den Look abfragen, dann verbinden (?name=... ueberspringt das Overlay)
-    const joinOverlay = new JoinOverlay({
+    // Startmenue: Name, Charakter und Raum-Wahl (laufende Raeume oder eigener
+    // Raum). `?name=` springt beim ersten Durchlauf direkt hinein.
+    this.joinOverlay = new JoinOverlay({
       initialLook: GameApp.resolveLook(loadSavedLook()),
       initialGameMode: GameApp.resolveGameMode(),
       initialTeam: GameApp.resolveTeam(),
+      getAvailableRooms: () => this.network?.getAvailableRooms() ?? Promise.resolve([]),
     });
-    const urlName = new URLSearchParams(window.location.search).get('name');
-    let selection: JoinSelection;
 
-    if (urlName && urlName.trim().length > 0) {
+    await this.playLoop();
+  }
+
+  // --- Lobby und Raumsitzung ---------------------------------------------
+
+  /**
+   * Startmenue -> Raum -> zurueck ins Startmenue.
+   *
+   * Der Zyklus laeuft, bis der Browser die Seite schliesst: "Raum verlassen"
+   * im HUD trennt die Verbindung sauber, danach steht wieder der Lobby-Browser.
+   * Auch ein Abbruch durch den Server landet hier - kein toter Bildschirm.
+   */
+  private async playLoop(): Promise<void> {
+    for (;;) {
+      const selection = await this.chooseRoom();
+      if (!selection) return;
+
+      const joined = await this.enterRoom(selection);
+      if (!joined) continue;
+
+      // Warten, bis der Raum endet: "Raum verlassen", Verbindungsabbruch oder
+      // ein Fehler - `onLeave` loest in allen Faellen dieselbe Anzeige aus.
+      await new Promise<void>((resolve) => {
+        this.endSession = resolve;
+      });
+      this.endSession = null;
+
+      this.prepareLobby();
+    }
+  }
+
+  /** Auf die Wahl im Startmenue warten (beim ersten Mal ggf. der URL-Schnellstart). */
+  private async chooseRoom(): Promise<JoinSelection | null> {
+    const urlName = new URLSearchParams(window.location.search).get('name');
+
+    if (urlName && urlName.trim().length > 0 && !this.urlQuickStartUsed) {
+      this.urlQuickStartUsed = true;
       const savedMode = loadSavedMode();
-      selection = {
+      return {
         name: urlName.trim().slice(0, 16),
         ...GameApp.resolveLook(loadSavedLook()),
         gameMode: GameApp.resolveGameMode() ?? savedMode.gameMode,
         team: GameApp.resolveTeam() ?? savedMode.team,
+        room: { kind: 'quick' },
       };
-    } else {
-      selection = await joinOverlay.waitForSelection();
     }
 
-    joinOverlay.hide();
+    this.joinOverlay?.show();
+    return (await this.joinOverlay?.waitForSelection()) ?? null;
+  }
+
+  /**
+   * Raum betreten: Schnellstart, gelisteter Raum oder eigener Raum.
+   *
+   * Schlaegt der Beitritt fehl (falsches Passwort, Server weg), steht die
+   * Meldung im Startmenue - das Menue bleibt offen, ein neuer Versuch ist
+   * jederzeit moeglich.
+   */
+  private async enterRoom(selection: JoinSelection): Promise<boolean> {
+    const network = this.network;
+    if (!network) return false;
+
+    const common = {
+      name: selection.name,
+      difficulty: GameApp.resolveDifficulty(),
+      bots: GameApp.resolveBotCount(),
+      unlockAll: GameApp.resolveUnlockAll(),
+      seed: GameApp.resolveSeed(),
+      endless: GameApp.resolveEndless(),
+      skinId: selection.skinId,
+      accentColor: selection.accentColor,
+      backpackId: selection.backpackId,
+      team: selection.team,
+    };
 
     try {
-      await this.network.connect(
-        selection.name,
-        GameApp.resolveDifficulty(),
-        GameApp.resolveBotCount(),
-        GameApp.resolveUnlockAll(),
-        GameApp.resolveSeed(),
-        GameApp.resolveEndless(),
-        {
-          skinId: selection.skinId,
-          accentColor: selection.accentColor,
-          backpackId: selection.backpackId,
-        },
-        {
+      if (selection.room.kind === 'create') {
+        // Eigener Raum: Name, Modus, Rundenart, Friendly Fire und Passwort
+        await network.createRoom({
+          ...common,
+          roomName: selection.room.roomName,
+          gameMode: selection.room.gameMode,
+          endless: selection.room.endless || GameApp.resolveEndless() === true,
+          friendlyFire: selection.room.friendlyFire,
+          password: selection.room.password,
+        });
+      } else if (selection.room.kind === 'join') {
+        // Gelisteter Raum - ein Passwort geht nur mit, wenn eines noetig ist
+        await network.joinRoom(selection.room.roomId, {
+          ...common,
           gameMode: selection.gameMode,
-          team: selection.team,
-        }
-      );
+          password: selection.room.password,
+        });
+      } else {
+        // Schnellstart: findet einen offenen Raum oder oeffnet einen
+        await network.connect(
+          selection.name,
+          GameApp.resolveDifficulty(),
+          GameApp.resolveBotCount(),
+          GameApp.resolveUnlockAll(),
+          GameApp.resolveSeed(),
+          GameApp.resolveEndless(),
+          {
+            skinId: selection.skinId,
+            accentColor: selection.accentColor,
+            backpackId: selection.backpackId,
+          },
+          {
+            gameMode: selection.gameMode,
+            team: selection.team,
+          }
+        );
+      }
     } catch (error) {
       console.error('Verbindung fehlgeschlagen:', error);
       this.hud.setConnected(false);
-      this.hud.setStatus('Server nicht erreichbar');
-      this.hud.showOverlay(
-        'Server nicht erreichbar',
-        `LÃ¤uft der Colyseus-Server auf Port ${NETWORK.port}?`
-      );
-      return;
+      this.hud.setStatus('Verbindung fehlgeschlagen');
+      this.joinOverlay?.show();
+      this.joinOverlay?.showError(GameApp.joinErrorMessage(error));
+      return false;
     }
+
+    this.joinOverlay?.hide();
+
+    // Eigene Wahl merken: der Raum kann bereits mit einem anderen Modus laufen.
+    this.joinChoice = { gameMode: selection.gameMode, team: selection.team };
+    this.joinNoticeShown = false;
+    // Der vorige Raum hatte seine eigene Karte - auch bei gleichem Seed wird
+    // die Welt neu aufgebaut (`ensureWorld`).
+    this.worldSeed = -1;
 
     this.hud.setConnected(true);
     this.hud.setStatus('bereit - First Person (V wechselt)');
@@ -493,12 +601,73 @@ export class GameApp {
     // `?bots=` wirkt auch beim Beitritt in einen bestehenden Raum: der Server
     // legt fehlende Bots nach bzw. nimmt ueberzaehlige heraus.
     const requestedBots = GameApp.resolveBotCount();
-    if (requestedBots !== undefined) this.network.sendSetBots(requestedBots);
+    if (requestedBots !== undefined) network.sendSetBots(requestedBots);
 
     // `?endless=1` wirkt auch beim Beitritt in einen bestehenden Raum
-    if (GameApp.resolveEndless()) this.network.sendSetEndless(true);
+    if (GameApp.resolveEndless()) network.sendSetEndless(true);
 
-    this.network.onHit((message) => {
+    this.hookRoom();
+    return true;
+  }
+
+  /**
+   * Nach dem Verlassen eines Raums: zurueck ins Startmenue.
+   *
+   * Die alte Welt bleibt als Standbild hinter dem Menue stehen; der naechste
+   * Raum baut ueber seinen Welt-Seed alles neu auf (`worldSeed = -1`).
+   */
+  private prepareLobby(): void {
+    this.matchOverlay.hide();
+    this.hud.hideDeath();
+    this.hud.hideOverlay();
+    this.hud.setConnected(false);
+    this.hud.setStatus('nicht verbunden');
+    this.worldSeed = -1;
+    this.joinOverlay?.show();
+  }
+
+  /**
+   * "Raum verlassen" im HUD: Verbindung sauber trennen.
+   *
+   * `leave(true)` meldet den Abschied an den Server (kein Reconnect-Fenster);
+   * die Ankunft im Startmenue erledigt `onLeave` -> `playLoop`.
+   */
+  private leaveCurrentRoom(): void {
+    if (!this.network?.connected) return;
+    this.hud.setStatus('Raum wird verlassen ...');
+    // Maus freigeben, damit das Startmenue bedienbar ist
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.network.disconnect();
+  }
+
+  /** Lesbare Meldung fuer ein abgelehntes Passwort bzw. einen Join-Fehler. */
+  private static joinErrorMessage(error: unknown): string {
+    const code = (error as { code?: number } | null)?.code;
+    const message = (error as { message?: string } | null)?.message ?? '';
+
+    if (code === 4001 || /passwort/i.test(message)) {
+      return 'Passwort falsch - bitte erneut versuchen.';
+    }
+    if (/full|maxClients|invalid_room_id/i.test(message)) {
+      return 'Der Raum ist voll oder existiert nicht mehr.';
+    }
+    if (/ECONNREFUSED|Failed to fetch|NetworkError|network/i.test(message)) {
+      return `Server nicht erreichbar - läuft Colyseus auf Port ${NETWORK.port}?`;
+    }
+    return message.length > 0 ? message : 'Beitritt fehlgeschlagen.';
+  }
+
+  /**
+   * Alle Server-Nachrichten anhaengen.
+   *
+   * Laeuft nach jedem Beitritt erneut: die Handler haengen am Raum-Objekt im
+   * `NetworkManager`, und nach "Raum verlassen" ist das ein neues.
+   */
+  private hookRoom(): void {
+    const network = this.network;
+    if (!network) return;
+
+    network.onHit((message) => {
       const ownId = this.network?.sessionId;
 
       // Hitmarker: nur wenn der Treffer von uns kommt
@@ -518,7 +687,7 @@ export class GameApp {
       this.entities.get(message.id)?.flinch();
     });
 
-    this.network.onEliminated((message) => {
+    network.onEliminated((message) => {
       const byBot = message.byName.startsWith('[BOT]');
       this.hud.pushKill(message.byName, message.name, byBot || message.name.startsWith('[BOT]'));
 
@@ -536,14 +705,14 @@ export class GameApp {
       }
     });
 
-    this.network.onRespawned((message) => {
+    network.onRespawned((message) => {
       if (message.id !== this.network?.sessionId) return;
       this.applyRespawn(message.x, message.z, message.y);
       this.hud.setStatus('wieder im Spiel');
     });
 
     // Siegerehrung: Podest mit Top 3 und Countdown bis zur neuen Welt
-    this.network.onMatchEnded((message) => {
+    network.onMatchEnded((message) => {
       this.matchOverlay.show(message);
       this.hud.setStatus(
         `${message.winnerTitle || `${message.winner.name} gewinnt`} · ${message.winner.kills}/${
@@ -553,24 +722,27 @@ export class GameApp {
     });
 
     // Nach dem Reset: neue Welt, Punkte und HP zurueck
-    this.network.onMatchStarted((message) => {
+    network.onMatchStarted((message) => {
       this.matchOverlay.hide();
       this.hud.hideDeath();
       this.hud.setStatus(`Neue Welt wird geladen · Runde ${message.round}`);
     });
 
-    this.network.onLeave(() => {
+    network.onLeave(() => {
       this.hud.setConnected(false);
       this.hud.setStatus('Verbindung getrennt');
-      this.hud.showOverlay('Verbindung getrennt', 'Seite neu laden zum Weiterspielen');
+      // Zurueck ins Startmenue: `playLoop` baut nach dieser Meldung den
+      // Lobby-Browser auf. Der Raum hat uns verlassen ("Raum verlassen",
+      // Server zu, Kick) - in allen Faellen derselbe Weg.
+      this.endSession?.();
     });
 
-    this.network.onBuildRejected((message) => {
+    network.onBuildRejected((message) => {
       const label = BUILD_REJECTION_LABELS[message.reason] ?? message.reason;
       this.hud.setStatus(`Bauen abgelehnt: ${label}`);
     });
 
-    this.network.onExplosion((message) => {
+    network.onExplosion((message) => {
       const distance = Math.hypot(
         message.x - this.position.x,
         message.y - (this.position.y + PLAYER.eyeHeight),
@@ -586,7 +758,7 @@ export class GameApp {
       this.applyExplosionImpulse(message.x, message.y, message.z, message.radius);
     });
 
-    this.network.onProjectileImpact((message) => {
+    network.onProjectileImpact((message) => {
       const point = new THREE.Vector3(message.x, message.y, message.z);
 
       // Decals, Truemmer und Staub an Bauteilen, Kisten und Boden
@@ -608,22 +780,22 @@ export class GameApp {
       }
     });
 
-    this.network.onDifficultyChanged((message) => {
+    network.onDifficultyChanged((message) => {
       this.hud.setDifficulty(message.name);
       this.hud.setStatus(`KI-Schwierigkeit: ${message.name}`);
     });
 
-    this.network.onBotsChanged((message) => {
+    network.onBotsChanged((message) => {
       this.hud.setStatus(`${message.count} Bots im Spiel`);
     });
 
-    this.network.onRoundModeChanged((message) => {
+    network.onRoundModeChanged((message) => {
       this.hud.setStatus(
-        message.endless ? 'Endlosmodus: kein Zeitlimit' : 'Rundentimer laeuft wieder'
+        message.endless ? 'Endlosmodus: kein Zeitlimit' : 'Rundentimer läuft wieder'
       );
     });
 
-    this.network.onFriendlyFireChanged((message) => {
+    network.onFriendlyFireChanged((message) => {
       this.hud.setStatus(
         message.friendlyFire
           ? 'Friendly Fire an - Teamkameraden nehmen Schaden'
@@ -631,25 +803,25 @@ export class GameApp {
       );
     });
 
-    this.network.onDryFire((message) => {
+    network.onDryFire((message) => {
       this.audio.dryFire();
       this.hud.showNoAmmo();
       this.hud.setStatus(`${getWeaponStats(message.weaponId).name}: KEINE MUNITION!`);
     });
 
-    this.network.onWeaponAutoSwitched((message) => {
+    network.onWeaponAutoSwitched((message) => {
       this.hud.setStatus(`Keine Munition - gewechselt zu ${getWeaponStats(message.weaponId).name}`);
     });
 
     // Neue Runde: die Welt baut sich im naechsten Frame ueber den neuen Seed neu auf
-    this.network.onRoundStarted((message) => {
+    network.onRoundStarted((message) => {
       this.matchOverlay.hide();
       this.hud.hideDeath();
       this.hud.setStatus(`Neue Karte · Runde ${message.round}`);
     });
 
     // Mechanik der Mitspieler: Schlitten, Pumpe, Muendungsfeuer
-    this.network.onWeaponFired((message) => {
+    network.onWeaponFired((message) => {
       // Schuss-Ping auf der Minimap - fuer alle, auch fuer den eigenen Schuss
       const shooter = this.network?.state?.players.get(message.id);
       if (shooter) this.minimap.addPing(shooter.x, shooter.z);
@@ -670,7 +842,7 @@ export class GameApp {
     });
 
     // Loot aufgehoben: Benachrichtigung und Ton
-    this.network.onLootPicked((message) => {
+    network.onLootPicked((message) => {
       const style = rarityStyle((message.rarity as LootRarity) ?? 'common');
       this.audio.pickup((message.rarity as LootRarity) ?? 'common');
 
@@ -680,18 +852,18 @@ export class GameApp {
       }
     });
 
-    this.network.onChestOpened(() => {
+    network.onChestOpened(() => {
       this.audio.chestOpen();
     });
 
-    this.network.onWeaponLocked((message) => {
+    network.onWeaponLocked((message) => {
       this.hud.setStatus(
         `${getWeaponStats(message.weaponId).name}: nicht freigeschaltet - Loot-Kiste öffnen`
       );
     });
 
     // --- Rucksack: Heilung, Fallschaden, Team-Pakete --------------------
-    this.network.onHeal((message) => {
+    network.onHeal((message) => {
       const ownId = this.network?.sessionId;
       // Die passive Sani-Heilung tickt dreimal pro Sekunde - dafuer kein
       // Dauerfeuer an Ringen und Toasts, nur die echte Heilung zeigt VFX.
@@ -712,7 +884,7 @@ export class GameApp {
       }
     });
 
-    this.network.onFallDamage((message) => {
+    network.onFallDamage((message) => {
       if (message.id !== this.network?.sessionId) return;
 
       this.hud.setStatus(
@@ -722,12 +894,12 @@ export class GameApp {
       this.camera3d.onExplosion(1.5);
     });
 
-    this.network.onFallLanded((message) => {
+    network.onFallLanded((message) => {
       if (message.id !== this.network?.sessionId) return;
       if (message.exempt === 'glider') this.hud.setStatus('Sanft gelandet - Gleitschirm');
     });
 
-    this.network.onMedicHeal((message) => {
+    network.onMedicHeal((message) => {
       const from = this.network?.state?.players.get(message.fromId);
       const to = this.network?.state?.players.get(message.toId);
       if (!from || !to) return;
@@ -739,18 +911,18 @@ export class GameApp {
       this.vfx.healPulse(new THREE.Vector3(to.x, to.y + 1, to.z));
     });
 
-    this.network.onTeamPackPicked((message) => {
+    network.onTeamPackPicked((message) => {
       if (message.playerId !== this.network?.sessionId) return;
       this.hud.showPickup(message.label, message.kind === 'ammo' ? '#ffb347' : '#7dff9a');
       this.hud.setStatus(`${message.label} aufgenommen`);
     });
 
-    this.network.onAbilityUsed((message) => {
+    network.onAbilityUsed((message) => {
       if (message.id !== this.network?.sessionId) return;
       this.hud.setStatus(`${message.label} eingesetzt`);
     });
 
-    this.network.onAbilityDenied((message) => {
+    network.onAbilityDenied((message) => {
       if (message.reason === 'cooldown') {
         const seconds = Math.ceil((message.remainingMs ?? 0) / 1000);
         this.hud.setStatus(`Rucksack-Faehigkeit bereit in ${seconds} s`);
@@ -803,6 +975,9 @@ export class GameApp {
     const ownId = this.network.sessionId;
     const ownTeam = normalizeTeamId(state.players.get(ownId)?.team);
     const players: Player[] = [];
+
+    // Laeuft der Raum anders als gewaehlt, einmal deutlich sagen.
+    this.announceRoomMode(state);
 
     // Wind der hohen Grasbueschel weiterdrehen (ein gemeinsamer Uniform-Wert)
     this.foliageBuilder?.update(delta);
@@ -1202,6 +1377,40 @@ export class GameApp {
       const secondsLeft = Math.max(0, (player.respawnAt - Date.now()) / 1000);
       this.hud.showDeath(secondsLeft);
     }
+  }
+
+  /**
+   * Hinweis, wenn der laufende Raum einen anderen Modus hat als die eigene Wahl.
+   *
+   * Ein Raum hat genau **einen** Modus: der erste Beitritt legt ihn fest
+   * (`joinOrCreate`). Wer spaeter mit einer anderen Wahl dazukommt, spielt
+   * trotzdem den Modus des Raums - das soll nicht stillschweigend passieren.
+   * Der Hinweis kommt genau einmal pro Verbindung, direkt nach dem ersten
+   * Zustand mit der eigenen Figur.
+   */
+  private announceRoomMode(state: GameState): void {
+    if (this.joinNoticeShown || !this.joinChoice) return;
+
+    const me = state.players.get(this.network?.sessionId ?? '');
+    if (!me) return;
+    this.joinNoticeShown = true;
+
+    const roomMode: GameModeId = state.gameMode === 'team' ? 'team' : 'ffa';
+    if (roomMode === this.joinChoice.gameMode) return;
+
+    if (roomMode === 'team') {
+      const team = normalizeTeamId(me.team);
+      this.hud.showPickup(`Raum: ${teamName(team)}`, teamCss(team));
+      this.hud.setStatus(
+        `Dieser Raum läuft im Teammodus - du bist ${teamName(team)}.`
+      );
+      return;
+    }
+
+    this.hud.showPickup('Raum: Jeder gegen jeden', '#9ca3af');
+    this.hud.setStatus(
+      'Dieser Raum läuft im Modus Jeder gegen jeden - die Team-Wahl gilt erst in einem neuen Raum.'
+    );
   }
 
   private updateLocalMovement(delta: number): void {
@@ -1899,7 +2108,7 @@ export class GameApp {
       this.buildNeighbourhood()
     );
     if (!target.insideArena) {
-      if (!turbo) this.hud.setStatus('Bauen nicht moeglich: ausserhalb der Arena');
+      if (!turbo) this.hud.setStatus('Bauen nicht möglich: außerhalb der Arena');
       return false;
     }
 

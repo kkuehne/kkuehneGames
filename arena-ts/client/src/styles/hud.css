@@ -264,6 +264,28 @@
   cursor: default;
 }
 
+/* "Raum verlassen": trennt die Verbindung und fuehrt ins Startmenue zurueck.
+   Rot gehalten, weil es den laufenden Raum beendet - und klickbar, obwohl
+   #overlay (Pause, ESC) darueber liegt: die Debug-Zone hat eine hoehere Ebene. */
+.debug-toggle.leave-room {
+  margin-top: 2px;
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(60, 18, 24, 0.9);
+}
+
+.debug-toggle.leave-room span {
+  color: #fca5a5;
+}
+
+.debug-toggle.leave-room strong {
+  color: #fca5a5;
+}
+
+.debug-toggle.leave-room:hover {
+  border-color: #f87171;
+  background: rgba(90, 24, 32, 0.95);
+}
+
 /* --- Top-Center: Kompass + Teampunktestand ------------------------------ */
 #compass {
   display: flex;

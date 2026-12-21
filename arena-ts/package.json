@@ -36,6 +36,8 @@
     "test:backpack-live": "node scripts/backpack-smoke.mjs",
     "test:team-live": "node scripts/team-smoke.mjs",
     "test:compass": "tsx --tsconfig ./tsconfig.base.json scripts/compass.test.ts",
+    "test:lobby": "tsx --tsconfig ./tsconfig.base.json scripts/lobby.test.ts",
+    "test:lobby-live": "node scripts/lobby-smoke.mjs",
     "test:map": "tsx --tsconfig ./tsconfig.base.json scripts/map.test.ts",
     "test:world": "tsx --tsconfig ./tsconfig.base.json scripts/world.test.ts",
     "test:terrain": "tsx --tsconfig ./tsconfig.base.json scripts/terrain.test.ts",

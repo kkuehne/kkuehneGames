@@ -127,6 +127,7 @@ export class Hud {
   private readonly endlessState: HTMLElement;
   private readonly friendlyFireToggle: HTMLButtonElement;
   private readonly friendlyFireState: HTMLElement;
+  private readonly leaveRoomButton: HTMLButtonElement;
   private lastTeamScore = '';
   private lastFpsText = '';
   private pickupTimer = 0;
@@ -210,6 +211,7 @@ export class Hud {
     this.endlessState = Hud.require('endlessState');
     this.friendlyFireToggle = Hud.require('friendlyFireToggle') as HTMLButtonElement;
     this.friendlyFireState = Hud.require('friendlyFireState');
+    this.leaveRoomButton = Hud.require('leaveRoom') as HTMLButtonElement;
 
     // Fuenf Ruestungs-Segmente: jedes steht fuer 20 Schildpunkte
     for (let index = 0; index < 5; index += 1) {
@@ -229,11 +231,17 @@ export class Hud {
     onBotDelta: (delta: number) => void;
     onToggleEndless: () => void;
     onToggleFriendlyFire: () => void;
+    /** "Raum verlassen": trennt die Verbindung und zeigt wieder das Startmenue */
+    onLeaveRoom?: () => void;
   }): void {
     this.botsMinus.addEventListener('click', () => handlers.onBotDelta(-1));
     this.botsPlus.addEventListener('click', () => handlers.onBotDelta(1));
     this.endlessToggle.addEventListener('click', () => handlers.onToggleEndless());
     this.friendlyFireToggle.addEventListener('click', () => handlers.onToggleFriendlyFire());
+
+    const leave = handlers.onLeaveRoom;
+    if (leave) this.leaveRoomButton.addEventListener('click', () => leave());
+    else this.leaveRoomButton.classList.add('hidden');
   }
 
   /** Bot-Zahl, Endlosmodus und Freundschutz anzeigen. */

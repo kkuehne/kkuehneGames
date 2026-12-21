@@ -1,7 +1,13 @@
 import { Client, type Room } from 'colyseus.js';
 
-import { NETWORK } from '@arena/shared/config/GameConfig';
+import { NETWORK, ROOM } from '@arena/shared/config/GameConfig';
 import type { BotDifficultyId } from '@arena/shared/ai/BotDifficulty';
+import {
+  normalizeRoomPassword,
+  sanitizeRoomName,
+  toRoomListing,
+  type RoomListing,
+} from '@arena/shared/lobby/RoomLobby';
 import type { BuildPieceType } from '@arena/shared/building/BuildingConfig';
 import type { BuildAim } from '@arena/shared/building/BuildSnapping';
 import type { GameState } from '@arena/shared/schema/GameState';
@@ -94,17 +100,208 @@ export interface MatchEndedMessage {
 }
 
 /**
+ * Was ein Spieler beim Betreten eines Raums mitschickt.
+ *
+ * Die Felder sind fuer alle drei Wege gleich (Schnellstart, Beitritt in einen
+ * gelisteten Raum, eigener Raum) - so kann `GameApp` einmal zusammenbauen,
+ * was es weiss, und der `NetworkManager` entscheidet nur noch, wohin damit.
+ */
+export interface PlayerJoinOptions {
+  name?: string;
+  difficulty?: BotDifficultyId;
+  bots?: number;
+  /** Nur fuer Tests: alle Waffen von Anfang an frei */
+  unlockAll?: boolean;
+  /** Fester Karten-Seed (Tests, Wiederholung einer Karte) */
+  seed?: number;
+  /** Ohne Zeitlimit spielen (kein Rundentimer) */
+  endless?: boolean;
+  /** Teammodus: Freundschaden erlauben */
+  friendlyFire?: boolean;
+  skinId?: string;
+  accentColor?: string;
+  backpackId?: string;
+  gameMode?: GameModeId;
+  team?: TeamChoice;
+}
+
+/** Eigener Raum: Name, Modus, Rundenart, Friendly Fire, optionales Passwort. */
+export interface CreateRoomOptions extends PlayerJoinOptions {
+  roomName: string;
+  password?: string;
+}
+
+/** Beitritt in einen gelisteten Raum - das Passwort nur, wenn er eins hat. */
+export interface JoinRoomOptions extends PlayerJoinOptions {
+  password?: string;
+}
+
+/**
+ * Fehler beim Holen der Raumliste.
+ *
+ * Eigener Typ, damit `getAvailableRooms()` weiss, ob sich der zweite Weg
+ * (direkt am Spielserver) noch lohnt: bei "Server nicht erreichbar" oder
+ * einer alten Antwort ja, bei allem anderen nicht.
+ */
+export class NetworkError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'NetworkError';
+  }
+}
+
+/**
  * NetworkManager - die einzige Stelle, die mit Colyseus spricht.
  *
  * Kapselt Verbindung, Nachrichten und Zustandsabruf. Der Rest des Clients kennt
  * nur diese Klasse, nicht den Colyseus-Client.
+ *
+ * Seit dem Lobby-System gibt es drei Wege in einen Raum:
+ *
+ * - `connect(...)`     Schnellstart: `joinOrCreate` (findet oder oeffnet einen Raum)
+ * - `joinRoom(id,...)` Beitritt in einen Raum aus dem Lobby-Browser
+ * - `createRoom(...)`  eigener Raum mit Name, Modus und Passwort
  */
 export class NetworkManager {
   private readonly client: Client;
+  private readonly serverUrl: string;
   private room: Room<GameState> | null = null;
 
   constructor(serverUrl: string) {
+    this.serverUrl = serverUrl;
     this.client = new Client(serverUrl);
+  }
+
+  /**
+   * Laufende Raeume fuer den Lobby-Browser.
+   *
+   * Colyseus 0.16 hat `getAvailableRooms()` aus dem Client entfernt; die Liste
+   * kommt jetzt vom Server (`GET /rooms`, siehe `server/src/lobby/`). Die
+   * Antwort hat dieselbe Form wie `RoomListing`. Volle und unsichtbare Raeume
+   * sind dort schon aussortiert.
+   */
+  public async getAvailableRooms(): Promise<RoomListing[]> {
+    // 1) Gleiche Herkunft: im Dev-Betrieb leitet der Vite-Server `/rooms` an
+    //    den Colyseus-Port weiter (siehe vite.config.ts). Damit kann CORS gar
+    //    nicht erst dazwischenfunken.
+    if (typeof window !== 'undefined' && window.location?.origin) {
+      try {
+        const sameOrigin = await this.fetchRoomList(
+          new URL('/rooms', window.location.origin).toString()
+        );
+        if (sameOrigin) return sameOrigin;
+      } catch (error) {
+        // Kein Grund aufzugeben - der direkte Weg unten kann trotzdem klappen
+        if (!NetworkManager.isServerDown(error)) throw error;
+      }
+    }
+
+    // 2) Direkt am Spielserver (auch fuer andere Geraete im LAN)
+    const direct = await this.fetchRoomList(`${this.httpBase()}/rooms`);
+    return direct ?? [];
+  }
+
+  /**
+   * Eine Raumliste holen; `null` heisst "diese Adresse ist kein Raum-API".
+   *
+   * Antwortet ein statischer Webserver mit `index.html` (Status 200, aber
+   * HTML), ist das kein Fehler - dann probiert der Aufrufer den naechsten Weg.
+   */
+  private async fetchRoomList(url: string): Promise<RoomListing[] | null> {
+    let response: Response;
+    try {
+      response = await fetch(url, { headers: { accept: 'application/json' } });
+    } catch {
+      throw new NetworkError(
+        `Server nicht erreichbar - läuft der Spielserver auf Port ${NETWORK.port}?`
+      );
+    }
+
+    if (!response.ok) {
+      throw new NetworkError(`Raumliste nicht abrufbar (HTTP ${response.status})`);
+    }
+
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!contentType.includes('json')) return null;
+
+    let payload: { rooms?: unknown };
+    try {
+      payload = (await response.json()) as { rooms?: unknown };
+    } catch {
+      return null;
+    }
+
+    if (!Array.isArray(payload.rooms)) {
+      // Alter Server: er kennt den Endpunkt noch nicht
+      throw new NetworkError(
+        'Der Server liefert keine Raumliste - läuft die aktuelle Version? Bitte Server neu starten.'
+      );
+    }
+
+    return payload.rooms
+      .map((entry) => {
+        const room = (entry ?? {}) as Record<string, unknown>;
+        // Nochmal durch den Normalisierer: Namen, Zahlen und Schalter werden
+        // geklemmt, egal was der Server schickt.
+        return toRoomListing(
+          {
+            roomId: room.roomId,
+            clients: room.playerCount,
+            maxClients: room.maxClients,
+            metadata: room,
+          },
+          ROOM.maxClients
+        );
+      })
+      .filter((room) => room.roomId.length > 0);
+  }
+
+  /** Ist der Fehler "niemand da"? Dann lohnt der zweite Weg. */
+  private static isServerDown(error: unknown): boolean {
+    return error instanceof NetworkError;
+  }
+
+  /** Eigener Raum: Name, Modus, Rundenart und optionales Passwort. */
+  public async createRoom(options: CreateRoomOptions): Promise<Room<GameState>> {
+    const room = await this.client.create<GameState>(NETWORK.roomName, {
+      ...NetworkManager.joinPayload(options),
+      roomName: sanitizeRoomName(options.roomName),
+      password: normalizeRoomPassword(options.password),
+    });
+    this.room = room;
+    return room;
+  }
+
+  /** Beitritt in einen Raum aus der Liste; das Passwort prueft der Server. */
+  public async joinRoom(roomId: string, options: JoinRoomOptions = {}): Promise<Room<GameState>> {
+    const room = await this.client.joinById<GameState>(roomId, {
+      ...NetworkManager.joinPayload(options),
+      password: normalizeRoomPassword(options.password),
+    });
+    this.room = room;
+    return room;
+  }
+
+  /** HTTP-Basis zum WebSocket-Ziel: ws://host:2567 -> http://host:2567 */
+  private httpBase(): string {
+    return this.serverUrl.replace(/^ws(s?):\/\//i, 'http$1://').replace(/\/+$/, '');
+  }
+
+  private static joinPayload(options: PlayerJoinOptions): Record<string, unknown> {
+    return {
+      name: options.name,
+      difficulty: options.difficulty,
+      bots: options.bots,
+      unlockAll: options.unlockAll,
+      seed: options.seed,
+      endless: options.endless,
+      friendlyFire: options.friendlyFire,
+      skinId: options.skinId,
+      accentColor: options.accentColor,
+      backpackId: options.backpackId,
+      gameMode: options.gameMode,
+      team: options.team,
+    };
   }
 
   public async connect(
@@ -480,7 +677,11 @@ export class NetworkManager {
   }
 
   public disconnect(): void {
-    this.room?.leave(true);
+    const room = this.room;
     this.room = null;
+    if (!room) return;
+    // `leave(true)` meldet den Abschied an den Server. Ist der Raum schon weg,
+    // darf das keinen unbehandelten Fehler ausloesen.
+    void room.leave(true).catch(() => {});
   }
 }

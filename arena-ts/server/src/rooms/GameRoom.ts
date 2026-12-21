@@ -1,5 +1,5 @@
 ﻿import type { Client } from '@colyseus/core';
-import { Room } from '@colyseus/core';
+import { Room, ServerError } from '@colyseus/core';
 
 import {
   OPEN_WORLD,
@@ -56,6 +56,14 @@ import {
   isBotDifficultyId,
 } from '@arena/shared/ai/BotDifficulty';
 import { normalizeSkinConfig } from '@arena/shared/customization/SkinConfig';
+import {
+  DEFAULT_ROOM_NAME,
+  hasRoomPassword,
+  normalizeRoomPassword,
+  passwordMatches,
+  sanitizeRoomName,
+  type RoomMetadata,
+} from '@arena/shared/lobby/RoomLobby';
 import {
   PACK_DROP,
   MEDIC_HEAL,
@@ -162,7 +170,22 @@ export interface JoinOptions {
   gameMode?: string;
   /** Team-Wahl im Teammodus: 'auto' | 'blue' | 'red' */
   team?: string;
+  /** Anzeigename des Raums im Lobby-Browser (Standard: "Arena <id>") */
+  roomName?: string;
+  /**
+   * Optionales Raum-Passwort. Es steht **nicht** in den Metadaten - dort
+   * veroeffentlicht der Raum nur `hasPassword`.
+   */
+  password?: string;
 }
+
+/**
+ * Fehlercode fuer ein falsches Raum-Passwort.
+ *
+ * 4001 liegt im Bereich der Anwendungsfehler von Colyseus; der Client sieht
+ * ihn als `code` im abgelehnten Join-Versuch.
+ */
+export const ROOM_PASSWORD_ERROR_CODE = 4001;
 
 /** Nachricht zum Umschalten der Schwierigkeit */
 export interface SetDifficultyMessage {
@@ -258,6 +281,10 @@ export class GameRoom extends Room<GameState> {
   private unlockAll = false;
   /** Testmodus: Interessen-Zonen der Bots aus (Join-Option `allBotsActive`) */
   private allBotsActive = false;
+  /** Anzeigename des Raums (Lobby-Browser) */
+  private roomLabel: string = DEFAULT_ROOM_NAME;
+  /** Passwort des Raums; leer = offen. Bleibt serverintern. */
+  private roomPassword = '';
   /** Endlosmodus: kein Rundentimer (`roundEndsAt` bleibt 0) */
   private endless = false;
   /** Freundschaden im Teammodus erlaubt (Standard: aus) */
@@ -278,8 +305,74 @@ export class GameRoom extends Room<GameState> {
   private lastActivityAt = 0;
   private lastStatsAt = 0;
 
+  // --- Lobby: Metadaten, Passwort -----------------------------------------
+
+  /** Menschen im Raum. Bots zaehlen nicht gegen `maxClients`. */
+  private humanCount(): number {
+    return this.clients?.length ?? 0;
+  }
+
+  /** Was der Raum im Lobby-Browser ueber sich zeigt - ohne das Passwort. */
+  private roomMetadata(): RoomMetadata {
+    return {
+      roomName: this.roomLabel,
+      gameMode: this.gameMode,
+      endless: this.endless,
+      friendlyFire: this.friendlyFire,
+      hasPassword: hasRoomPassword(this.roomPassword),
+      playerCount: this.humanCount(),
+      maxClients: this.maxClients,
+    };
+  }
+
+  /**
+   * Metadaten neu veroeffentlichen (nach jedem Join/Leave und jedem Schalter).
+   *
+   * `setMetadata` schreibt in die Raumliste des MatchMakers - deshalb sieht
+   * der Lobby-Browser Spielerzahl und Schalter ohne eigene Nachricht. Fehler
+   * hier duerfen das Spiel nicht stoppen.
+   */
+  private async publishMetadata(): Promise<void> {
+    try {
+      await this.setMetadata(this.roomMetadata());
+    } catch (error) {
+      console.warn('[GameRoom] Raum-Metadaten nicht aktualisiert:', error);
+    }
+  }
+
+  /**
+   * Passwort-Pruefung vor dem Beitritt.
+   *
+   * Colyseus ruft `onAuth` bei jedem Join auf (create, join, joinOrCreate,
+   * joinById). Offene Raeume lassen jeden rein, geschuetzte nur mit dem
+   * passenden Passwort - ein falsches Passwort bricht den Join mit
+   * `ROOM_PASSWORD_ERROR_CODE` ab.
+   */
+  public override onAuth(client: Client, options: JoinOptions = {}): { roomName: string } {
+    if (
+      hasRoomPassword(this.roomPassword) &&
+      !passwordMatches(this.roomPassword, options?.password)
+    ) {
+      console.log(
+        `[GameRoom] Beitritt abgelehnt (Passwort) - Raum "${this.roomLabel}" (${this.roomId})`
+      );
+      throw new ServerError(ROOM_PASSWORD_ERROR_CODE, 'Passwort falsch');
+    }
+
+    return { roomName: this.roomLabel };
+  }
+
   public override async onCreate(options: JoinOptions = {}): Promise<void> {
     this.setState(new GameState());
+
+    // --- Lobby: Name, Passwort, Raeume -----------------------------------
+    // Der Raum schliesst sich selbst, sobald der letzte Mensch geht: ein
+    // Lobby-Raum ohne Menschen soll nicht in der Liste stehen bleiben.
+    this.autoDispose = true;
+    // Ohne Namen bekommt der Raum eine eindeutige Beschriftung ("Arena 3f9c")
+    this.roomLabel = sanitizeRoomName(options.roomName, `Arena ${this.roomId.slice(0, 4)}`);
+    this.roomPassword = normalizeRoomPassword(options.password);
+
     this.unlockAll = options.unlockAll === true;
     this.allBotsActive = options.allBotsActive === true;
     this.endless = options.endless === true;
@@ -294,6 +387,10 @@ export class GameRoom extends Room<GameState> {
     this.state.winnerTitle = '';
     this.state.resetCountdown = 0;
     this.maxClients = ROOM.maxClients;
+    // Veroeffentlicht im Lobby-Browser: Name, Modus, Rundenart, Friendly Fire,
+    // ob ein Passwort gesetzt ist, Spielerzahl und Kapazitaet. Das Passwort
+    // selbst bleibt im Raum.
+    void this.publishMetadata();
     this.setPatchRate(1000 / ROOM.patchRateHz);
     this.setSimulationInterval((deltaMs) => this.simulate(deltaMs / 1000), 1000 / ROOM.simulationHz);
 
@@ -842,8 +939,12 @@ export class GameRoom extends Room<GameState> {
     const teamNote =
       this.gameMode === 'team' ? ` · ${teamName(normalizeTeamId(player.team))}` : '';
     console.log(
-      `[GameRoom] ${player.name} betritt die Arena (${this.state.players.size}/${ROOM.maxClients})${teamNote}`
+      `[GameRoom] ${player.name} betritt "${this.roomLabel}" ` +
+        `(${this.humanCount()} Menschen, ${this.state.players.size}/${ROOM.maxClients} Plaetze)${teamNote}`
     );
+
+    // Die Raumliste zeigt die neue Spielerzahl (auch fuer Nachzuegler im Browser)
+    void this.publishMetadata();
   }
 
   public override onLeave(client: Client): void {
@@ -872,7 +973,11 @@ export class GameRoom extends Room<GameState> {
     // Ohne den Menschen verschiebt sich das Gleichgewicht - Bots nachziehen
     this.bots.applyTeams(this.state, this.gameMode);
 
-    if (player) console.log(`[GameRoom] ${player.name} verlaesst die Arena`);
+    if (player) console.log(`[GameRoom] ${player.name} verlaesst "${this.roomLabel}"`);
+
+    // Spielerzahl im Lobby-Browser nachziehen; ohne Menschen schlafen die Bots
+    // (siehe `updateActivity`) und der Raum schliesst sich per `autoDispose`.
+    void this.publishMetadata();
   }
 
   public override onDispose(): void {
@@ -1474,6 +1579,9 @@ export class GameRoom extends Room<GameState> {
     console.log(
       `[GameRoom] ${message.endless ? 'Endlosmodus an' : `Runde endet in ${ROUND.lengthMs / 1000} s`} (${client.sessionId})`
     );
+
+    // Der Lobby-Browser zeigt "Endlos" im Badge mit
+    void this.publishMetadata();
   }
 
   /**
@@ -1497,6 +1605,9 @@ export class GameRoom extends Room<GameState> {
     console.log(
       `[GameRoom] Friendly Fire ${message.friendlyFire ? 'an' : 'aus'} (${client.sessionId})`
     );
+
+    // Der Lobby-Browser zeigt den Schalter im Raum-Eintrag
+    void this.publishMetadata();
   }
 
   /** Baut ein Bauteil, wenn das Rasterfeld frei ist. */
@@ -1958,6 +2069,11 @@ export class GameRoom extends Room<GameState> {
       if (!player.isBot && player.alive) humans.push(player);
     });
 
+    // Kein Mensch im Raum: alle Bots pausieren. Ihr Zustandsautomat, die
+    // Sensorik und die Wegfindung stehen still, die Physik faellt in
+    // `physicsNeeded()` ebenfalls aus. Der Raum selbst schliesst sich ueber
+    // `autoDispose`, sobald der letzte Mensch gegangen ist - ein leerer
+    // Lobby-Raum rechnet also nichts mehr.
     if (humans.length === 0) return;
 
     for (const bot of this.bots.controllers) {
