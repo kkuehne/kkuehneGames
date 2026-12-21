@@ -94,7 +94,12 @@ import {
   teamHasGliderCarrier,
 } from '@arena/shared/customization/FallDamage';
 import { BUILD_AIM_DISTANCE } from '@arena/shared/building/BuildSnapping';
-import { findSupport, type SupportKind } from '@arena/shared/building/BuildSupport';
+import {
+  SUPPORT_OVERLAP_TOLERANCE,
+  findSupport,
+  supportProbePoints,
+  type SupportKind,
+} from '@arena/shared/building/BuildSupport';
 import {
   isFriendly,
   normalizeGameMode,
@@ -2251,6 +2256,13 @@ export class GameApp {
       staticSupportAt: (gridX, gridY, gridZ, type) => this.hasStaticSupport(gridX, gridY, gridZ, type),
       // Runterbauen haengt an der Kante darueber
       hanging: target.descend,
+      // Steht die Figur fest, ist die Anschlusszelle vor ihr immer baubar
+      playerStand: {
+        x: this.position.x,
+        z: this.position.z,
+        feetY: this.position.y,
+        grounded: this.grounded,
+      },
     });
   }
 
@@ -2270,14 +2282,22 @@ export class GameApp {
     if (!physics) return false;
 
     const base = gridY * GRID_HEIGHT;
-    const hit = physics.raycast(
-      { x: gridCenter(gridX), y: base + GRID_HEIGHT - 0.3, z: gridCenter(gridZ) },
-      { x: 0, y: -1, z: 0 },
-      GRID_HEIGHT + 1.2
-    );
+    // Grosszuegig: Feldmitte plus Ring 0,9 m ausserhalb der Feldkante, Strahl
+    // 0,9 m laenger nach unten. So docken Bauteile auch an Karten-Decks an,
+    // deren Kante nicht auf der Rasterlinie liegt.
+    for (const point of supportProbePoints(gridX, gridZ)) {
+      const hit = physics.raycast(
+        { x: point.x, y: base + GRID_HEIGHT - 0.3, z: point.z },
+        { x: 0, y: -1, z: 0 },
+        GRID_HEIGHT + 1.2 + SUPPORT_OVERLAP_TOLERANCE
+      );
 
-    if (!hit) return false;
-    return hit.kind !== 'piece' && hit.kind !== 'player' && hit.kind !== 'barrel';
+      if (!hit) continue;
+      if (hit.kind === 'piece' || hit.kind === 'player' || hit.kind === 'barrel') continue;
+      return true;
+    }
+
+    return false;
   }
 
   /** Darf an diesem Feld gebaut werden? (Arena, frei, Stuetzpunkt) */

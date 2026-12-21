@@ -16,7 +16,12 @@
  * Server ablehnt.
  */
 
-import { GRID_HEIGHT, type BuildPieceType } from './BuildingConfig.ts';
+import {
+  GRID_HEIGHT,
+  GRID_SIZE,
+  gridCenter,
+  type BuildPieceType,
+} from './BuildingConfig.ts';
 
 /**
  * So viel Hoehe darf ein Feld ueber dem Gelaende liegen und trotzdem als
@@ -25,8 +30,25 @@ import { GRID_HEIGHT, type BuildPieceType } from './BuildingConfig.ts';
  */
 export const SUPPORT_TERRAIN_TOLERANCE = 0.9;
 
+/**
+ * Ueberlappungs-Toleranz der Stuetzpunkt-Suche (Meter).
+ *
+ * Die Arena-Decks, Bruecken und Felskanten der Karte liegen **nicht** exakt auf
+ * dem 4-m-Raster. Mit dieser Toleranz sucht der Aufrufer rund um das Feld
+ * (0,9 m nach unten und zu den Seiten), damit ein Bauteil trotzdem andockt.
+ */
+export const SUPPORT_OVERLAP_TOLERANCE = 0.9;
+
 /** Woher kommt der Halt? */
-export type SupportKind = 'ground' | 'terrain' | 'structure' | 'below' | 'neighbour' | 'corner';
+export type SupportKind =
+  | 'ground'
+  | 'terrain'
+  | 'structure'
+  | 'below'
+  | 'neighbour'
+  | 'corner'
+  /** Anschlusszelle direkt vor den Fuessen eines Spielers, der fest steht. */
+  | 'stand';
 
 /** Alles, was die Support-Pruefung ueber die Umgebung wissen muss. */
 export interface BuildSupportQuery {
@@ -44,6 +66,48 @@ export interface BuildSupportQuery {
    * Dann traegt auch ein Bauteil eine Etage hoeher in der Nachbarzelle.
    */
   hanging?: boolean;
+  /**
+   * Wo steht der Spieler, der gerade baut?
+   *
+   * Steht er fest, ist die Anschlusszelle direkt vor seinen Fuessen immer
+   * baubar (Standzelle) - auch wenn die Karte dort keine rastergenaue Kante
+   * hat. Nur belegte Felder und echte Hindernisse blockieren dann.
+   */
+  playerStand?: {
+    x: number;
+    z: number;
+    feetY: number;
+    grounded: boolean;
+  };
+}
+
+/**
+ * Punkte fuer die statische Stuetzpunkt-Suche: Feldmitte plus ein Ring in
+ * `GRID_SIZE / 2 + SUPPORT_OVERLAP_TOLERANCE` Abstand (2,9 m).
+ *
+ * Damit wird ein Deck auch dann gefunden, wenn seine Kante bis zu 0,9 m
+ * ausserhalb des Feldes liegt - der einzelne Strahl durch die Feldmitte
+ * haette daneben gezielt.
+ */
+export function supportProbePoints(
+  gridX: number,
+  gridZ: number
+): ReadonlyArray<{ x: number; z: number }> {
+  const cx = gridCenter(gridX);
+  const cz = gridCenter(gridZ);
+  const r = GRID_SIZE / 2 + SUPPORT_OVERLAP_TOLERANCE;
+
+  return [
+    { x: cx, z: cz },
+    { x: cx - r, z: cz },
+    { x: cx + r, z: cz },
+    { x: cx, z: cz - r },
+    { x: cx, z: cz + r },
+    { x: cx - r, z: cz - r },
+    { x: cx + r, z: cz - r },
+    { x: cx - r, z: cz + r },
+    { x: cx + r, z: cz + r },
+  ];
 }
 
 /** Waagerechte Nachbarzellen (Norden ist -Z wie im restlichen Spiel). */
@@ -113,6 +177,21 @@ export function findSupport(
     }
   }
 
+  // Standzelle: wer auf festem Grund steht, kann die Anschlusszelle vor seinen
+  // Fuessen immer bebauen - auf Standhoehe oder eine Etage darunter. Die Karte
+  // hat dort oft keine rastergenaue Kante (Decks, Bruecken, Felsaender), und
+  // "ich stehe hier, ich will hier bauen" ist die verlaesslichste Auskunft, die
+  // es gibt. Belegte Felder lehnt der Aufrufer vorher ab.
+  const stand = query.playerStand;
+  if (stand && stand.grounded) {
+    const feetLevel = Math.floor(stand.feetY / GRID_HEIGHT);
+    const cellX = Math.round(stand.x / GRID_SIZE);
+    const cellZ = Math.round(stand.z / GRID_SIZE);
+    const adjacent = Math.abs(gridX - cellX) <= 1 && Math.abs(gridZ - cellZ) <= 1;
+
+    if (adjacent && (gridY === feetLevel || gridY === feetLevel - 1)) return 'stand';
+  }
+
   return null;
 }
 
@@ -142,6 +221,8 @@ export function supportLabel(kind: SupportKind | null): string {
       return 'Bauteil daneben';
     case 'corner':
       return 'Bauteilkante';
+    case 'stand':
+      return 'Standzelle';
     default:
       return 'kein Halt';
   }

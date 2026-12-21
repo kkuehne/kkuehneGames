@@ -168,7 +168,9 @@ try {
   // Erst die Bremse abwarten - sonst antwortet sie mit 'cooldown' statt 'kein-halt'.
   await sleep(260);
   rejections.length = 0;
-  room.send('build', { type: 'floor', gridX: 6, gridY: 3, gridZ: 6, rotationY: 0 });
+  // Hoch ueber dem Gelaende und weit weg von den Arena-Decks (sonst traegt die
+  // 0,9-m-Toleranz den Stuetzpunkt).
+  room.send('build', { type: 'floor', gridX: 10, gridY: 7, gridZ: 10, rotationY: 0 });
   await waitFor(() => rejections.length > 0, 3000);
   check('Feld ohne Stuetzpunkt wird abgelehnt', rejections.includes('kein-halt'), rejections.join(','));
   check('schwebendes Feld steht nicht im Schema', state.buildings.size === 4, String(state.buildings.size));

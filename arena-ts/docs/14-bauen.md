@@ -247,8 +247,21 @@ die Frage „darf hier gebaut werden?“ mit vier Quellen:
 | --- | --- |
 | **Boden** | Etage 0 |
 | **Gelände** | Feld liegt bis 0,9 m (`SUPPORT_TERRAIN_TOLERANCE`) über der Geländehöhe |
-| **Statik** | Deck, Mauer oder Kiste der Karte — der Raum fragt seine Rapier-Welt per Strahl durch die Zellsäule |
+| **Statik** | Deck, Mauer oder Kiste der Karte — der Raum fragt seine Rapier-Welt per Strahl durch die Zellsäule, **plus Ring 0,9 m außerhalb der Feldkante** (`supportProbePoints`, 9 Strahlen) |
 | **Bauteil** | direkt darunter, waagerecht daneben auf derselben Etage, oder als **Kante** eine Etage tiefer (Dach auf Wänden, Platte über der Rampe) |
+| **Standzelle** | Der Spieler steht fest und das Feld ist die Anschlusszelle vor seinen Füßen (auf Standhöhe oder eine Etage darunter) |
+
+Die **0,9-m-Toleranz** (`SUPPORT_OVERLAP_TOLERANCE`) ist der Grund, warum die
+Vorschau an Arena-Kanten nicht mehr rot bleibt: Decks, Brücken und Felskanten
+der Karte liegen nicht auf dem 4-m-Raster. Derselbe Wert weitet die
+Einsturz-Prüfung (`collapseUnsupported`) auf die echten Hüllen der Bauteile
+aus, und Teile auf Karten-Decks gelten dort als tragfähig (der Raum fragt seine
+Physik).
+
+Die **Standzelle** ist das Sicherheitsnetz: wer auf festem Grund steht, kann
+das Feld direkt vor sich immer bebauen — nur belegte Felder blockieren. Ohne
+sie blieben Kanten mit größerem Versatz (z. B. 1,6 m wie an der Arena-Etage
+22,12 m) trotz Toleranz rot.
 
 Wände brauchen eine Fläche unter sich oder eine Wand neben sich — eine bloße
 Kante trägt sie nicht. Client und Server rufen dieselbe Funktion auf: die

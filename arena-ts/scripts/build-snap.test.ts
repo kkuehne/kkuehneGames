@@ -7,7 +7,19 @@
  * Aufruf: pnpm test:building
  */
 
-import { FLOOR_THICKNESS, GRID_SIZE } from '../shared/building/BuildingConfig.ts';
+import {
+  FLOOR_THICKNESS,
+  GRID_HEIGHT,
+  GRID_SIZE,
+  gridBase,
+  gridCenter,
+} from '../shared/building/BuildingConfig.ts';
+import {
+  SUPPORT_OVERLAP_TOLERANCE,
+  findSupport,
+  supportLabel,
+  supportProbePoints,
+} from '../shared/building/BuildSupport.ts';
 import {
   BUILD_AIM_DISTANCE,
   BUILD_AIM_TRUST_RADIUS,
@@ -430,6 +442,123 @@ await PhysicsWorld.initialize();
     seam !== null && Math.abs(plateTop - seam) < 0.35, seam?.toFixed(2));
 
   physics.dispose();
+}
+
+// ---------------------------------------------------------------------------
+console.log('');
+console.log('Bau-Snapping: versetzte Deckkante (Toleranz 0,9 m)');
+console.log('');
+
+{
+  // Arena-Deck mit Oberkante 8,0 m, dessen Kante 0,9 m **vor** der Rasterlinie
+  // der Zielzelle (z = -1, Feld von -6 bis -2) endet: das Deck reicht bis
+  // z = -6,9. Der Strahl durch die Feldmitte (z = -4) sieht davon nichts.
+  const deckTop = 8;
+  const physics = new PhysicsWorld();
+  physics.addBox({
+    x: 0,
+    y: deckTop - 2,
+    z: -10,
+    halfX: 20,
+    halfY: 2,
+    halfZ: 3.1,
+    kind: 'arena',
+  });
+
+  const probeStatic = (gridX: number, gridY: number, gridZ: number, rings: boolean): boolean => {
+    const base = gridBase(gridY);
+    const points = rings
+      ? supportProbePoints(gridX, gridZ)
+      : [{ x: gridCenter(gridX), z: gridCenter(gridZ) }];
+
+    for (const point of points) {
+      const hit = physics.raycast(
+        { x: point.x, y: base + GRID_HEIGHT - 0.3, z: point.z },
+        { x: 0, y: -1, z: 0 },
+        GRID_HEIGHT + 1.2 + SUPPORT_OVERLAP_TOLERANCE
+      );
+      if (!hit) continue;
+      if (hit.kind === 'piece' || hit.kind === 'player' || hit.kind === 'barrel') continue;
+      return true;
+    }
+    return false;
+  };
+
+  check(
+    'der Strahl durch die Feldmitte allein findet das versetzte Deck nicht',
+    probeStatic(0, 2, -1, false) === false
+  );
+  check('mit dem 0,9-m-Ring wird das Deck gefunden', probeStatic(0, 2, -1, true) === true);
+
+  const support = findSupport('floor', 0, 2, -1, {
+    hasPiece: () => false,
+    groundY: () => 0,
+    staticSupportAt: (gridX, gridY, gridZ) => probeStatic(gridX, gridY, gridZ, true),
+  });
+  check(
+    'die Platte an der versetzten Deckkante gilt als gestuetzt',
+    support === 'structure',
+    supportLabel(support)
+  );
+
+  // ... und der Server baut sie dort auch wirklich.
+  const system = new BuildingSystem();
+  const placed = system.place(
+    'tester',
+    { type: 'floor', gridX: 0, gridY: 2, gridZ: -1, rotationY: 0 },
+    {
+      requireSupport: true,
+      staticSupport: (gridX, gridY, gridZ) => probeStatic(gridX, gridY, gridZ, true),
+    }
+  );
+  check('und der Server baut sie', placed.ok === true, placed.reason);
+  system.clear();
+
+  const rampSupport = findSupport('ramp', 0, 2, -1, {
+    hasPiece: () => false,
+    groundY: () => 0,
+    staticSupportAt: (gridX, gridY, gridZ) => probeStatic(gridX, gridY, gridZ, true),
+  });
+  check('auch eine Rampe haelt dort', rampSupport === 'structure', supportLabel(rampSupport));
+
+  physics.dispose();
+}
+
+// ---------------------------------------------------------------------------
+console.log('');
+console.log('Bau-Snapping: Standzelle vor den Fuessen');
+console.log('');
+
+{
+  // Kein Gelaende, kein Bauteil, kein statischer Halt - aber der Spieler steht
+  // fest: die Anschlusszelle vor ihm ist trotzdem baubar.
+  const bare = { hasPiece: () => false, groundY: () => 0 };
+  const standing = {
+    ...bare,
+    playerStand: { x: 0.4, z: 0.3, feetY: 22.14, grounded: true },
+  };
+
+  check(
+    'ohne Spieler bleibt die Zelle ohne Halt',
+    findSupport('floor', 1, 5, -1, bare) === null &&
+      findSupport('ramp', 1, 5, -1, bare) === null
+  );
+  check(
+    'mit stehendem Spieler ist die Anschlusszelle gestuetzt',
+    findSupport('floor', 1, 5, -1, standing) === 'stand' &&
+      findSupport('ramp', 1, 5, -1, standing) === 'stand',
+    supportLabel(findSupport('ramp', 1, 5, -1, standing))
+  );
+  check('eine Etage tiefer ebenfalls', findSupport('ramp', 1, 4, -1, standing) === 'stand');
+  check(
+    'im Fall gilt die Standzelle nicht',
+    findSupport('floor', 1, 5, -1, {
+      ...bare,
+      playerStand: { x: 0.4, z: 0.3, feetY: 22.14, grounded: false },
+    }) === null
+  );
+  check('weit weg gilt sie nicht', findSupport('floor', 4, 5, -1, standing) === null);
+  check('zwei Etagen tiefer gilt sie nicht', findSupport('floor', 1, 3, -1, standing) === null);
 }
 
 console.log('');

@@ -37,6 +37,10 @@ import {
 } from '@arena/shared/terrain/FoliageGenerator';
 import { pieceBounds } from '@arena/shared/building/BuildingMath';
 import {
+  SUPPORT_OVERLAP_TOLERANCE,
+  supportProbePoints,
+} from '@arena/shared/building/BuildSupport';
+import {
   alignBuildAim,
   BUILD_AIM_DISTANCE,
   normalizeBuildAim,
@@ -1855,6 +1859,15 @@ export class GameRoom extends Room<GameState> {
       requireSupport: true,
       // Kapseln aller lebenden Figuren: in niemanden hineinbauen
       bodies: this.buildCapsules(),
+      // Steht der Bauende fest, ist die Anschlusszelle vor ihm immer baubar
+      playerStand: owner
+        ? {
+            x: owner.x,
+            z: owner.z,
+            feetY: owner.y,
+            grounded: this.isOnGround(owner),
+          }
+        : undefined,
       staticSupport: (gridX, gridY, gridZ, type) =>
         this.hasStaticSupport(gridX, gridY, gridZ, type),
     });
@@ -1931,15 +1944,22 @@ export class GameRoom extends Room<GameState> {
     if (!physics) return false;
 
     const base = gridY * GRID_HEIGHT;
-    const hit = physics.raycast(
-      { x: gridCenter(gridX), y: base + GRID_HEIGHT - 0.3, z: gridCenter(gridZ) },
-      { x: 0, y: -1, z: 0 },
-      GRID_HEIGHT + 1.2
-    );
+    // Grosszuegig wie im Client: Feldmitte plus Ring 0,9 m ausserhalb der
+    // Feldkante, Strahl 0,9 m laenger nach unten - fuer Karten-Decks, deren
+    // Kante nicht auf der Rasterlinie liegt.
+    for (const point of supportProbePoints(gridX, gridZ)) {
+      const hit = physics.raycast(
+        { x: point.x, y: base + GRID_HEIGHT - 0.3, z: point.z },
+        { x: 0, y: -1, z: 0 },
+        GRID_HEIGHT + 1.2 + SUPPORT_OVERLAP_TOLERANCE
+      );
 
-    if (!hit) return false;
-    if (hit.kind === 'piece' || hit.kind === 'player' || hit.kind === 'barrel') return false;
-    return true;
+      if (!hit) continue;
+      if (hit.kind === 'piece' || hit.kind === 'player' || hit.kind === 'barrel') continue;
+      return true;
+    }
+
+    return false;
   }
 
   /**
@@ -2659,7 +2679,12 @@ export class GameRoom extends Room<GameState> {
 
   /** Nach einem Verlust pruefen, ob die Struktur noch vom Boden getragen wird. */
   private collapseBuilding(byId: string): void {
-    const collapsed = this.building.collapseUnsupported();
+    const collapsed = this.building.collapseUnsupported({
+      // Teile auf Karten-Decks und -Bruecken sind auch ohne Weg bis Etage 0
+      // getragen - sonst faellt eine Deck-Bebauung beim naechsten Treffer weg.
+      staticSupportAt: (piece) =>
+        this.hasStaticSupport(piece.gridX, piece.gridY, piece.gridZ, piece.type),
+    });
     if (collapsed.length === 0) return;
 
     for (const piece of collapsed) this.removePieceEverywhere(piece.id, byId);

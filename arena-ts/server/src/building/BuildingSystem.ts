@@ -11,8 +11,15 @@ import {
   type BuildPieceType,
 } from '@arena/shared/building/BuildingConfig';
 import { snapBuildTarget, normalizeBuildAim, type BuildAim } from '@arena/shared/building/BuildSnapping';
-import { isSupportedPlacement } from '@arena/shared/building/BuildSupport';
-import { capsuleInsidePiece, pointInsidePiece } from '@arena/shared/building/BuildingMath';
+import {
+  SUPPORT_OVERLAP_TOLERANCE,
+  isSupportedPlacement,
+} from '@arena/shared/building/BuildSupport';
+import {
+  capsuleInsidePiece,
+  pieceBounds,
+  pointInsidePiece,
+} from '@arena/shared/building/BuildingMath';
 import { pieceGroundHeight, type TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
 
 import { BuildingPiece } from './BuildingPiece.ts';
@@ -77,6 +84,13 @@ export interface BuildOptions {
    * eine Bodenplatte in den Koerper oder direkt ueber den Kopf bauen.
    */
   bodies?: ReadonlyArray<{ x: number; feetY: number; z: number; height: number }>;
+  /**
+   * Standort des Bauenden (fuer die Standzelle).
+   *
+   * Steht er fest, ist die Anschlusszelle vor seinen Fuessen immer baubar -
+   * auch wenn die Karte dort keine rastergenaue Kante hat.
+   */
+  playerStand?: { x: number; z: number; feetY: number; grounded: boolean };
 }
 
 export interface DamageResult {
@@ -240,6 +254,7 @@ export class BuildingSystem {
         groundY: (x, z) => groundLevelBase(this.groundYAt(x, z, request.type, rotationY)),
         staticSupportAt: options.staticSupport,
         hanging: descend,
+        playerStand: options.playerStand,
       });
 
       if (!supported) return { ok: false, reason: 'kein-halt' };
@@ -308,7 +323,17 @@ export class BuildingSystem {
    * Die Methode entfernt die betroffenen Teile selbst und gibt sie zurueck,
    * damit der Raum Schema, NavGrid und Rapier-Collider nachziehen kann.
    */
-  public collapseUnsupported(): BuildingPiece[] {
+  public collapseUnsupported(
+    options: {
+      /**
+       * Steht das Teil auf einem Karten-Bauwerk (Deck, Bruecke, Felskante)?
+       *
+       * Solche Teile sind ebenfalls tragfaehig, auch wenn sie nicht bis Etage 0
+       * reichen - der Raum beantwortet das mit seiner Physik.
+       */
+      staticSupportAt?: (piece: BuildingPiece) => boolean;
+    } = {}
+  ): BuildingPiece[] {
     const all = [...this.pieces.values()];
     if (all.length === 0) return [];
 
@@ -316,7 +341,9 @@ export class BuildingSystem {
     const queue: BuildingPiece[] = [];
 
     for (const piece of all) {
-      if (piece.gridY !== 0) continue;
+      const onGround = piece.gridY === 0;
+      const onStatic = onGround || options.staticSupportAt?.(piece) === true;
+      if (!onStatic) continue;
       supported.add(piece.id);
       queue.push(piece);
     }
@@ -343,27 +370,24 @@ export class BuildingSystem {
   /**
    * Zwei Bauteile beruehren sich so, dass sie sich gegenseitig tragen.
    *
-   * - gleiche Etage, eine Zelle horizontal daneben,
-   * - gleiche Spalte, eine Etage darueber/darunter,
-   * - Rampen zusaetzlich diagonal eine Etage versetzt (ihre hohe Kante endet
-   *   genau dort, wo die naechste Platte aufliegt).
+   * Geprueft werden die **echten Huellen** der beiden Teile, um
+   * `SUPPORT_OVERLAP_TOLERANCE` (0,9 m) nach unten und zu den Seiten
+   * aufgeweitet. Damit halten auch Nachbarn zusammen, die nur an einer Kante
+   * oder Ecke ueberlappen - die Karte baut schliesslich nicht auf dem Raster.
    */
   private touches(a: BuildingPiece, b: BuildingPiece): boolean {
-    const dx = Math.abs(a.gridX - b.gridX);
-    const dy = Math.abs(a.gridY - b.gridY);
-    const dz = Math.abs(a.gridZ - b.gridZ);
+    const boundsA = pieceBounds(a, getPieceConfig(a.type));
+    const boundsB = pieceBounds(b, getPieceConfig(b.type));
+    const tolerance = SUPPORT_OVERLAP_TOLERANCE;
 
-    if (dx === 0 && dz === 0 && dy === 1) return true;
-    if (dy === 0 && dx + dz === 1) return true;
-    // Kante: eine Etage versetzt in der Nachbarzelle. So haengen
-    // runtergebaute Teile an der Plattform darueber (und fallen mit ihr).
-    if (dy === 1 && dx + dz === 1) return true;
-
-    if ((a.type === 'ramp' || b.type === 'ramp') && dy <= 1 && dx <= 1 && dz <= 1) {
-      return dx + dz + dy === 1 || (dy === 1 && dx + dz === 1);
-    }
-
-    return false;
+    return (
+      boundsA.minX - tolerance <= boundsB.maxX &&
+      boundsA.maxX + tolerance >= boundsB.minX &&
+      boundsA.minY - tolerance <= boundsB.maxY &&
+      boundsA.maxY + tolerance >= boundsB.minY &&
+      boundsA.minZ - tolerance <= boundsB.maxZ &&
+      boundsA.maxZ + tolerance >= boundsB.minZ
+    );
   }
 
   public clear(): void {
