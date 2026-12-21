@@ -49,7 +49,8 @@
     "test:stealth": "tsx --tsconfig ./tsconfig.base.json scripts/stealth.test.ts",
     "test:prone": "tsx --tsconfig ./tsconfig.base.json scripts/prone-mount.test.ts",
     "test:stealth-live": "tsx --tsconfig ./tsconfig.base.json scripts/stealth-smoke.ts",
-    "test:impulse": "tsx --tsconfig ./tsconfig.base.json scripts/explosion.test.ts"
+    "test:impulse": "tsx --tsconfig ./tsconfig.base.json scripts/explosion.test.ts",
+    "inspect:pieces": "tsx --tsconfig ./tsconfig.base.json scripts/inspect-pieces.mjs"
   },
   "devDependencies": {
     "colyseus.js": "^0.16.0",

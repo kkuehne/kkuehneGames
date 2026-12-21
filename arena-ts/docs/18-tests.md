@@ -99,3 +99,17 @@ pnpm test:ammo-live # Spitzhacke, Trockenklick/Auto-Wechsel und Kill-Drop am ech
 pnpm test:backpack-live # Rucksaecke am echten Server (2598): Paket, Aufheben, Sturz, Gleiter, Sani
 pnpm test:lobby-live # Lobby am echten Server (2604): zwei Raeume, Liste, Passwort, autoDispose
 ```
+
+## Live nachsehen (nur lesen)
+
+Wenn im laufenden Spiel etwas schiefsteht, zeigt dieses Werkzeug, was wirklich
+in der Welt steht — Position des Spielers und die nächsten Bauteile mit Zelle,
+Etage, Drehung sowie Unter-/Oberkante:
+
+```bash
+pnpm inspect:pieces          # Spieler "Karsten" im ersten offenen Raum
+pnpm inspect:pieces Anna     # beliebiger Spielername
+```
+
+Es tritt als stiller Zuschauer bei, liest den Zustand und geht wieder — es wird
+nichts gesendet, nichts gebaut.
