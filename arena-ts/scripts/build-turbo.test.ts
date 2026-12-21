@@ -19,6 +19,9 @@ import {
   GRID_SIZE,
   TURBO_BUILD_INTERVAL_MS,
   cellKey,
+  gridBase,
+  groundLevelBase,
+  groundLevelOffset,
 } from '../shared/building/BuildingConfig.ts';
 import {
   FLOOR_LOOK_UP_DEG,
@@ -47,6 +50,7 @@ import {
   type MatchPlayerSnapshot,
 } from '../server/src/match/MatchManager.ts';
 import { generateOpenWorld } from '../shared/world/WorldGenerator.ts';
+import { cellGroundHeight } from '../shared/terrain/TerrainGenerator.ts';
 import { GameState } from '../shared/schema/GameState.ts';
 import { LootManager } from '../server/src/loot/LootManager.ts';
 
@@ -363,6 +367,71 @@ console.log('');
   // 6. Abbruchkante ohne Bauteile darunter: Etage 0 gibt es nicht unter null.
   const tooDeep = snapBuildTarget('ramp', aim(1.2, -45));
   check('unter Etage 0 gibt es keine Abwaerts-Rampe', tooDeep.gridY === -1 && !tooDeep.insideArena);
+}
+
+// ---------------------------------------------------------------------------
+console.log('');
+console.log('Standhoehe: Bauteile stehen auf dem Gelaende, nicht eine Etage darueber');
+console.log('');
+
+{
+  // Der Fehler war: `baseY` trug die *absolute* Gelaendehoehe und wurde zur
+  // Etage addiert - auf einem Huegel stand jedes Teil 4 m in der Luft.
+  check('Etagenbasis von 7,4 m ist 4 m', groundLevelBase(7.4) === 4, String(groundLevelBase(7.4)));
+  check('Anteil von 7,4 m in der Etage ist 3,4 m', groundLevelOffset(7.4) === 3.4, String(groundLevelOffset(7.4)));
+  check('Anteil von 2,0 m in der Etage ist 2,0 m', groundLevelOffset(2) === 2, String(groundLevelOffset(2)));
+  check(
+    'Etagenbasis + Anteil ergibt wieder die Hoehe',
+    Math.abs(groundLevelBase(9.75) + groundLevelOffset(9.75) - 9.75) < 1e-6
+  );
+
+  // Ein Feld suchen, das wirklich ueber der ersten Etage liegt - dort war der
+  // Fehler sichtbar.
+  const world = generateOpenWorld(20261220);
+  const terrain = world.terrain;
+  let spot: { gridX: number; gridZ: number; ground: number } | null = null;
+  for (let gridZ = -14; gridZ <= 14 && !spot; gridZ += 1) {
+    for (let gridX = -14; gridX <= 14 && !spot; gridX += 1) {
+      const ground = cellGroundHeight(terrain, gridX, gridZ);
+      if (ground > GRID_SIZE + 1.5) spot = { gridX, gridZ, ground };
+    }
+  }
+
+  check('es gibt ein hohes Feld zum Pruefen', spot !== null, spot ? `${spot.ground.toFixed(2)} m` : 'keins');
+
+  if (spot) {
+    const feetY = terrain.getHeightAt(spot.gridX * GRID_SIZE, spot.gridZ * GRID_SIZE);
+    const target = snapBuildTarget('wall', aim(feetY, 0, spot.gridX * GRID_SIZE, spot.gridZ * GRID_SIZE));
+    const cellGround = cellGroundHeight(terrain, target.gridX, target.gridZ);
+    const baseY = groundLevelOffset(cellGround);
+    const bottom = gridBase(target.gridY) + baseY;
+
+    check(
+      'die Wand steht genau auf dem Gelaende (kein Etagensprung)',
+      Math.abs(bottom - cellGround) < 0.02,
+      `Fuss ${bottom.toFixed(2)} / Gelaende ${cellGround.toFixed(2)} / Etage ${target.gridY}`
+    );
+    check(
+      'und die naechste Etage liegt exakt 4 m darueber',
+      Math.abs(gridBase(target.gridY + 1) + baseY - (bottom + GRID_SIZE)) < 1e-6
+    );
+
+    // Dieselbe Rechnung entscheidet ueber den Stuetzpunkt: die Etagenbasis
+    // traegt, die Etage darueber nicht mehr.
+    const ground = {
+      hasPiece: () => false,
+      groundY: () => groundLevelBase(cellGround),
+    };
+    check(
+      'die Etage auf dem Gelaende ist getragen',
+      findSupport('wall', target.gridX, target.gridY, target.gridZ, ground) === 'terrain',
+      supportLabel(findSupport('wall', target.gridX, target.gridY, target.gridZ, ground))
+    );
+    check(
+      'die Etage darueber haengt ohne Bauteil darunter in der Luft',
+      findSupport('wall', target.gridX, target.gridY + 1, target.gridZ, ground) === null
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------

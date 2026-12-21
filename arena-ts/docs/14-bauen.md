@@ -131,6 +131,23 @@ ausserhalb der Arena (`ausserhalb`) und mehr als 240 Teile (`limit`).
 Das Raster reicht bis zum Kartenrand: 60 m Halbbreite / 4 m = 15 Felder je
 Seite, also Feld -15 bis 14 — beide Kanten liegen exakt auf der Arenakante.
 
+### Standhöhe auf unebenem Grund
+
+Auf Hügeln, Plateaus und im Gefälle steht ein Bauteil auf der Geländehöhe seines
+Feldes. Diesen Anteil trägt `baseY` — und zwar **relativ zur Etage**:
+
+```
+Boden des Bauteils = gridBase(gridY) + baseY
+baseY              = Geländehöhe − gridBase(gridY)     (0 … 4 m)
+```
+
+Die Etage steckt also schon in `gridY`; `baseY` ist nur der Rest innerhalb der
+Etage (`groundLevelOffset` in `shared/building/BuildingConfig.ts`). Vorher stand
+in `baseY` die **absolute** Geländehöhe — die wurde zusätzlich zur Etage
+addiert, dadurch schwebte jedes Teil auf einem Hügel eine volle Etage (4 m) über
+dem Boden. Die nächste Etage liegt jetzt exakt 4 m über der Wand, und die
+Stützpunkt-Prüfung vergleicht mit derselben Etagenbasis (`groundLevelBase`).
+
 ## Verbindungs-Prüfung (Stützpunkte)
 
 Ein Bauteil hängt nicht in der Luft. `shared/building/BuildSupport.ts` beantwortet

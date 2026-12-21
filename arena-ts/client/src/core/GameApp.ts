@@ -5,6 +5,7 @@ import {
   GRID_HEIGHT,
   TURBO_BUILD_INTERVAL_MS,
   gridCenter,
+  groundLevelBase,
   isBuildPieceType,
   type BuildPieceType,
 } from '@arena/shared/building/BuildingConfig';
@@ -2153,8 +2154,14 @@ export class GameApp {
     return findSupport(pieceType, target.gridX, target.gridY, target.gridZ, {
       hasPiece: (gridX, gridY, gridZ) => this.buildingView.isCellOccupied(gridX, gridY, gridZ),
       pieceTypeAt: (gridX, gridY, gridZ) => this.buildingView.pieceTypeAt(gridX, gridY, gridZ),
+      // Die Support-Pruefung vergleicht mit `gridY * GRID_HEIGHT`, also mit der
+      // Etagenbasis - nicht mit der absoluten Gelaendehoehe.
       groundY: (gridX, gridZ) =>
-        this.terrain ? pieceGroundHeight(this.terrain, pieceType, gridX, gridZ, target.rotationY) : 0,
+        this.terrain
+          ? groundLevelBase(
+              pieceGroundHeight(this.terrain, pieceType, gridX, gridZ, target.rotationY)
+            )
+          : 0,
       staticSupportAt: (gridX, gridY, gridZ, type) => this.hasStaticSupport(gridX, gridY, gridZ, type),
     });
   }

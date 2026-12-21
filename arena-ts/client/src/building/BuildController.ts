@@ -5,6 +5,7 @@ import {
   getPieceConfig,
   gridBase,
   gridCenter,
+  groundLevelOffset,
   normalizeRotation,
   type BuildPieceType,
 } from '@arena/shared/building/BuildingConfig';
@@ -127,8 +128,12 @@ export class BuildController {
     // Das Einrasten bringt die Drehung mit: Wand quer, Rampe in Lauf- oder
     // Fallrichtung. Ohne Vorschlag bleibt es bei 0 (Boden).
     const rotationY = normalizeRotation(snapped.rotationY ?? 0);
+    // Standhoehe **innerhalb** der Etage: die Etage selbst steckt schon in
+    // `gridY`, sonst schwebte das Teil auf einem Huegel 4 m ueber dem Boden.
     const baseY = this.terrain
-      ? pieceGroundHeight(this.terrain, this.pieceType, snapped.gridX, snapped.gridZ, rotationY)
+      ? groundLevelOffset(
+          pieceGroundHeight(this.terrain, this.pieceType, snapped.gridX, snapped.gridZ, rotationY)
+        )
       : 0;
 
     return {

@@ -146,6 +146,31 @@ export function gridBase(index: number): number {
   return index * GRID_SIZE;
 }
 
+/**
+ * Etagenbasis einer Weltkoordinate: 7,4 -> 4 (Etage 1 reicht von 4 bis 8).
+ *
+ * Das ist die Hoehe, auf der ein Rasterfeld **aufliegt** - dieselbe Zahl, die
+ * `findSupport` als Boden vergleicht.
+ */
+export function groundLevelBase(height: number): number {
+  return Math.floor(height / GRID_HEIGHT) * GRID_HEIGHT;
+}
+
+/**
+ * Anteil der Standhoehe innerhalb ihrer Etage: 7,4 -> 3,4.
+ *
+ * Das ist `baseY`: der Wert, der zu `gridBase(gridY)` addiert wird. Frueher
+ * stand hier die **absolute** Gelaendehoehe - die Etage steckt aber schon in
+ * `gridY`, deshalb schwebte jedes Bauteil auf einem Huegel eine Etage (4 m)
+ * ueber dem Boden. Mit dem Anteil steht es genau auf dem Gelaende und die
+ * naechste Etage vier Meter darueber.
+ */
+export function groundLevelOffset(height: number): number {
+  const offset = height - groundLevelBase(height);
+  // Gelaendehoehen sind auf Millimeter gerundet - die Differenz soll es auch sein
+  return Math.round(offset * 1000) / 1000;
+}
+
 export function snapWorldToGrid(x: number, y: number, z: number): GridPosition {
   return {
     gridX: worldToGrid(x),

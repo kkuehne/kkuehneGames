@@ -2,6 +2,8 @@ import {
   MAX_PIECES,
   cellKey,
   getPieceConfig,
+  groundLevelBase,
+  groundLevelOffset,
   isBuildPieceType,
   isGridInsideArena,
   normalizeRotation,
@@ -99,6 +101,22 @@ export class BuildingSystem {
     return this.terrain ? pieceGroundHeight(this.terrain, type, gridX, gridZ, rotationY) : 0;
   }
 
+  /**
+   * Standhoehe eines Feldes **relativ zu seiner Etage** (`baseY`).
+   *
+   * Die Etage selbst steckt schon in `gridY` - hier bleibt nur der Anteil
+   * innerhalb der Etage, sonst wuerde die Gelaendehoehe doppelt zaehlen und
+   * jedes Teil eine Etage zu hoch stehen.
+   */
+  public baseOffsetAt(
+    gridX: number,
+    gridZ: number,
+    type: BuildPieceType = 'wall',
+    rotationY = 0
+  ): number {
+    return groundLevelOffset(this.groundYAt(gridX, gridZ, type, rotationY));
+  }
+
   public get count(): number {
     return this.pieces.size;
   }
@@ -179,7 +197,9 @@ export class BuildingSystem {
       const supported = isSupportedPlacement(request.type, gridX, gridY, gridZ, {
         hasPiece: (x, y, z) => !this.isFree(x, y, z),
         pieceTypeAt: (x, y, z) => this.pieceTypeAt(x, y, z),
-        groundY: (x, z) => this.groundYAt(x, z, request.type, rotationY),
+        // Verglichen wird mit der Etagenbasis, nicht mit der absoluten Hoehe:
+        // `findSupport` rechnet mit `gridY * GRID_HEIGHT`.
+        groundY: (x, z) => groundLevelBase(this.groundYAt(x, z, request.type, rotationY)),
         staticSupportAt: options.staticSupport,
       });
 
@@ -188,7 +208,8 @@ export class BuildingSystem {
 
     // Auf Huegeln und in Senken steht das Bauteil auf dem Boden des Feldes,
     // nicht auf dem Nullniveau - sonst schwebt eine Wand ueber dem Hang.
-    const baseY = this.groundYAt(gridX, gridZ, request.type, rotationY);
+    // `baseY` ist der Anteil innerhalb der Etage (siehe `baseOffsetAt`).
+    const baseY = this.baseOffsetAt(gridX, gridZ, request.type, rotationY);
 
     const piece = new BuildingPiece({
       id: `p${this.nextId++}`,
