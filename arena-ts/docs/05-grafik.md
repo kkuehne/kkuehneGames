@@ -76,3 +76,33 @@ mit `MeshBasicMaterial` bewusst flach und leicht blau getönt, driften langsam
 über den Himmel und bleiben unter der Bloom-Schwelle. Die Sonnenrichtung aus
 dem Himmel steuert auch das Richtungslicht, Schatten und Glanz liegen also auf
 derselben Seite.
+
+## Waffen-Texturen und Gegenlicht
+
+Die Handwaffen benutzen eigene, feine PBR-Karten - die Welt-Texturen sind auf
+Meter ausgelegt, eine Waffe ist deutlich kleiner.
+
+| Karte | Inhalt |
+| --- | --- |
+| rushedSteel | feine waagerechte Schleiflinien, breitere Buendel, stumpfe Gebrauchsspuren, groessere Rauheitsflecken (polierte vs. matte Zonen) |
+| 	acticalPolymer | feine Griffkoernung (2-4 px), Formnaehte, kurze Riefen |
+
+TextureFactory.weaponMaps() zeichnet beide einmal und teilt sie: jede
+WeaponMaterials-Instanz (je Traeger) erzeugt nur eigene Materialien, nicht
+eigene Texturen. Stahl und Gunmetal tragen Bump und Rauheit der Stahlkarte,
+Polymer und Gummi die Koernung. Messing (Patronen) liegt bei metalness 0,92
+und roughness 0,18 - es spiegelt den Himmel als harter, kleiner Glanzpunkt.
+
+Das Modell selbst bekommt plastische Kleinteile: **Lueftungsschlitze** im
+Laufmantel (dunkler Schlitz plus Stahllippe), **Schraubenkoepfe mit Schlitz**
+an den Gehaeuseseiten und eine **fein gerippte Picatinny-Schiene**
+(Grundplatte, Seitenlippen, Rippen quer auf jedem Zahn). Schrauben, Schlitze
+und Schienenzaehne werden je Baugruppe zu **einer** Geometrie verschmolzen
+(mergeGeometries) - sonst waeren es schnell dreissig Draw-Calls pro Waffe.
+
+Damit die Strukturen ueberhaupt Licht fangen, hat die Szene neben der warmen
+Sonne ein **kuehles Gegenlicht** (WorldRenderer.buildLights, 1,15, ohne
+Schatten): es streicht schraeg ueber die dunklen Waffenflaechen und macht
+Schleiflinien und Koernung als Kante sichtbar. Die Umgebungskarte der Waffen
+ist dafuer ebenfalls heller und kontrastreicher (Himmel, warme Horizontlinie,
+dunkler Boden, harter Sonnenfleck).

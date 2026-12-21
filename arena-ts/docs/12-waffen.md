@@ -200,6 +200,14 @@ in klein (`client/src/entities/LootEntity.ts`), damit man ein MG schon aus der
 Ferne erkennt; Schild- und Heiltrank sind dort eine bauchige blaue Glasflasche
 mit Korken.
 
+### Oberflaeche
+
+Stahl und Polymer tragen feine prozedurale Karten (Schleiflinien bzw.
+Griffkoernung, siehe *Grafik-Pipeline*), Messing spiegelt hart. Am Gehaeuse
+sitzen Lueftungsschlitze im Handschutz, Schraubenkoepfe mit Schlitz und eine
+fein gerippte Picatinny-Schiene - alles je Baugruppe zu einer Geometrie
+verschmolzen.
+
 ### Gurt, Ladehebel und Huelsen
 
 Die Kleinteile stecken in `client/src/weapons/WeaponAnimator.ts` (der

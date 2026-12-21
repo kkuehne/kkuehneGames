@@ -1,6 +1,9 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
+
+import { TextureFactory } from '../graphics/TextureFactory.ts';
 
 /**
  * WeaponMeshFactory - baut die 3D-Modelle der Waffen aus Einzelteilen.
@@ -68,29 +71,37 @@ function weaponEnvironment(): THREE.Texture {
   if (environment) return environment;
 
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 64;
+  canvas.width = 256;
+  canvas.height = 128;
 
   const context = canvas.getContext('2d');
   if (context) {
-    const gradient = context.createLinearGradient(0, 0, 0, 64);
-    gradient.addColorStop(0, '#93b8dc');
-    gradient.addColorStop(0.45, '#38455a');
-    gradient.addColorStop(1, '#080d14');
+    // Himmel oben hell, Horizont warm, Boden dunkel: Metalle brauchen einen
+    // klaren Verlauf, sonst spiegeln sie nur eine graue Flaeche und wirken
+    // matt - auch mit feinen Schleiflinien.
+    const gradient = context.createLinearGradient(0, 0, 0, 128);
+    gradient.addColorStop(0, '#bcd9f7');
+    gradient.addColorStop(0.34, '#9fb8d4');
+    gradient.addColorStop(0.5, '#d8cdb8');
+    gradient.addColorStop(0.62, '#5a6474');
+    gradient.addColorStop(1, '#12161e');
     context.fillStyle = gradient;
-    context.fillRect(0, 0, 128, 64);
+    context.fillRect(0, 0, 256, 128);
 
     const blobs: Array<[number, number, string]> = [
-      [30, 16, '#fff6e0'],
-      [99, 24, '#b6ecff'],
-      [62, 42, '#ffd6f2'],
+      // Sonne: harter, heller Kern - das ist der Glanzpunkt auf dem Stahl
+      [66, 26, '#fffdf4'],
+      [196, 44, '#bfe6ff'],
+      [128, 86, '#ffe6c8'],
+      [24, 60, '#8fc4ef'],
     ];
     for (const [x, y, color] of blobs) {
-      const spot = context.createRadialGradient(x, y, 1, x, y, 15);
+      const spot = context.createRadialGradient(x, y, 1, x, y, 34);
       spot.addColorStop(0, color);
+      spot.addColorStop(0.35, color);
       spot.addColorStop(1, 'rgba(0,0,0,0)');
       context.fillStyle = spot;
-      context.fillRect(x - 15, y - 15, 30, 30);
+      context.fillRect(x - 34, y - 34, 68, 68);
     }
   }
 
@@ -132,27 +143,48 @@ export class WeaponMaterials {
 
   constructor(color: number) {
     const env = weaponEnvironment();
+    // Feine, geteilte PBR-Karten: Schleiflinien fuer Metall, Koernung fuer
+    // Polymer. Die Materialien bleiben je Traeger eigen (Farbe), die Texturen
+    // nicht - sonst haette jeder Spieler seine eigene 512er-Karte.
+    const steelMaps = TextureFactory.weaponMaps('steel');
+    const polymerMaps = TextureFactory.weaponMaps('polymer');
 
     this.steel = new THREE.MeshStandardMaterial({
       color: 0xa9b4c4,
       metalness: 0.85,
-      roughness: 0.25,
+      // Rauheit kommt aus der Karte (Mittelwert ~0.36), der Faktor hier
+      // skaliert sie auf den gewuenschten Glanz.
+      roughness: 0.78,
+      roughnessMap: steelMaps.roughnessMap,
+      bumpMap: steelMaps.bumpMap,
+      bumpScale: steelMaps.bumpScale,
+      map: steelMaps.map,
       envMap: env,
-      envMapIntensity: 0.95,
+      envMapIntensity: 1.0,
     });
 
     this.gunmetal = new THREE.MeshStandardMaterial({
-      color: 0x252b35,
+      // eine Spur heller als frueher: auf pechschwarzem Metall sieht man
+      // weder Schleiflinien noch Rauheitsflecken
+      color: 0x2c333f,
       metalness: 0.82,
-      roughness: 0.42,
+      roughness: 0.95,
+      roughnessMap: steelMaps.roughnessMap,
+      bumpMap: steelMaps.bumpMap,
+      bumpScale: steelMaps.bumpScale,
+      map: steelMaps.map,
       envMap: env,
-      envMapIntensity: 0.8,
+      envMapIntensity: 1.0,
     });
 
     this.polymer = new THREE.MeshStandardMaterial({
-      color: 0x1d2128,
+      color: 0x242932,
       metalness: 0.1,
-      roughness: 0.8,
+      roughness: 0.92,
+      roughnessMap: polymerMaps.roughnessMap,
+      bumpMap: polymerMaps.bumpMap,
+      bumpScale: polymerMaps.bumpScale,
+      map: polymerMaps.map,
       envMap: env,
       envMapIntensity: 0.35,
     });
@@ -161,6 +193,10 @@ export class WeaponMaterials {
       color: 0x121418,
       metalness: 0.05,
       roughness: 0.95,
+      roughnessMap: polymerMaps.roughnessMap,
+      bumpMap: polymerMaps.bumpMap,
+      bumpScale: polymerMaps.bumpScale,
+      map: polymerMaps.map,
     });
 
     this.accent = new THREE.MeshStandardMaterial({
@@ -228,8 +264,13 @@ export class WeaponMaterials {
 
     this.brass = new THREE.MeshStandardMaterial({
       color: 0xd9a441,
-      metalness: 1,
-      roughness: 0.28,
+      // Messing: harter Glanz, feine Schleifspuren vom Ziehen der Huelsen
+      metalness: 0.92,
+      roughness: 0.18,
+      roughnessMap: steelMaps.roughnessMap,
+      bumpMap: steelMaps.bumpMap,
+      bumpScale: steelMaps.bumpScale * 0.6,
+      map: steelMaps.map,
       emissive: 0x3a1e00,
       emissiveIntensity: 0.25,
       envMap: env,
@@ -339,7 +380,48 @@ function triggerGuard(material: THREE.Material, radius = 0.05, height = 0.06): T
   return group;
 }
 
-/** Picatinny-Schiene: Reihe kleiner Zaehne. */
+/**
+ * Fasst mehrere Quader zu **einer** Geometrie zusammen.
+ *
+ * Schrauben, Luftungsschlitze und Schienenzaehne bestehen aus vielen kleinen
+ * Quadern. Einzeln waeren das schnell dreissig Draw-Calls pro Waffe - gemergt
+ * bleibt es einer.
+ */
+function mergedBoxes(
+  parts: THREE.BufferGeometry[],
+  material: THREE.Material
+): THREE.Mesh | null {
+  if (parts.length === 0) return null;
+
+  const merged = mergeGeometries(parts);
+  for (const part of parts) part.dispose();
+  if (!merged) return null;
+
+  const mesh = new THREE.Mesh(merged, material);
+  mesh.castShadow = true;
+  return mesh;
+}
+
+/** Quader als Geometrie an einer Stelle (fuer `mergedBoxes`). */
+function boxPart(
+  width: number,
+  height: number,
+  depth: number,
+  x: number,
+  y: number,
+  z: number
+): THREE.BufferGeometry {
+  const geometry = new THREE.BoxGeometry(width, height, depth);
+  geometry.translate(x, y, z);
+  return geometry;
+}
+
+/**
+ * Picatinny-Schiene: Grundplatte, Seitenlippen und fein gerippte Zaehne.
+ *
+ * Die Rippen quer auf jeder Zahnoberkante sind der Unterschied zwischen
+ * "Kamm" und "Schiene" - sie brechen das Licht in kleine Streifen.
+ */
 function rail(
   parent: THREE.Object3D,
   material: THREE.Material,
@@ -349,13 +431,102 @@ function rail(
   width = 0.05,
   step = 0.026
 ): void {
-  for (let index = 0; index < count; index += 1) {
-    const tooth = box(width, 0.012, 0.014, material);
-    tooth.position.set(0, y, zStart + index * step);
-    parent.add(tooth);
+  const parts: THREE.BufferGeometry[] = [];
+  const center = zStart + ((count - 1) * step) / 2;
+  const length = count * step;
+
+  // Grundplatte unter den Zaehnen
+  parts.push(boxPart(width, 0.012, length, 0, y - 0.008, center));
+
+  // Seitenlippen (die Schiene hat einen Kragen)
+  for (const side of [-1, 1] as const) {
+    parts.push(boxPart(0.008, 0.015, length, side * (width / 2 + 0.004), y - 0.003, center));
   }
+
+  for (let index = 0; index < count; index += 1) {
+    const z = zStart + index * step;
+    parts.push(boxPart(width, 0.014, 0.013, 0, y, z));
+
+    // feine Rippen auf der Zahnoberkante
+    for (const offset of [-width * 0.27, width * 0.27]) {
+      parts.push(boxPart(0.006, 0.005, step * 0.55, offset, y + 0.009, z));
+    }
+  }
+
+  const mesh = mergedBoxes(parts, material);
+  if (mesh) parent.add(mesh);
 }
 
+/**
+ * Schraubenkopf mit Schlitz an einer Gehaeuseseite.
+ *
+ * `axis` sagt, aus welcher Richtung der Kopf schaut; der Schlitz liegt leicht
+ * ausserhalb der Flaeche, damit er nicht im Kopf verschwindet.
+ */
+function screwHead(
+  parent: THREE.Object3D,
+  materials: WeaponMaterials,
+  x: number,
+  y: number,
+  z: number,
+  axis: 'x' | 'y' | 'z' = 'x'
+): void {
+  const parts: THREE.BufferGeometry[] = [];
+
+  const head = new THREE.CylinderGeometry(0.011, 0.011, 0.008, 8);
+  if (axis === 'x') head.rotateZ(Math.PI / 2);
+  else if (axis === 'z') head.rotateX(Math.PI / 2);
+  head.translate(x, y, z);
+  parts.push(head);
+
+  const mesh = mergedBoxes(parts, materials.steel);
+  if (mesh) parent.add(mesh);
+
+  // Schlitz: kurzer dunkler Steg auf dem Kopf
+  const sign = axis === 'x' ? Math.sign(x) || 1 : 1;
+  const slotParts: THREE.BufferGeometry[] = [];
+  if (axis === 'x') {
+    slotParts.push(boxPart(0.003, 0.013, 0.003, x + sign * 0.004, y, z));
+  } else if (axis === 'y') {
+    slotParts.push(boxPart(0.013, 0.003, 0.003, x, y + 0.005, z));
+  } else {
+    slotParts.push(boxPart(0.013, 0.003, 0.003, x, y, z + 0.004));
+  }
+
+  const slot = mergedBoxes(slotParts, materials.gunmetal);
+  if (slot) parent.add(slot);
+}
+
+/**
+ * Lueftungsschlitze im Laufmantel: eingelassene dunkle Schlitze mit
+ * angedeuteter Metallkante.
+ */
+function ventSlots(
+  parent: THREE.Object3D,
+  materials: WeaponMaterials,
+  x: number,
+  y: number,
+  z: number,
+  count = 3,
+  step = 0.06
+): void {
+  const slots: THREE.BufferGeometry[] = [];
+  const lips: THREE.BufferGeometry[] = [];
+  const side = Math.sign(x) || 1;
+
+  for (let index = 0; index < count; index += 1) {
+    const slotZ = z - index * step;
+    slots.push(boxPart(0.013, 0.016, 0.04, x, y, slotZ));
+    lips.push(boxPart(0.015, 0.004, 0.045, x, y + 0.012, slotZ));
+  }
+
+  // Der Schlitz selbst ist dunkler als das Gehaeuse (Gummi), die Lippe ist Stahl
+  const slotMesh = mergedBoxes(slots, materials.rubber);
+  if (slotMesh) parent.add(slotMesh);
+  const lipMesh = mergedBoxes(lips, materials.steel);
+  if (lipMesh) lipMesh.position.x = side * 0.001;
+  if (lipMesh) parent.add(lipMesh);
+}
 /** Hohle Laufmuendung: Aussenring plus dunkler Innenkreis. */
 function hollowMuzzle(
   parent: THREE.Object3D,
@@ -587,6 +758,12 @@ function buildPistol(materials: WeaponMaterials): WeaponModel {
   root.add(underRail);
   rail(root, materials.gunmetal, -0.08, -0.06, 4, 0.06, 0.026);
 
+  // Schrauben im Rahmen (Feldseite, rechts und links)
+  for (const side of [-1, 1] as const) {
+    screwHead(root, materials, side * 0.0485, -0.02, 0.06);
+    screwHead(root, materials, side * 0.0485, -0.02, -0.1);
+  }
+
   // Griff, geneigt, mit gummierten Seitenflaechen
   const grip = box(0.085, 0.2, 0.115, materials.polymer);
   grip.position.set(0, -0.135, 0.045);
@@ -704,6 +881,12 @@ function buildShotgun(materials: WeaponMaterials): WeaponModel {
   receiver.position.set(0, 0, 0.05);
   root.add(receiver);
   rail(root, materials.gunmetal, 0.077, -0.05, 6, 0.05, 0.024);
+
+  // Gehaeuse-Schrauben an den Seiten
+  for (const side of [-1, 1] as const) {
+    screwHead(root, materials, side * 0.076, 0.03, 0.16);
+    screwHead(root, materials, side * 0.076, 0.03, 0.035);
+  }
 
   // Lauf mit Magazinrohr darunter
   const barrel = cylinder(0.048, 0.05, 0.9, materials.steel, 14);
@@ -844,6 +1027,13 @@ function buildBlaster(materials: WeaponMaterials): WeaponModel {
   canister.position.set(0.1, -0.02, 0.04);
   root.add(canister);
 
+  // Lueftungsschlitze am Gehaeuse, Schrauben an der Seite
+  for (const side of [-1, 1] as const) {
+    screwHead(root, materials, side * 0.071, 0.035, 0.17);
+  }
+  // Schlitze nur links: rechts sitzt der Kanister
+  ventSlots(root, materials, -0.071, -0.01, 0.0, 3, 0.075);
+
   const muzzle = new THREE.Object3D();
   muzzle.position.set(0, 0.02, -1.22);
   root.add(muzzle);
@@ -881,6 +1071,12 @@ function buildSniper(materials: WeaponMaterials): WeaponModel {
   body.position.set(0, 0, 0.08);
   root.add(body);
   rail(root, materials.steel, 0.085, -0.14, 9, 0.05, 0.026);
+
+  // Gehaeuse-Schrauben seitlich
+  for (const side of [-1, 1] as const) {
+    screwHead(root, materials, side * 0.066, 0.02, 0.24);
+    screwHead(root, materials, side * 0.066, 0.02, 0.0);
+  }
 
   const barrel = cylinder(0.031, 0.034, 1.5, materials.steel, 14);
   barrel.position.set(0, 0.02, -1.02);
@@ -1032,6 +1228,12 @@ function buildMinigun(materials: WeaponMaterials): WeaponModel {
     root.add(panel);
   }
 
+  // Schrauben auf den Seitenblechen
+  for (const side of [-1, 1] as const) {
+    screwHead(root, materials, side * 0.131, 0.02, 0.24);
+    screwHead(root, materials, side * 0.131, -0.04, 0.1);
+  }
+
   // Munitionskasten mit Gurt
   const ammoBox = box(0.16, 0.2, 0.3, materials.polymer);
   ammoBox.position.set(0.23, -0.05, 0.1);
@@ -1172,6 +1374,11 @@ function buildLmg(materials: WeaponMaterials): WeaponModel {
     root.add(rib);
   }
 
+  // Lueftungsschlitze im Handschutz (Laufmantel) - beidseitig
+  for (const side of [-1, 1] as const) {
+    ventSlots(root, materials, side * 0.077, 0.0, -0.28, 3, 0.062);
+  }
+
   // --- Gestufter Lauf ----------------------------------------------------
   const barrelSteps: Array<[number, number, number]> = [
     [0.052, 0.18, -0.54],
@@ -1219,7 +1426,11 @@ function buildLmg(materials: WeaponMaterials): WeaponModel {
   feedTray.position.set(0.092, 0.025, 0.0);
   root.add(feedTray);
 
-  const feedLid = box(0.06, 0.018, 0.15, materials.steel);
+  // Schrauben an der Gehaeuseseite (gegenueber der Gurtzufuehrung)
+  screwHead(root, materials, -0.101, 0.03, 0.2);
+  screwHead(root, materials, -0.101, -0.03, 0.31);
+
+  const feedLid = box(0.06, 0.018, 0.15, materials.gunmetal);
   feedLid.position.set(0.092, 0.072, 0.0);
   root.add(feedLid);
 
@@ -1282,8 +1493,14 @@ function buildLmg(materials: WeaponMaterials): WeaponModel {
   chargeArm.position.set(0.028, 0, 0);
   charge.add(chargeArm);
 
-  const chargeKnob = box(0.03, 0.07, 0.06, materials.steel);
-  chargeKnob.position.set(0.06, 0, 0);
+  // Runder Griff statt Quader: liest sich als Knauf eines Ladehebels
+  const chargeKnob = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.027, 0.027, 0.055, 10),
+    materials.steel
+  );
+  chargeKnob.rotation.z = Math.PI / 2;
+  chargeKnob.position.set(0.062, 0, 0);
+  chargeKnob.castShadow = true;
   charge.add(chargeKnob);
 
   // Auswurfklappe: von hier fliegen die Huelsen nach rechts hinaus
@@ -1472,6 +1689,12 @@ function buildRocket(materials: WeaponMaterials): WeaponModel {
   const venturi = cylinder(0.12, 0.155, 0.14, materials.gunmetal, 18);
   venturi.position.set(0, 0.02, 0.26);
   root.add(venturi);
+
+  // Schrauben am Rohr und Lueftungsschlitze am Venturi
+  for (const side of [-1, 1] as const) {
+    screwHead(root, materials, side * 0.147, 0.02, 0.02);
+    ventSlots(root, materials, side * 0.15, 0.02, 0.3, 3, 0.05);
+  }
 
   // Schulterstuetze und Seitenvisier
   const shoulder = box(0.14, 0.2, 0.26, materials.polymer);

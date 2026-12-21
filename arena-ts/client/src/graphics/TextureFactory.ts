@@ -28,6 +28,23 @@ export const WORLD_TILE: Readonly<Record<ArenaSurface, number>> = {
 
 const SIZE = 512;
 
+/**
+ * Oberflaechen der Handwaffen.
+ *
+ * Die Welt-Texturen sind auf Meter ausgelegt; Waffen sind deutlich kleiner und
+ * bekommen eigene, feinere Karten (Schleiflinien, Griffkoernung).
+ */
+export type WeaponSurface = 'steel' | 'polymer';
+
+/** Fertige Karten einer Waffenoberflaeche (geteilt, nicht je Waffe neu). */
+export interface WeaponSurfaceMaps {
+  readonly map: THREE.CanvasTexture;
+  readonly bumpMap: THREE.CanvasTexture;
+  readonly roughnessMap: THREE.CanvasTexture;
+  /** Reliefstaerke, die zu dieser Koernung passt */
+  readonly bumpScale: number;
+}
+
 interface SurfaceCanvases {
   color: HTMLCanvasElement;
   height: HTMLCanvasElement;
@@ -739,6 +756,191 @@ function grassTuft(): HTMLCanvasElement {
   return element;
 }
 
+// --- Waffen ---------------------------------------------------------------
+
+/**
+ * Gebuersteter Waffenstahl.
+ *
+ * Die Farbkarte bleibt fast weiss - die Waffenfarbe kommt aus dem Material,
+ * die Karte liefert nur Struktur. Feine waagerechte Schleiflinien (die
+ * Buerstrich-Richtung), ein paar breitere Buendel und stumpfe
+ * Gebrauchsspuren in Hoehe und Rauheit.
+ */
+function brushedSteel(): SurfaceCanvases {
+  const rng = mulberry32(0x51a7e);
+  const color = canvas();
+  const height = canvas();
+  const roughness = canvas();
+  const ctx = context(color);
+  const hctx = context(height);
+  const rctx = context(roughness);
+
+  ctx.fillStyle = '#f3f6f9';
+  ctx.fillRect(0, 0, SIZE, SIZE);
+  hctx.fillStyle = '#808080';
+  hctx.fillRect(0, 0, SIZE, SIZE);
+  rctx.fillStyle = '#5c5c5c';
+  rctx.fillRect(0, 0, SIZE, SIZE);
+
+  // Zeile fuer Zeile eine feine Schleiflinie - heller oder dunkler,
+  // dazu passend die Hoehe und ein leicht anderer Rauheitswert.
+  for (let y = 0; y < SIZE; y += 1) {
+    const tone = rng();
+    const lineColor = Math.round(118 + tone * 100);
+    hctx.fillStyle = `rgba(${lineColor},${lineColor},${lineColor},0.55)`;
+    hctx.fillRect(0, y, SIZE, 1);
+
+    const shift = 0.03 + rng() * 0.06;
+    ctx.fillStyle = tone > 0.5 ? `rgba(255,255,255,${shift})` : `rgba(52,62,76,${shift})`;
+    ctx.fillRect(0, y, SIZE, 1);
+
+    const rough = 72 + Math.round(rng() * 46);
+    rctx.fillStyle = `rgba(${rough},${rough},${rough},0.4)`;
+    rctx.fillRect(0, y, SIZE, 1);
+  }
+
+  // Breitere Buendel: dort liegt der Buerststrich dichter
+  for (let band = 0; band < 24; band += 1) {
+    const y = rng() * SIZE;
+    const heightPx = 2 + rng() * 7;
+    ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    ctx.fillRect(0, y, SIZE, heightPx);
+    hctx.fillStyle = 'rgba(196,196,196,0.28)';
+    hctx.fillRect(0, y, SIZE, heightPx);
+  }
+
+  // Gebrauchsspuren: stumpfe Flecken (Handschuhe, Abrieb)
+  for (let spot = 0; spot < 42; spot += 1) {
+    const x = rng() * SIZE;
+    const y = rng() * SIZE;
+    const radius = 6 + rng() * 26;
+
+    const smudge = ctx.createRadialGradient(x, y, 0, x, y, radius);
+    smudge.addColorStop(0, 'rgba(120,130,145,0.16)');
+    smudge.addColorStop(1, 'rgba(120,130,145,0)');
+    ctx.fillStyle = smudge;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    rctx.fillStyle = 'rgba(158,158,158,0.12)';
+    rctx.beginPath();
+    rctx.arc(x, y, radius, 0, Math.PI * 2);
+    rctx.fill();
+  }
+
+  // Feine Kratzer, quer zur Schleifrichtung
+  for (let scratch = 0; scratch < 90; scratch += 1) {
+    const x = rng() * SIZE;
+    const y = rng() * SIZE;
+    const length = 4 + rng() * 40;
+    const slope = (rng() - 0.5) * 1.5;
+
+    ctx.strokeStyle = `rgba(255,255,255,${0.05 + rng() * 0.08})`;
+    ctx.lineWidth = 0.6 + rng() * 0.8;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + length, y + slope);
+    ctx.stroke();
+
+    hctx.strokeStyle = 'rgba(214,214,214,0.4)';
+    hctx.lineWidth = 1;
+    hctx.beginPath();
+    hctx.moveTo(x, y);
+    hctx.lineTo(x + length, y + slope);
+    hctx.stroke();
+  }
+
+  // Groessere Rauheits-Flecken: polierte und stumpfe Zonen.
+  //
+  // Auf zwei Meter Abstand sieht man keine 1-px-Linie mehr, aber sehr wohl,
+  // dass eine Flaeche ungleichmaessig reflektiert. Das macht den Stahl
+  // "benutzt" statt "plastikgleich".
+  for (let patch = 0; patch < 34; patch += 1) {
+    const x = rng() * SIZE;
+    const y = rng() * SIZE;
+    const radius = 24 + rng() * 70;
+    const polished = rng() > 0.45;
+
+    const blur = rctx.createRadialGradient(x, y, 0, x, y, radius);
+    blur.addColorStop(0, polished ? 'rgba(26,26,26,0.22)' : 'rgba(190,190,190,0.18)');
+    blur.addColorStop(1, 'rgba(0,0,0,0)');
+    rctx.fillStyle = blur;
+    rctx.beginPath();
+    rctx.arc(x, y, radius, 0, Math.PI * 2);
+    rctx.fill();
+  }
+
+  return { color, height, roughness };
+}
+
+/**
+ * Strukturiertes Taktik-Polymer.
+ *
+ * Feine Griffkoernung (Stipple), leichte Formnaehte und Riefen. Die Koernung
+ * liegt in allen drei Karten: Farbe (minimal), Hoehe (Relief) und Rauheit
+ * (mattes, griffiges Licht).
+ */
+function tacticalPolymer(): SurfaceCanvases {
+  const rng = mulberry32(0x9c31b);
+  const color = canvas();
+  const height = canvas();
+  const roughness = canvas();
+  const ctx = context(color);
+  const hctx = context(height);
+  const rctx = context(roughness);
+
+  ctx.fillStyle = '#f4f6f8';
+  ctx.fillRect(0, 0, SIZE, SIZE);
+  hctx.fillStyle = '#6e6e6e';
+  hctx.fillRect(0, 0, SIZE, SIZE);
+  rctx.fillStyle = '#b8b8b8';
+  rctx.fillRect(0, 0, SIZE, SIZE);
+
+  // Griffkoernung: viele kleine Punkte mit wechselnder Hoehe
+  for (let grain = 0; grain < 9000; grain += 1) {
+    const x = rng() * SIZE;
+    const y = rng() * SIZE;
+    // 2-4 px: die Koernung soll auch aus einem Meter noch als Struktur lesen
+    const size = 2 + rng() * 2;
+    const bright = rng() > 0.5;
+
+    ctx.fillStyle = bright ? 'rgba(255,255,255,0.10)' : 'rgba(38,44,52,0.10)';
+    ctx.fillRect(x, y, size, size);
+
+    const h = 88 + Math.round(rng() * 84);
+    hctx.fillStyle = `rgba(${h},${h},${h},0.6)`;
+    hctx.fillRect(x, y, size, size);
+
+    const r = 140 + Math.round(rng() * 44);
+    rctx.fillStyle = `rgba(${r},${r},${r},0.35)`;
+    rctx.fillRect(x, y, size, size);
+  }
+
+  // Formnaehte (Werkzeugtrennung) und feine Riefen
+  for (const x of [0, SIZE / 2]) {
+    ctx.fillStyle = 'rgba(40,46,54,0.14)';
+    ctx.fillRect(x, 0, 2, SIZE);
+    hctx.fillStyle = 'rgba(40,40,40,0.55)';
+    hctx.fillRect(x, 0, 2, SIZE);
+    rctx.fillStyle = 'rgba(150,150,150,0.3)';
+    rctx.fillRect(x, 0, 2, SIZE);
+  }
+
+  for (let groove = 0; groove < 60; groove += 1) {
+    const y = rng() * SIZE;
+    const length = 24 + rng() * 90;
+    const x = rng() * SIZE;
+
+    ctx.fillStyle = 'rgba(30,36,44,0.07)';
+    ctx.fillRect(x, y, length, 1);
+    hctx.fillStyle = 'rgba(60,60,60,0.35)';
+    hctx.fillRect(x, y, length, 1);
+  }
+
+  return { color, height, roughness };
+}
+
 const BUILDERS: Record<ArenaSurface, () => SurfaceCanvases> = {
   concrete,
   metal,
@@ -773,9 +975,45 @@ const TUNING: Record<
 
 export class TextureFactory {
   private static readonly materials = new Map<ArenaSurface, THREE.MeshStandardMaterial>();
+  private static readonly weaponMaterials = new Map<WeaponSurface, WeaponSurfaceMaps>();
   private static readonly textures: THREE.Texture[] = [];
   private static readonly canvases: HTMLCanvasElement[] = [];
   private static tuftMap: THREE.CanvasTexture | null = null;
+
+  /**
+   * Feine PBR-Karten fuer Waffenstahl und Taktik-Polymer.
+   *
+   * Einmal gezeichnet, danach von allen Waffenmaterialien geteilt: die
+   * `WeaponMaterials` je Traeger erzeugen nur eigene Materialien, keine
+   * eigenen Texturen. `bumpScale` gehoert zum Muster (Stahl feiner als
+   * Griffkoernung) und wird von den Materialien uebernommen.
+   */
+  public static weaponMaps(kind: WeaponSurface): WeaponSurfaceMaps {
+    const cached = TextureFactory.weaponMaterials.get(kind);
+    if (cached) return cached;
+
+    const canvases = kind === 'polymer' ? tacticalPolymer() : brushedSteel();
+    const map = texture(canvases.color, THREE.SRGBColorSpace);
+    const bumpMap = texture(canvases.height, THREE.NoColorSpace);
+    const roughnessMap = texture(canvases.roughness, THREE.NoColorSpace);
+
+    // Die Schleiflinien sollen auch schraeg noch ruhig aussehen
+    map.anisotropy = 8;
+    bumpMap.anisotropy = 4;
+    roughnessMap.anisotropy = 4;
+
+    const maps: WeaponSurfaceMaps = {
+      map,
+      bumpMap,
+      roughnessMap,
+      bumpScale: kind === 'polymer' ? 0.05 : 0.02,
+    };
+
+    TextureFactory.textures.push(map, bumpMap, roughnessMap);
+    TextureFactory.canvases.push(canvases.color, canvases.height, canvases.roughness);
+    TextureFactory.weaponMaterials.set(kind, maps);
+    return maps;
+  }
 
   /**
    * Textur eines hohen Grasbueschels (Alpha-Ausschnitt, gekreuzte Ebenen).
@@ -853,6 +1091,7 @@ export class TextureFactory {
     for (const map of TextureFactory.textures) map.dispose();
     TextureFactory.tuftMap = null;
     TextureFactory.materials.clear();
+    TextureFactory.weaponMaterials.clear();
     TextureFactory.textures.length = 0;
     TextureFactory.canvases.length = 0;
   }

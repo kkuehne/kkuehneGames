@@ -152,6 +152,20 @@ export class WorldRenderer {
     this.lightGroup.add(sun.target);
     this.sun = sun;
 
+    // Kuehles Gegenlicht von der Gegenseite des Sonnenazimuts.
+    //
+    // Ohne diese Kante bleiben die dunklen Waffenflaechen flach: Schleiflinien
+    // und Griffkoernung sieht man nur, wenn das Licht schraeg darueber streicht.
+    // Bewusst ohne Schatten (kostet keinen zweiten Durchgang) und schwach -
+    // die Sonne bleibt die Hauptlichtquelle.
+    const rim = new THREE.DirectionalLight(0x9ec8ff, 1.15);
+    rim.position.copy(this.sunDirection).multiplyScalar(-120);
+    rim.position.y = 110;
+    rim.target.position.set(0, 0, 0);
+    rim.castShadow = false;
+    this.lightGroup.add(rim);
+    this.lightGroup.add(rim.target);
+
     // Warme Lampen in den Tunneln - unten ist es sonst stockdunkel
     const tunnels = map.landmarks.filter((landmark) => landmark.kind === 'tunnel');
     // Die Werkzeugkarte hat ihren Kerntunnel ohne eigenen Landmark-Eintrag.
