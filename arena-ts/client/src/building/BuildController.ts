@@ -2,6 +2,7 @@ import * as THREE from 'three';
 
 import {
   BUILD_ORDER,
+  GRID_SIZE,
   buildBaseOffset,
   getPieceConfig,
   gridBase,
@@ -34,6 +35,8 @@ export interface BuildTarget {
   insideArena: boolean;
   /** true = Rampe rastet eine Etage tiefer ein (Blick steil nach unten) */
   rampDown: boolean;
+  /** true = Teil haengt eine Etage tiefer an der Kante (Runterbauen) */
+  descend: boolean;
 }
 
 /** Gespeicherte Auswahl lesen - Unbekanntes wird zur Wand. */
@@ -73,6 +76,13 @@ export class BuildController {
   public pieceType: BuildPieceType = loadSavedBuildPiece();
   /** Landschaft der aktuellen Karte - fuer die Standhoehe der Vorschau */
   public terrain: TerrainGenerator | null = null;
+  /**
+   * Steht die Figur auf festem Grund? (wird von GameApp gesetzt)
+   *
+   * Nur dann baut ein steiler Blick nach unten eine Etage tiefer - im Fall
+   * faengt eine Platte den Sturz auf der eigenen Etage ab.
+   */
+  public grounded = true;
 
   /** Teil direkt waehlen (Rechtsklick + Mausrad, Tastatur, Startwert). */
   public choose(type: BuildPieceType): void {
@@ -106,6 +116,7 @@ export class BuildController {
       feetZ: position.z,
       yaw,
       pitchUp: -pitch,
+      grounded: this.grounded,
     };
   }
 
@@ -134,7 +145,13 @@ export class BuildController {
     const groundY = this.terrain
       ? pieceGroundHeight(this.terrain, this.pieceType, snapped.gridX, snapped.gridZ, rotationY)
       : 0;
-    const standY = snapped.rampDown ? groundY : position.y;
+    // Runterbauen: das Teil haengt an der Kante des Spielers - seine Oberkante
+    // (bei der Rampe die hohe Kante) endet genau auf dessen Ebene. Sonst
+    // haengt es am Turm in der Luft und man kommt nicht runter. Am Gelaende
+    // (Kante mit Boden darunter) gewinnt der Boden, weil `max` ihn nimmt.
+    const standY = snapped.descend
+      ? Math.max(groundY, position.y - GRID_SIZE)
+      : position.y;
     const baseY = buildBaseOffset(snapped.gridY, groundY, standY);
 
     return {
@@ -145,6 +162,7 @@ export class BuildController {
       baseY,
       insideArena: snapped.insideArena,
       rampDown: snapped.rampDown,
+      descend: snapped.descend,
     };
   }
 

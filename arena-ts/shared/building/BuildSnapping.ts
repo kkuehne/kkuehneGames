@@ -69,6 +69,14 @@ export interface BuildAim {
   yaw: number;
   /** Neigung in rad, positiv = nach oben */
   pitchUp: number;
+  /**
+   * Steht der Spieler auf festem Grund?
+   *
+   * Nur dann baut ein steiler Blick nach unten **runter** (eine Etage tiefer
+   * an der Kante). Im Fall bleibt es beim Abfangen auf der eigenen Etage -
+   * eine Platte unter den Fuessen soll den Sturz stoppen, nicht verlaengern.
+   */
+  grounded?: boolean;
 }
 
 export interface SnappedBuildTarget {
@@ -83,6 +91,11 @@ export interface SnappedBuildTarget {
   rotationY: number | null;
   /** true = die Rampe rastet eine Etage tiefer (Blick steil nach unten). */
   rampDown: boolean;
+  /**
+   * true = das Teil haengt eine Etage **tiefer** an der Kante des Spielers
+   * (Runterbauen vom Turm oder von der Mauer). Gilt fuer alle Bauteile.
+   */
+  descend: boolean;
   insideArena: boolean;
   /** 3D-Zielpunkt vor dem Einrasten (Augen + Blick * BUILD_AIM_DISTANCE) */
   aimX: number;
@@ -235,6 +248,9 @@ function rampTopFloorLevel(
  * - Rampe bei steilem Blick nach unten (< -30 Grad): eine Etage tiefer
  *   (`gridY - 1`) und mit der hohen Kante zum Spieler.
  * - Boden bei steilem Blick nach unten: faengt eine Etage tiefer ab.
+ * - Runterbauen: steht der Spieler fest und blickt steil nach unten, geht
+ *   **jedes** Bauteil eine Etage tiefer und haengt an seiner Kante (Turm,
+ *   halbhohe Mauer). Im Fall gilt das nicht - da faengt der Boden den Sturz.
  */
 export function snapBuildTarget(
   pieceType: BuildPieceType,
@@ -263,14 +279,27 @@ export function snapBuildTarget(
   let gridZ: number;
   let rotationY: number | null = null;
   let rampDown = false;
+  let descend = false;
+
+  // Steiler Blick nach unten: an der Kante wird runtergebaut. Unter Etage 0
+  // gibt es nichts - dort bleibt es beim normalen Ziel.
+  const steepDown = pitchUp <= -RAMP_DOWN_RAD && feetLevelOf(aim.feetY) - 1 >= 0;
+  const grounded = aim.grounded === true;
 
   if (pieceType === 'floor') {
     gridX = worldToGrid(aimX);
     gridZ = worldToGrid(aimZ);
-    gridY = floorLevelForAim(pitchUp, aimY, aim.feetY);
+    descend = steepDown && grounded;
 
-    const rampTop = rampTopFloorLevel(neighbourhood, aim, gridY);
-    if (rampTop !== null) gridY = rampTop;
+    if (descend) {
+      // Runterbauen: die Platte haengt eine Etage tiefer an der Kante.
+      gridY = feetLevelOf(aim.feetY) - 1;
+    } else {
+      gridY = floorLevelForAim(pitchUp, aimY, aim.feetY);
+
+      const rampTop = rampTopFloorLevel(neighbourhood, aim, gridY);
+      if (rampTop !== null) gridY = rampTop;
+    }
   } else {
     // Waende und Rampen: waagerecht volle Reichweite, Hoehe = eigene Fussebene
     const horizontalX = -Math.sin(yaw) * reach;
@@ -278,11 +307,19 @@ export function snapBuildTarget(
     gridX = worldToGrid(aim.feetX + horizontalX);
     gridZ = worldToGrid(aim.feetZ + horizontalZ);
 
-    if (pieceType === 'ramp' && pitchUp <= -RAMP_DOWN_RAD) {
-      // Abbruchkante: die Rampe haengt eine Etage tiefer und fuehrt hinunter
+    if (steepDown && (pieceType === 'ramp' || grounded)) {
+      // Abbruchkante: das Teil haengt eine Etage tiefer. Eine Rampe fuehrt
+      // dabei mit der hohen Kante zum Spieler hinunter.
       gridY = feetLevelOf(aim.feetY) - 1;
-      rotationY = rampDownRotation(yaw);
-      rampDown = true;
+      descend = true;
+      if (pieceType === 'ramp') {
+        rotationY = rampDownRotation(yaw);
+        rampDown = true;
+      } else {
+        // Wand quer vor dem Spieler - sie haengt mit ihrer Oberkante an
+        // dessen Ebene.
+        rotationY = wallRotation(yaw);
+      }
     } else {
       gridY = feetLevelOf(aim.feetY);
       // Rampe in Laufrichtung hinauf, Wand quer vor dem Spieler - beides ohne
@@ -297,6 +334,7 @@ export function snapBuildTarget(
     gridZ,
     rotationY,
     rampDown,
+    descend,
     insideArena: isGridInsideArena(gridX, gridY, gridZ),
     aimX,
     aimY,
@@ -343,6 +381,8 @@ export function normalizeBuildAim(raw: unknown): BuildAim | null {
     feetZ: value.feetZ as number,
     yaw: wrapAngle(value.yaw as number),
     pitchUp: clamp(value.pitchUp as number, -HALF_PI, HALF_PI),
+    // Runterbauen braucht festen Grund - der Client schickt das mit.
+    grounded: value.grounded === true,
   };
 }
 

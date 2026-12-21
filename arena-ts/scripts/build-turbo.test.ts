@@ -169,7 +169,11 @@ const wallDown = snapBuildTarget('wall', aim(8, -45));
 check('Waende bleiben auf der eigenen Etage', wallDown.gridY === 2 && wallDown.rampDown === false);
 
 const tooLow = snapBuildTarget('ramp', aim(1.2, -45));
-check('auf Etage 0 gibt es keine Etage darunter', tooLow.gridY === -1 && tooLow.insideArena === false, String(tooLow.gridY));
+check(
+  'auf Etage 0 wird nicht runtergebaut - die Rampe bleibt auf eigener Etage',
+  tooLow.gridY === 0 && tooLow.descend === false && tooLow.insideArena === true,
+  `${tooLow.gridY} / descend ${tooLow.descend}`
+);
 
 check('Schwelle liegt bei 30 Grad', RAMP_DOWN_DEG === 30 && FLOOR_LOOK_UP_DEG === 25);
 
@@ -369,7 +373,11 @@ console.log('');
 
   // 6. Abbruchkante ohne Bauteile darunter: Etage 0 gibt es nicht unter null.
   const tooDeep = snapBuildTarget('ramp', aim(1.2, -45));
-  check('unter Etage 0 gibt es keine Abwaerts-Rampe', tooDeep.gridY === -1 && !tooDeep.insideArena);
+  check(
+    'unter Etage 0 gibt es keine Abwaerts-Rampe',
+    tooDeep.gridY === 0 && tooDeep.descend === false && tooDeep.insideArena === true,
+    `${tooDeep.gridY} / descend ${tooDeep.descend}`
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -506,6 +514,138 @@ console.log('');
       'die Etage darueber haengt ohne Bauteil darunter in der Luft',
       findSupport('wall', target.gridX, target.gridY + 1, target.gridZ, ground) === null
     );
+  }
+}
+
+// ---------------------------------------------------------------------------
+console.log('');
+console.log('Runterbauen: vom Turm mit allen Bauteilen');
+console.log('');
+
+{
+  // Figur steht oben auf einer Platte (Oberkante 18,82 m), Gelaende weit
+  // darunter (7,47 m). Bisher ging nur die Rampe eine Etage tiefer - jetzt
+  // jedes Teil, und es haengt an der Kante der Figur.
+  const towerFeet = 18.82;
+  const ground = 7.47;
+  const ledgeAim = (grounded: boolean, pitchDeg = -45): BuildAim => ({
+    feetX: 0,
+    feetY: towerFeet,
+    feetZ: 0,
+    yaw: 0,
+    pitchUp: degreesToPitchUp(pitchDeg),
+    grounded,
+  });
+  /** Unterkante, wie Client und Server sie setzen: `descend` = eine Etage tiefer. */
+  const bottomOf = (snapped: ReturnType<typeof snapBuildTarget>): number =>
+    gridBase(snapped.gridY) + buildBaseOffset(snapped.gridY, ground, towerFeet - GRID_SIZE);
+
+  const ramp = snapBuildTarget('ramp', ledgeAim(true));
+  check(
+    'Rampe haengt eine Etage tiefer',
+    ramp.gridY === 3 && ramp.descend && ramp.rampDown,
+    `${ramp.gridY} / descend ${ramp.descend} / rampDown ${ramp.rampDown}`
+  );
+  check(
+    'ihre hohe Kante endet genau auf Spielerebene',
+    Math.abs(bottomOf(ramp) + GRID_SIZE - towerFeet) < 0.01,
+    `${(bottomOf(ramp) + GRID_SIZE).toFixed(2)} statt ${towerFeet.toFixed(2)}`
+  );
+
+  const floorDown = snapBuildTarget('floor', ledgeAim(true));
+  check(
+    'Boden haengt eine Etage tiefer',
+    floorDown.gridY === 3 && floorDown.descend && floorDown.rampDown === false,
+    `${floorDown.gridY} / descend ${floorDown.descend}`
+  );
+  check(
+    'die Platte liegt eine Etage unter den Fuessen',
+    Math.abs(bottomOf(floorDown) - (towerFeet - GRID_SIZE)) < 0.01,
+    `${bottomOf(floorDown).toFixed(2)} statt ${(towerFeet - GRID_SIZE).toFixed(2)}`
+  );
+
+  const wallDown = snapBuildTarget('wall', ledgeAim(true));
+  check(
+    'Wand haengt eine Etage tiefer und steht quer',
+    wallDown.gridY === 3 && wallDown.descend && wallDown.rotationY === 90,
+    `${wallDown.gridY} / ${wallDown.rotationY}`
+  );
+  check(
+    'ihre Oberkante endet genau auf Spielerebene',
+    Math.abs(bottomOf(wallDown) + GRID_SIZE - towerFeet) < 0.01,
+    `${(bottomOf(wallDown) + GRID_SIZE).toFixed(2)} statt ${towerFeet.toFixed(2)}`
+  );
+
+  // Am Gelaende (Kante mit Boden darunter) bleibt es beim Boden: 4 m hoch,
+  // Unterkante auf dem Gelaende.
+  const cliffRamp = snapBuildTarget('ramp', {
+    feetX: 0,
+    feetY: 4,
+    feetZ: 0,
+    yaw: 0,
+    pitchUp: degreesToPitchUp(-45),
+    grounded: true,
+  });
+  check(
+    'an der Erdabbruchkante steht die Rampe auf dem Boden',
+    cliffRamp.gridY === 0 && cliffRamp.descend &&
+      buildBaseOffset(cliffRamp.gridY, 0, 4 - GRID_SIZE) === 0,
+    `${cliffRamp.gridY} / ${buildBaseOffset(cliffRamp.gridY, 0, 4 - GRID_SIZE)}`
+  );
+
+  // Im Fall darf Runterbauen den Sturz nicht verlaengern.
+  const fallingFloor = snapBuildTarget('floor', ledgeAim(false, -60));
+  check(
+    'im Fall faengt die Platte auf der eigenen Etage',
+    fallingFloor.gridY === 4 && fallingFloor.descend === false,
+    `${fallingFloor.gridY} / descend ${fallingFloor.descend}`
+  );
+  const fallingWall = snapBuildTarget('wall', ledgeAim(false));
+  check(
+    'im Fall bleibt die Wand auf der eigenen Etage',
+    fallingWall.gridY === 4 && fallingWall.descend === false,
+    String(fallingWall.gridY)
+  );
+
+  // Stuetzpunkt: das haengende Teil traegt an der Kante darueber.
+  const ledgeGrid = makeGrid([[0, 4, 0, 'floor']]);
+  check(
+    'haengendes Teil findet die Kante ueber sich',
+    findSupport('ramp', 0, 3, -1, { ...ledgeGrid, hanging: true }) === 'corner',
+    supportLabel(findSupport('ramp', 0, 3, -1, { ...ledgeGrid, hanging: true }))
+  );
+  check(
+    'auch eine Wand darf dort haengen',
+    findSupport('wall', 0, 3, -1, { ...ledgeGrid, hanging: true }) === 'corner'
+  );
+  check(
+    'ohne Runterbauen haengt dort nichts',
+    findSupport('ramp', 0, 3, -1, ledgeGrid) === null &&
+      findSupport('wall', 0, 3, -1, ledgeGrid) === null
+  );
+
+  // Server-Weg: mit vorhandener Kante baut er das haengende Teil wirklich.
+  {
+    const system = new BuildingSystem();
+    system.place('tester', { type: 'floor', gridX: 0, gridY: 4, gridZ: 0, rotationY: 0 });
+    const placed = system.place(
+      'tester',
+      { type: 'ramp', gridX: 0, gridY: 0, gridZ: 0, rotationY: 0, aim: ledgeAim(true) },
+      { requireSupport: true }
+    );
+    const bottom = placed.piece ? gridBase(placed.piece.gridY) + placed.piece.baseY : Number.NaN;
+
+    check(
+      'Server baut die Rampe eine Etage tiefer an die Kante',
+      placed.ok === true && placed.piece?.gridY === 3,
+      placed.reason ?? `${placed.piece?.gridX}/${placed.piece?.gridY}/${placed.piece?.gridZ}`
+    );
+    check(
+      'und haengt sie genau auf Spielerebene',
+      Math.abs(bottom + GRID_SIZE - towerFeet) < 0.01,
+      `${(bottom + GRID_SIZE).toFixed(2)} statt ${towerFeet.toFixed(2)}`
+    );
+    system.clear();
   }
 }
 

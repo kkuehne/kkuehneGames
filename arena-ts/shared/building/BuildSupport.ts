@@ -38,6 +38,12 @@ export interface BuildSupportQuery {
   groundY?(gridX: number, gridZ: number): number;
   /** Statisches Bauwerk unter dem Feld (Deck, Mauer, Kiste)? */
   staticSupportAt?(gridX: number, gridY: number, gridZ: number, type: BuildPieceType): boolean;
+  /**
+   * Runterbauen: das Teil haengt an der Kante **ueber** ihm (Turm, Mauer).
+   *
+   * Dann traegt auch ein Bauteil eine Etage hoeher in der Nachbarzelle.
+   */
+  hanging?: boolean;
 }
 
 /** Waagerechte Nachbarzellen (Norden ist -Z wie im restlichen Spiel). */
@@ -87,6 +93,14 @@ export function findSupport(
     // Plattform ueber der Rampe). Eine Wand braucht dagegen eine Flaeche unter
     // sich oder eine Wand neben sich - eine Kante allein haelt sie nicht.
     if (type !== 'wall' && query.hasPiece(neighbourX, gridY - 1, neighbourZ)) {
+      return 'corner';
+    }
+
+    // Runterbauen: das Teil haengt an der Kante **ueber** ihm. An einer Kante
+    // steigt man von der Plattform auf das Teil und laeuft hinunter - vom
+    // Turm, von der Mauer, von jeder Abbruchkante. Die Oberkante endet genau
+    // an dieser Plattform, deshalb traegt sie.
+    if (query.hanging && query.hasPiece(neighbourX, gridY + 1, neighbourZ)) {
       return 'corner';
     }
   }

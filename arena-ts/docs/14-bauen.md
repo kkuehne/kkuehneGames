@@ -68,6 +68,7 @@ dasselbe Feld nach, statt dem Client zu glauben.
 | --- | --- |
 | flach | nächstgelegene Etage: `Math.round(aimY / GRID_HEIGHT)` |
 | steil nach unten (< 35°) | auf der Etage **unter den Füßen** – Abfangen im Fall |
+| steil nach unten und **fest stehend** (< -30°) | **eine Etage tiefer** – Runterbauen an der Kante |
 | nach oben (> 25°) | mindestens **eine Etage höher** |
 | oberes Rampenende | **eine Etage über der Rampe** (`gridY + 1`) |
 
@@ -95,14 +96,35 @@ BuildSnapping.ts`, dieselbe Funktion auf Client und Server):
 Die Drehung wandert als `rotationY` mit der Baunachricht zum Server, damit das
 fertige Teil exakt so steht wie die Vorschau.
 
-## Runterbauen an der Abbruchkante
+## Runterbauen (Turm, Mauer, Abbruchkante)
 
-Zeigt der Blick **steiler als 30° nach unten** (`RAMP_DOWN_DEG`) und ist eine
-**Rampe** gewählt, rastet sie eine Etage tiefer ein (`gridY - 1`) und richtet sich
-selbst aus: die hohe Kante zeigt zum Spieler, die niedrige nach vorn — man läuft
-die Kante also hinunter statt daran zu hängen. Wände und Böden behalten ihre
-bisherige Höhe; die Drehung der Rampe kommt aus `rampDownRotation(yaw)` und wird
-im selben Feld an den Server geschickt.
+Zeigt der Blick **steiler als 30° nach unten** (`RAMP_DOWN_DEG`) und steht der
+Spieler auf festem Grund, rastet **jedes Bauteil** eine Etage tiefer ein
+(`gridY - 1`) und hängt an seiner Kante:
+
+| Teil | Was passiert |
+| --- | --- |
+| **Rampe** | hohe Kante auf Spielerebene, niedrige 4 m darunter (`rampDownRotation`) — man läuft vom Turm hinunter |
+| **Boden** | Platte eine Etage unter den Füßen — die nächste Stufe nach unten |
+| **Wand** | hängt quer unter der Kante, ihre Oberkante endet auf Spielerebene |
+
+Die Unterkante ist dabei `Spielerebene − 4 m`, mindestens aber das Gelände
+(`buildBaseOffset` mit `max`): Steht man auf einer Kante mit Boden darunter,
+setzt das Teil auf dem Boden auf und führt zur Kante hinauf; steht man auf einem
+Turm, hängt es an dessen Kante und man kommt Etage für Etage herunter. Ein
+zweites Teil darunter hängt wieder an der Plattform darüber — die Kette läuft
+beliebig weiter.
+
+Der Stützpunkt dafür ist die Kante **über** dem Feld
+(`findSupport(..., { hanging: true })`): eine Platte oder Wand eine Etage höher
+in der Nachbarzelle trägt das hängende Teil. Beim Einsturz (`touches`) zählt
+diese Kante mit, das Teil fällt also mit seiner Plattform.
+
+**Im Fall gilt das nicht.** Wer in der Luft ist und nach unten schaut, bekommt
+weiter eine Platte auf der **eigenen** Etage — sie soll den Sturz abfangen, nicht
+verlängern. Unter Etage 0 gibt es kein Runterbauen; dort bleibt es beim normalen
+Ziel. Die Rampe bringt ihre Drehung aus `rampDownRotation(yaw)` mit und schickt
+sie im selben Feld an den Server.
 
 Wichtig für die Höhen: `pitchUp` in `shared/` zählt **positiv nach oben**.
 `InputController.pitch` zählt positiv nach unten und wird erst an der Grenze

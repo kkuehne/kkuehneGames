@@ -1,4 +1,5 @@
 import {
+  GRID_SIZE,
   MAX_PIECES,
   buildBaseOffset,
   cellKey,
@@ -188,9 +189,8 @@ export class BuildingSystem {
     const aim = normalizeBuildAim(request.aim);
     // Die Rampe bei steilem Blick nach unten bestimmt ihre Drehung selbst.
     let suggestedRotation: number | null = null;
-    // Abwaerts gerichtete Rampe: sie setzt unten am Gelaende an, nicht auf der
-    // Ebene des Spielers.
-    let rampDown = false;
+    // Runterbauen: das Teil haengt eine Etage tiefer an der Kante.
+    let descend = false;
     if (aim) {
       const snapped = snapBuildTarget(request.type, aim, options.aimDistance, {
         rampLevelAt: (gridX, gridZ) => this.rampLevelAt(gridX, gridZ),
@@ -199,7 +199,7 @@ export class BuildingSystem {
       gridY = snapped.gridY;
       gridZ = snapped.gridZ;
       suggestedRotation = snapped.rotationY;
-      rampDown = snapped.rampDown;
+      descend = snapped.descend;
     }
 
     if (!isGridInsideArena(gridX, gridY, gridZ)) return { ok: false, reason: 'ausserhalb' };
@@ -211,8 +211,9 @@ export class BuildingSystem {
     // nicht auf dem Nullniveau - sonst schwebt eine Wand ueber dem Hang.
     // Gebaut wird auf dem hoeheren von Gelaende und Spielerebene: damit sitzt
     // ein Teil auf einem Plateau-Deck satt auf. Die abwaerts gerichtete Rampe
-    // setzt dagegen unten am Gelaende an.
-    const feetY = aim && !rampDown ? aim.feetY : undefined;
+    // nimmt eine Etage tiefer an und haengt mit der hohen Kante an der Ebene
+    // des Spielers (runterbauen vom Turm oder von der Mauer).
+    const feetY = aim ? (descend ? aim.feetY - GRID_SIZE : aim.feetY) : undefined;
     const baseY = this.baseOffsetAt(gridX, gridZ, gridY, request.type, rotationY, feetY);
 
     // Niemand baut sich (oder einen Mitspieler) in die eigene Kapsel ein: eine
@@ -238,6 +239,7 @@ export class BuildingSystem {
         // `findSupport` rechnet mit `gridY * GRID_HEIGHT`.
         groundY: (x, z) => groundLevelBase(this.groundYAt(x, z, request.type, rotationY)),
         staticSupportAt: options.staticSupport,
+        hanging: descend,
       });
 
       if (!supported) return { ok: false, reason: 'kein-halt' };
@@ -353,6 +355,9 @@ export class BuildingSystem {
 
     if (dx === 0 && dz === 0 && dy === 1) return true;
     if (dy === 0 && dx + dz === 1) return true;
+    // Kante: eine Etage versetzt in der Nachbarzelle. So haengen
+    // runtergebaute Teile an der Plattform darueber (und fallen mit ihr).
+    if (dy === 1 && dx + dz === 1) return true;
 
     if ((a.type === 'ramp' || b.type === 'ramp') && dy <= 1 && dx <= 1 && dz <= 1) {
       return dx + dz + dy === 1 || (dy === 1 && dx + dz === 1);
