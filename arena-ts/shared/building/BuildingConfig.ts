@@ -171,6 +171,24 @@ export function groundLevelOffset(height: number): number {
   return Math.round(offset * 1000) / 1000;
 }
 
+/**
+ * `baseY` eines Bauteils: Abstand seiner Standflaeche zur Etagenbasis.
+ *
+ * Gebaut wird auf der **hoeheren** von zwei Flaechen - dem Gelaende seines
+ * Feldes und der Ebene, auf der der Spieler steht. Damit sitzt ein Teil auf
+ * einem Plateau-Deck genauso satt auf wie auf einer Wiese, und wer oben auf
+ * seiner eigenen Wand steht, baut auf deren Oberkante weiter.
+ *
+ * Fuer die abwaerts gerichtete Rampe an der Abbruchkante zaehlt nur das
+ * Gelaende: sie soll unten ansetzen und zur Kante hinauffuehren, nicht in der
+ * Luft haengen.
+ */
+export function buildBaseOffset(gridY: number, groundY: number, feetY: number): number {
+  const stand = Math.max(groundY, feetY);
+  const offset = stand - gridBase(gridY);
+  return offset > 0 ? Math.round(offset * 1000) / 1000 : 0;
+}
+
 export function snapWorldToGrid(x: number, y: number, z: number): GridPosition {
   return {
     gridX: worldToGrid(x),

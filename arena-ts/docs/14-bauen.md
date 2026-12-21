@@ -133,20 +133,28 @@ Seite, also Feld -15 bis 14 — beide Kanten liegen exakt auf der Arenakante.
 
 ### Standhöhe auf unebenem Grund
 
-Auf Hügeln, Plateaus und im Gefälle steht ein Bauteil auf der Geländehöhe seines
+Auf Hügeln, Plateaus und im Gefälle steht ein Bauteil auf der Standfläche seines
 Feldes. Diesen Anteil trägt `baseY` — und zwar **relativ zur Etage**:
 
 ```
 Boden des Bauteils = gridBase(gridY) + baseY
-baseY              = Geländehöhe − gridBase(gridY)     (0 … 4 m)
+Standfläche        = max(Geländehöhe des Feldes, Ebene des Spielers)
+baseY              = Standfläche − gridBase(gridY)     (ab 0)
 ```
 
 Die Etage steckt also schon in `gridY`; `baseY` ist nur der Rest innerhalb der
-Etage (`groundLevelOffset` in `shared/building/BuildingConfig.ts`). Vorher stand
+Etage (`buildBaseOffset` in `shared/building/BuildingConfig.ts`). Vorher stand
 in `baseY` die **absolute** Geländehöhe — die wurde zusätzlich zur Etage
 addiert, dadurch schwebte jedes Teil auf einem Hügel eine volle Etage (4 m) über
-dem Boden. Die nächste Etage liegt jetzt exakt 4 m über der Wand, und die
-Stützpunkt-Prüfung vergleicht mit derselben Etagenbasis (`groundLevelBase`).
+dem Boden.
+
+Weil die Ebene des Spielers mitzählt, sitzt ein Teil auch auf einem
+**Plateau-Deck** (die Etagen der Arena sind statische Decks über dem Gelände)
+oder auf der eigenen Wand satt auf, statt darüber zu schweben. An der
+Abbruchkante zählt für die abwärts gerichtete Rampe nur das Gelände — sie soll
+unten ansetzen und zur Kante hinaufführen. Die nächste Etage liegt immer exakt
+4 m über der Wand, und die Stützpunkt-Prüfung vergleicht mit derselben
+Etagenbasis (`groundLevelBase`).
 
 ## Verbindungs-Prüfung (Stützpunkte)
 

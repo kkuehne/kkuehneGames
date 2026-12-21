@@ -1,9 +1,9 @@
 import {
   MAX_PIECES,
+  buildBaseOffset,
   cellKey,
   getPieceConfig,
   groundLevelBase,
-  groundLevelOffset,
   isBuildPieceType,
   isGridInsideArena,
   normalizeRotation,
@@ -106,15 +106,19 @@ export class BuildingSystem {
    *
    * Die Etage selbst steckt schon in `gridY` - hier bleibt nur der Anteil
    * innerhalb der Etage, sonst wuerde die Gelaendehoehe doppelt zaehlen und
-   * jedes Teil eine Etage zu hoch stehen.
+   * jedes Teil eine Etage zu hoch stehen. `feetY` ist die Ebene, auf der der
+   * Spieler steht (Plateau-Deck, eigene Wand); ohne Angabe gilt das Gelaende.
    */
   public baseOffsetAt(
     gridX: number,
     gridZ: number,
+    gridY: number,
     type: BuildPieceType = 'wall',
-    rotationY = 0
+    rotationY = 0,
+    feetY?: number
   ): number {
-    return groundLevelOffset(this.groundYAt(gridX, gridZ, type, rotationY));
+    const groundY = this.groundYAt(gridX, gridZ, type, rotationY);
+    return buildBaseOffset(gridY, groundY, typeof feetY === 'number' ? feetY : groundY);
   }
 
   public get count(): number {
@@ -175,6 +179,9 @@ export class BuildingSystem {
     const aim = normalizeBuildAim(request.aim);
     // Die Rampe bei steilem Blick nach unten bestimmt ihre Drehung selbst.
     let suggestedRotation: number | null = null;
+    // Abwaerts gerichtete Rampe: sie setzt unten am Gelaende an, nicht auf der
+    // Ebene des Spielers.
+    let rampDown = false;
     if (aim) {
       const snapped = snapBuildTarget(request.type, aim, options.aimDistance, {
         rampLevelAt: (gridX, gridZ) => this.rampLevelAt(gridX, gridZ),
@@ -183,6 +190,7 @@ export class BuildingSystem {
       gridY = snapped.gridY;
       gridZ = snapped.gridZ;
       suggestedRotation = snapped.rotationY;
+      rampDown = snapped.rampDown;
     }
 
     if (!isGridInsideArena(gridX, gridY, gridZ)) return { ok: false, reason: 'ausserhalb' };
@@ -208,8 +216,11 @@ export class BuildingSystem {
 
     // Auf Huegeln und in Senken steht das Bauteil auf dem Boden des Feldes,
     // nicht auf dem Nullniveau - sonst schwebt eine Wand ueber dem Hang.
-    // `baseY` ist der Anteil innerhalb der Etage (siehe `baseOffsetAt`).
-    const baseY = this.baseOffsetAt(gridX, gridZ, request.type, rotationY);
+    // Gebaut wird auf dem hoeheren von Gelaende und Spielerebene: damit sitzt
+    // ein Teil auf einem Plateau-Deck satt auf. Die abwaerts gerichtete Rampe
+    // setzt dagegen unten am Gelaende an.
+    const feetY = aim && !rampDown ? aim.feetY : undefined;
+    const baseY = this.baseOffsetAt(gridX, gridZ, gridY, request.type, rotationY, feetY);
 
     const piece = new BuildingPiece({
       id: `p${this.nextId++}`,

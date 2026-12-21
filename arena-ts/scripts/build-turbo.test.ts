@@ -18,6 +18,7 @@ import {
   BUILD_ORDER,
   GRID_SIZE,
   TURBO_BUILD_INTERVAL_MS,
+  buildBaseOffset,
   cellKey,
   gridBase,
   groundLevelBase,
@@ -385,6 +386,14 @@ console.log('');
     Math.abs(groundLevelBase(9.75) + groundLevelOffset(9.75) - 9.75) < 1e-6
   );
 
+  // Standflaeche: Gelaende oder die Ebene, auf der der Spieler steht -
+  // whichever is higher. So sitzt ein Teil auf einem Plateau-Deck satt auf.
+  check('flacher Grund: baseY ist der Gelaendeanteil', buildBaseOffset(1, 7.47, 7.47) === 3.47);
+  check('auf einem Deck: baseY folgt der Spielebene', buildBaseOffset(2, 7.47, 11.77) === 3.77);
+  check('Etage 0 ohne Gelaende: baseY 0', buildBaseOffset(0, 0, 0) === 0);
+  check('hoeheres Gelaende im Feld gewinnt', buildBaseOffset(1, 8.5, 7.47) === 4.5);
+  check('nichts unter null', buildBaseOffset(0, -1.2, -1.2) === 0);
+
   // Ein Feld suchen, das wirklich ueber der ersten Etage liegt - dort war der
   // Fehler sichtbar.
   const world = generateOpenWorld(20261220);
@@ -415,6 +424,70 @@ console.log('');
       'und die naechste Etage liegt exakt 4 m darueber',
       Math.abs(gridBase(target.gridY + 1) + baseY - (bottom + GRID_SIZE)) < 1e-6
     );
+
+    // Derselbe Weg wie im Spiel: der Server rechnet aus den Blickdaten.
+    {
+      const system = new BuildingSystem();
+      system.setTerrain(terrain);
+      const aimData: BuildAim = {
+        feetX: spot.gridX * GRID_SIZE,
+        feetY,
+        feetZ: spot.gridZ * GRID_SIZE,
+        yaw: 0,
+        pitchUp: 0,
+      };
+      const placed = system.place('tester', {
+        type: 'wall',
+        gridX: 99,
+        gridY: 99,
+        gridZ: 99,
+        rotationY: 0,
+        aim: aimData,
+      });
+      const pieceBottom = placed.piece
+        ? gridBase(placed.piece.gridY) + placed.piece.baseY
+        : Number.NaN;
+      const placedGround = placed.piece
+        ? cellGroundHeight(terrain, placed.piece.gridX, placed.piece.gridZ)
+        : Number.NaN;
+
+      check(
+        'Server setzt die Wand ebenfalls auf das Gelaende',
+        placed.ok === true && Math.abs(pieceBottom - placedGround) < 0.02,
+        `${pieceBottom.toFixed(2)} vs ${placedGround.toFixed(2)}`
+      );
+      system.clear();
+    }
+
+    // Auf einem Plateau-Deck steht der Spieler hoeher als das Gelaende - die
+    // Wand gehoert auf das Deck, nicht in die Luft darueber oder darunter.
+    {
+      const system = new BuildingSystem();
+      system.setTerrain(terrain);
+      const deckFeet = feetY + 4.3;
+      const placed = system.place('tester', {
+        type: 'wall',
+        gridX: 99,
+        gridY: 99,
+        gridZ: 99,
+        rotationY: 0,
+        aim: {
+          feetX: spot.gridX * GRID_SIZE,
+          feetY: deckFeet,
+          feetZ: spot.gridZ * GRID_SIZE,
+          yaw: 0,
+          pitchUp: 0,
+        },
+      });
+      const bottom = placed.piece ? gridBase(placed.piece.gridY) + placed.piece.baseY : Number.NaN;
+
+      check(
+        'auf einem Deck steht die Wand auf der Spielebene',
+        placed.ok === true && Math.abs(bottom - deckFeet) < 0.02,
+        `${bottom.toFixed(2)} statt ${deckFeet.toFixed(2)}`
+      );
+      system.clear();
+    }
 
     // Dieselbe Rechnung entscheidet ueber den Stuetzpunkt: die Etagenbasis
     // traegt, die Etage darueber nicht mehr.
