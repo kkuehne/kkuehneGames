@@ -999,26 +999,7 @@
   opacity: 0.34;
 }
 
-/* --- Bottom-Center: Baumodus, Aktionsleiste, Status --------------------- */
-#buildPanel {
-  width: 100%;
-  border-color: rgba(74, 222, 128, 0.45);
-}
-
-#buildPanel h2 {
-  color: #86efac;
-}
-
-#buildPanel #buildPiece {
-  margin: 0;
-  font-size: 0.98rem;
-  font-weight: 700;
-  color: #e8eefc;
-}
-
-#buildPanel #buildRotation {
-  color: #86efac;
-}
+/* --- Bottom-Center: Bau-Zeile, Aktionsleiste, Status -------------------- */
 
 .action-bar {
   width: 100%;
@@ -1344,7 +1325,6 @@
 
 /* --- Sichtbarkeit ------------------------------------------------------- */
 #teamScore.hidden,
-#buildPanel.hidden,
 #shieldBar.hidden,
 #shieldValue.hidden,
 #heatBar.hidden,
