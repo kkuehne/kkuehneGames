@@ -12,20 +12,26 @@ export interface InputHandlers {
   onSecondaryAction: () => void;
   /** Tasten 1..9: Waffen-Slot */
   onSlot: (index: number) => void;
-  /** Mausrad ohne Rechtsklick: Waffe durchschalten */
+  /** Mausrad ohne rechte Maustaste: Waffe durchschalten */
   onCycle: (direction: 1 | -1) => void;
   /** C: Hinlegen/Aufstehen */
   onToggleProne: () => void;
   /** N: Schwierigkeit der KI durchschalten */
   onCycleDifficulty: () => void;
-  /** Rechtsklick gedrueckt: sofort bauen, Vorschau an */
+  /** Rechtsklick gedrueckt: nur Vorschau, noch kein Bau */
   onBuildStart: () => void;
-  /** Rechtsklick losgelassen: Turbo-Bau endet */
+  /** Rechtsklick losgelassen: Einzelbau (nur wenn nicht gescrollt) */
   onBuildEnd: () => void;
   /** Rechtsklick abgebrochen (Fokus oder Pointer Lock weg) */
   onBuildCancel: () => void;
   /** Mausrad waehrend Rechtsklick: Wand -> Boden -> Rampe */
   onBuildCycle: (direction: 1 | -1) => void;
+  /** Mittlere Maustaste (Mausrad-Klick) gedrueckt: Turbo-Bau startet sofort */
+  onTurboStart: () => void;
+  /** Mittlere Maustaste losgelassen: Turbo-Bau endet */
+  onTurboEnd: () => void;
+  /** Mittlere Maustaste abgebrochen (Fokus/Pointer Lock weg) */
+  onTurboCancel: () => void;
   /** V: Perspektive */
   onToggleView: () => void;
   /** E: Loot-Truhe oeffnen */
@@ -46,11 +52,12 @@ export interface InputHandlers {
  * Haelt nur den Eingabezustand. Was daraus folgt (Bewegung, Schuesse), entscheidet
  * GameApp.
  *
- * Die Maus ist strikt getrennt: **links schiessen, rechts bauen**. Die linke
- * Taste loest nie einen Bauauftrag aus, die rechte nie einen Schuss - damit man
- * mitten im Feuergefecht mit einem Klick Deckung ziehen kann, ohne die Waffe
- * wegzulegen. Bau-Tasten (B, Q) gibt es nicht mehr; **V** bleibt fuer die
- * Perspektive frei.
+ * Die Maustasten sind strikt getrennt:
+ * - **links** schiesst (immer),
+ * - **rechts** zeigt nur die Bauvorschau und baut beim Loslassen ein Teil,
+ * - **Mitte (Mausrad-Klick)** baut sofort im Turbo-Takt, solange sie haelt.
+ *
+ * Bau-Tasten (B, Q) gibt es nicht; **V** bleibt fuer die Perspektive frei.
  */
 export class InputController {
   public yaw = 0;
@@ -62,8 +69,10 @@ export class InputController {
 
   private readonly keys = new Set<string>();
   private locked = false;
-  /** Rechtsklick gehalten -> Bauen laeuft (Vorschau + Turbo) */
+  /** Rechtsklick gehalten -> nur Vorschau, Bau beim Loslassen */
   private rightDown = false;
+  /** Mittlere Taste gehalten -> Turbo-Bau */
+  private middleDown = false;
   /** Linksklick gehalten -> Dauerfeuer moeglich */
   private leftDown = false;
   /** Maus-Empfindlichkeit (Zielfernrohr zoomt runter) */
@@ -80,11 +89,13 @@ export class InputController {
     document.addEventListener('mousemove', this.handleMouseMove);
     document.addEventListener('mousedown', this.handleMouseDown);
     window.addEventListener('mouseup', this.handleMouseUp);
-    // Fallback: manche Browser schlucken das mouseup der rechten Taste im
-    // Pointer Lock - dann beendet der pointerup den Bau.
+    // Fallback: manche Browser schlucken das mouseup im Pointer Lock - dann
+    // beendet der pointerup den Zug.
     window.addEventListener('pointerup', this.handlePointerUp);
     this.canvas.addEventListener('click', this.requestLock);
     this.canvas.addEventListener('wheel', this.handleWheel, { passive: false });
+    // Mittlere Taste nicht als Autoscroll schlucken lassen
+    this.canvas.addEventListener('auxclick', this.preventContextMenu);
     window.addEventListener('contextmenu', this.preventContextMenu);
   }
 
@@ -97,9 +108,14 @@ export class InputController {
     return this.leftDown;
   }
 
-  /** Rechte Maustaste gehalten? Dann laeuft der Turbo-Bau. */
-  public get buildHeld(): boolean {
+  /** Rechtsklick gehalten? Dann laeuft die Bauvorschau. */
+  public get previewHeld(): boolean {
     return this.rightDown;
+  }
+
+  /** Mittlere Maustaste gehalten? Dann laeuft der Turbo-Bau. */
+  public get turboHeld(): boolean {
+    return this.middleDown;
   }
 
   /** Shift gehalten? Sprint - schneller laufen (nur mit Bewegung). */
@@ -155,6 +171,7 @@ export class InputController {
     window.removeEventListener('pointerup', this.handlePointerUp);
     this.canvas.removeEventListener('click', this.requestLock);
     this.canvas.removeEventListener('wheel', this.handleWheel);
+    this.canvas.removeEventListener('auxclick', this.preventContextMenu);
     window.removeEventListener('contextmenu', this.preventContextMenu);
   }
 
@@ -171,15 +188,11 @@ export class InputController {
       return;
     }
 
-    // R laedt immer nach - gedreht wird beim Bauen nicht mehr, das Einrasten
-    // richtet Wand und Rampe selbst aus.
     if (event.code === 'KeyR') {
       this.handlers.onSecondaryAction();
       return;
     }
 
-    // C legt sich hin. (Frueher waehlte C im Baumodus die Rampe; den Baumodus
-    // gibt es nicht mehr, also ist C wieder eindeutig.)
     if (event.code === 'KeyC') {
       this.handlers.onToggleProne();
       return;
@@ -206,24 +219,17 @@ export class InputController {
       return;
     }
 
-    // G legt die Waffe in der Hand ab - der schnellste Weg, Platz fuer eine
-    // gefundene Waffe zu machen, ohne ins HUD zu schauen.
     if (event.code === 'KeyG') {
       this.handlers.onDropWeapon();
       return;
     }
 
-    // F loest die Rucksack-Faehigkeit aus. Gehalten bleibt F weiterhin
-    // Zielfernrohr (Sniper) bzw. Vorwaermen (Minigun).
     if (event.code === 'KeyF') {
       this.handlers.onAbility();
       return;
     }
 
     // Bot-Zahl live: - nimmt einen weg, + legt einen nach.
-    // `event.key` statt `event.code`: auf deutschem QWERTZ liegt + auf
-    // BracketRight und - auf Slash - die US-Codes Equal/Minus wuerden dort
-    // ins Leere greifen.
     if (event.key === '-' || event.code === 'NumpadSubtract') {
       this.handlers.onBotCount(-1);
       return;
@@ -252,6 +258,7 @@ export class InputController {
     this.keys.clear();
     this.leftDown = false;
     this.cancelBuild();
+    this.cancelTurbo();
   };
 
   private handlePointerLockChange = (): void => {
@@ -259,6 +266,7 @@ export class InputController {
     if (!this.locked) {
       this.leftDown = false;
       this.cancelBuild();
+      this.cancelTurbo();
     }
   };
 
@@ -280,11 +288,19 @@ export class InputController {
       return;
     }
 
-    // Rechtsklick gedrueckt: sofort bauen, danach Turbo-Takt
+    // Rechtsklick gedrueckt: nur Vorschau, gebaut wird beim Loslassen
     if (event.button === 2) {
       event.preventDefault();
       this.rightDown = true;
       this.handlers.onBuildStart();
+      return;
+    }
+
+    // Mittlere Taste gedrueckt: Turbo-Bau laeuft sofort
+    if (event.button === 1) {
+      event.preventDefault();
+      this.middleDown = true;
+      this.handlers.onTurboStart();
     }
   };
 
@@ -297,19 +313,38 @@ export class InputController {
     if (event.button === 2 && this.rightDown) {
       this.rightDown = false;
       this.handlers.onBuildEnd();
+      return;
+    }
+
+    if (event.button === 1 && this.middleDown) {
+      this.middleDown = false;
+      this.handlers.onTurboEnd();
     }
   };
 
   private handlePointerUp = (event: PointerEvent): void => {
-    if (event.button !== 2 || !this.rightDown) return;
-    this.rightDown = false;
-    this.handlers.onBuildEnd();
+    if (event.button === 2 && this.rightDown) {
+      this.rightDown = false;
+      this.handlers.onBuildEnd();
+      return;
+    }
+
+    if (event.button === 1 && this.middleDown) {
+      this.middleDown = false;
+      this.handlers.onTurboEnd();
+    }
   };
 
   private cancelBuild(): void {
     if (!this.rightDown) return;
     this.rightDown = false;
     this.handlers.onBuildCancel();
+  }
+
+  private cancelTurbo(): void {
+    if (!this.middleDown) return;
+    this.middleDown = false;
+    this.handlers.onTurboCancel();
   }
 
   private preventContextMenu = (event: MouseEvent): void => {

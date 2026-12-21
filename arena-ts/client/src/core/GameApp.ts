@@ -466,6 +466,9 @@ export class GameApp {
       onBuildEnd: this.buildEnd,
       onBuildCancel: this.buildCancel,
       onBuildCycle: this.buildCycle,
+      onTurboStart: this.turboStart,
+      onTurboEnd: this.turboEnd,
+      onTurboCancel: this.turboCancel,
       onToggleView: this.toggleView,
       onInteract: this.interact,
       onDropWeapon: this.dropWeapon,
@@ -2356,13 +2359,8 @@ export class GameApp {
    */
   private updateTurboBuild(): void {
     const input = this.input;
-    if (!input || !this.buildHeld || !input.buildHeld) {
-      this.turboBuildAt = 0;
-      return;
-    }
-
-    // Mausrad im Zug = nur Auswahl: nichts bauen, bis neu gedrueckt wird
-    if (this.buildController.didScrollWhileHolding) {
+    // Turbo-Bau laeuft nur, solange die **mittlere** Maustaste haelt
+    if (!input || !input.turboHeld) {
       this.turboBuildAt = 0;
       return;
     }
@@ -2375,26 +2373,7 @@ export class GameApp {
     }
 
     const now = performance.now();
-
-    // Schonzeit nach dem Druecken: Vorschau steht, gebaut wird nach 160 ms.
-    if (!this.buildController.hasBuiltInStroke) {
-      if (!this.buildController.wantsBuild(now)) return;
-
-      const target = this.buildController.computeTarget(
-        this.position,
-        input.yaw,
-        input.pitch,
-        this.buildReach(),
-        this.buildNeighbourhood()
-      );
-      if (!this.canBuildTarget(target)) return;
-      if (!this.placeBuild(true)) return;
-
-      this.buildController.markBuilt();
-      this.turboBuildAt = now;
-      return;
-    }
-
+    // Sicherheitsnetz: der erste Auftrag kam beim Druecken (0 ms), danach 85 ms
     if (now - this.turboBuildAt < TURBO_BUILD_INTERVAL_MS) return;
 
     const target = this.buildController.computeTarget(
@@ -2493,43 +2472,78 @@ export class GameApp {
   };
 
   /**
-   * Rechtsklick gedrueckt: sofort bauen und die Vorschau aufziehen.
+   * Rechtsklick gedrueckt: **nur** die Vorschau aufziehen.
    *
-   * Kein Modus, keine Wartezeit - der erste Klick sitzt. Bleibt die Taste
-   * gedrueckt, uebernimmt `updateTurboBuild()` den 85-ms-Takt. Rechtsklick
-   * baut immer, unabhaengig von der Waffe in der Hand.
+   * Gebaut wird beim Loslassen (`buildEnd`) - und nur, wenn in der Zwischenzeit
+   * nicht am Mausrad gedreht wurde. Turbo-Bauen liegt auf der mittleren
+   * Maustaste (`turboStart`).
    */
   private buildStart = (): void => {
     this.audio.ensure();
-    // Bau-Strich-Sperre: Runterbau-Wunsch und Hauptrichtung einfrieren.
-    // Gebaut wird erst nach der Schonzeit (160 ms) - wer in der Zwischenzeit
-    // am Mausrad dreht, wollte nur das Teil wechseln.
+    // Bau-Strich-Sperre: Runterbau-Wunsch und Hauptrichtung einfrieren
     this.buildController.beginStroke();
     this.buildHeld = true;
     this.turboBuildAt = 0;
     this.hud.setBuildHint(this.buildController.pieceName, true);
   };
 
-  /** Rechtsklick losgelassen: Turbo-Bau endet, das Gebaute bleibt stehen. */
+  /**
+   * Rechtsklick losgelassen: **jetzt** wird gebaut - genau ein Teil.
+   *
+   * Wurde am Mausrad gedreht, bleibt es bei der Vorwahl: nichts wird gesetzt.
+   */
   private buildEnd = (): void => {
-    // Schneller Klick ohne Mausrad-Drehung: genau einmal bauen
     if (this.buildHeld && this.buildController.shouldBuildOnRelease()) {
       this.placeBuild(true);
     }
+
     this.buildController.endStroke();
-    if (!this.buildHeld) return;
-    this.buildHeld = false;
     this.turboBuildAt = 0;
-    this.hud.setBuildHint(this.buildController.pieceName, false);
+
+    // Vorschau bleibt an, solange die Mitteltaste noch turbo-baut
+    this.buildHeld = this.input?.turboHeld === true;
+    this.hud.setBuildHint(this.buildController.pieceName, this.buildHeld);
   };
 
   /** Rechtsklick abgebrochen (Fokus/Pointer Lock weg): Vorschau aus, kein Fehlklick. */
   private buildCancel = (): void => {
     this.buildController.endStroke();
-    if (!this.buildHeld) return;
-    this.buildHeld = false;
     this.turboBuildAt = 0;
-    this.hud.setBuildHint(this.buildController.pieceName, false);
+    this.buildHeld = this.input?.turboHeld === true;
+    this.hud.setBuildHint(this.buildController.pieceName, this.buildHeld);
+  };
+
+  /**
+   * Mittlere Maustaste (Mausrad-Klick) gedrueckt: Turbo-Bau **sofort**.
+   *
+   * Der erste Auftrag geht in diesem Frame raus, danach alle 85 ms, solange
+   * die Taste haelt (`updateTurboBuild`). Vorschau ist dabei an.
+   */
+  private turboStart = (): void => {
+    this.audio.ensure();
+    this.buildController.beginTurbo();
+    this.buildHeld = true;
+    this.hud.setBuildHint(this.buildController.pieceName, true);
+
+    // Erster Auftrag ohne Verzoegerung
+    if (this.buildController.turboWantsBuild()) this.placeBuild(true);
+    this.turboBuildAt = performance.now();
+  };
+
+  /** Mittlere Maustaste losgelassen: Turbo aus, Vorschau nur bei Rechtsklick. */
+  private turboEnd = (): void => {
+    this.buildController.endTurbo();
+    this.turboBuildAt = 0;
+    this.buildHeld = this.input?.previewHeld === true;
+    this.hud.setBuildHint(this.buildController.pieceName, this.buildHeld);
+  };
+
+  /** Mittlere Maustaste abgebrochen (Fokus/Pointer Lock weg): nichts bauen. */
+  private turboCancel = (): void => {
+    this.buildController.endTurbo();
+    this.turboBuildAt = 0;
+    this.buildHeld = this.input?.previewHeld === true;
+    this.hud.setBuildHint(this.buildController.pieceName, this.buildHeld);
   };
 
   /**
@@ -2907,8 +2921,9 @@ export class GameApp {
       { keys: ['Leertaste'], label: 'Springen' },
       { keys: ['R'], label: 'Nachladen' },
       { keys: ['V'], label: 'Perspektive' },
-      // Reines Maus-Bauen: rechts baut, rechts + Rad wechselt das Teil
-      { keys: ['Rechtsklick'], label: 'Bauen · halten = Turbo', active: this.buildHeld },
+      // Reines Maus-Bauen: rechts = Vorschau + Einzelbau, Mitte = Turbo
+      { keys: ['Rechtsklick'], label: 'Bauen (loslassen)', active: this.buildHeld },
+      { keys: ['Mausrad'], label: 'Turbo-Bau', active: Boolean(this.input?.turboHeld) },
     ];
 
     // Ablegen gibt es nur fuer Schusswaffen - die Spitzhacke bleibt im Gepaeck

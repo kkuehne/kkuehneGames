@@ -14,8 +14,9 @@ Tastenbelegung und der Wechsel zwischen Ego- und Aussenansicht.
 | **Leertaste** | springen, auch auf Kisten · im Fall ab 3,5 m: Gleitschirm (Paragleiter-Rucksack) |
 | **Maus** | umsehen, Klick ins Bild fängt die Maus (Pointer Lock) |
 | **Linksklick** | schießen – immer (gehalten: Dauerfeuer) |
-| **Rechtsklick** | bauen – immer, mit jeder Waffe (drücken = ein Teil, halten = Turbo-Bau) |
-| **Rechtsklick + Mausrad** | Wand → Boden → Rampe; die Auswahl bleibt gespeichert |
+| **Rechtsklick** | Bauvorschau; baut beim **Loslassen** ein Teil (nach Mausrad-Drehung gar nicht) |
+| **Rechtsklick + Mausrad** | Wand → Boden → Rampe – nur Auswahl, kein Bau |
+| **Mittlere Maustaste (Mausrad-Klick) halten** | Turbo-Bau: sofort, dann alle 85 ms |
 | **1 - 5** | Waffen-Slot 1 (Spitzhacke) bis 5 |
 | **Mausrad** | Waffe durchschalten (mit rechter Maustaste: Bauteil) |
 | **G** | Waffe in der Hand ablegen - auch die Spitzhacke (bleibt mit ihrer Munition vor dir liegen) |

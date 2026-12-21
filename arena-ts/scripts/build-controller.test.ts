@@ -2,19 +2,18 @@
 /**
  * Prueft den BuildController:
  *
- * - mousedown zeigt nur die Vorschau (kein Bau)
- * - Mausrad im Zug wechselt nur das Teil (`didScrollWhileHolding`) und
- *   unterdrueckt **jeden** Bau-Befehl, auch beim Loslassen
- * - ohne Mausrad: Klick baut beim Loslassen, Halten ab 240 ms startet den Turbo
- * - neuer Klick nach der Auswahl baut wieder, mit dem aktuellen Blick
+ * - Rechtsklick (mousedown) zeigt nur die Vorschau, gebaut wird beim mouseup
+ * - Rechtsklick + Mausrad + mouseup wechselt nur das Teil (kein Bau-Befehl)
+ * - Mittlere Maustaste (Mausrad halten) baut sofort und dann alle 85 ms
+ * - neuer Zug nach der Auswahl baut wieder, mit dem aktuellen Blick
  *
  * Aufruf: pnpm test:controller
  */
 
 import {
-  BUILD_TURBO_DELAY_MS,
   BuildController,
   DEFAULT_BUILD_PIECE,
+  TURBO_REPEAT_MS,
 } from '../client/src/building/BuildController.ts';
 
 const failures: string[] = [];
@@ -35,34 +34,34 @@ check('Start-Teil ist die Wand', controller.pieceType === DEFAULT_BUILD_PIECE, c
 
 // ---------------------------------------------------------------------------
 console.log('');
-console.log('mousedown + Mausrad + mouseup: nur Auswahl, kein Bau-Befehl');
+console.log('Rechtsklick: Vorschau an, Bau erst beim Loslassen');
 console.log('');
 
 const downAt = 2000;
 controller.beginStroke(downAt);
 
-check('mousedown zeigt nur die Vorschau (kein Bau)', controller.wantsBuild(downAt) === false);
-check('und markiert keine Mausrad-Drehung', controller.didScrollWhileHolding === false);
+check(
+  'mousedown merkt keine Mausrad-Drehung (Bau beim Loslassen erlaubt)',
+  controller.didScrollWhileRightHeld === false && controller.shouldBuildOnRelease() === true
+);
 
+controller.endStroke();
+check(
+  'mouseup ohne Scrollen: der Zug ist danach zu',
+  controller.shouldBuildOnRelease() === false
+);
+
+// ---------------------------------------------------------------------------
+console.log('');
+console.log('Rechtsklick + Mausrad + mouseup: nur Auswahl');
+console.log('');
+
+const scrollAt = 3000;
+controller.beginStroke(scrollAt);
 controller.cyclePiece(1); // Wand -> Boden, dabei Mausrad-Drehung
 
 check('Mausrad wechselt das Bauteil', controller.pieceType === 'floor', controller.pieceType);
-check('Mausrad-Drehung ist vermerkt', controller.didScrollWhileHolding === true);
-check(
-  'kein Bau kurz nach dem Druecken',
-  controller.wantsBuild(downAt + 60) === false,
-  'wantsBuild(+60)'
-);
-check(
-  'kein Turbo-Bau nach 240 ms',
-  controller.wantsBuild(downAt + BUILD_TURBO_DELAY_MS + 40) === false,
-  'wantsBuild(+280)'
-);
-check(
-  'kein Bau, auch wenn die Taste lange gehalten wird',
-  controller.wantsBuild(downAt + 5000) === false,
-  'wantsBuild(+5000)'
-);
+check('Mausrad-Drehung ist vermerkt', controller.didScrollWhileRightHeld === true);
 check(
   'kein Bau-Befehl beim Loslassen',
   controller.shouldBuildOnRelease() === false,
@@ -70,55 +69,43 @@ check(
 );
 
 controller.endStroke();
-check('nach dem Loslassen ist die Drehung vergessen', controller.didScrollWhileHolding === false);
-check(
-  'und es bleibt kein Bau offen',
-  controller.shouldBuildOnRelease() === false && controller.wantsBuild(downAt + 6000) === false
-);
+check('nach dem Loslassen ist die Drehung vergessen', controller.didScrollWhileRightHeld === false);
 
 // ---------------------------------------------------------------------------
 console.log('');
-console.log('Halten ohne Mausrad: Turbo erst nach 240 ms');
+console.log('Mausrad halten: Turbo sofort, dann alle 85 ms');
 console.log('');
 
-const holdAt = 3000;
-controller.beginStroke(holdAt);
+const turboAt = 4000;
+controller.beginTurbo(turboAt);
+
+check('erster Turbo-Auftrag sofort (0 ms)', controller.turboWantsBuild(turboAt) === true);
 check(
-  'vor 240 ms wird nicht gebaut',
-  controller.wantsBuild(holdAt + BUILD_TURBO_DELAY_MS - 1) === false,
-  `wantsBuild(+${BUILD_TURBO_DELAY_MS - 1})`
+  'kein zweiter Auftrag nach 50 ms',
+  controller.turboWantsBuild(turboAt + 50) === false,
+  `turboWantsBuild(+50)`
 );
 check(
-  'nach 240 ms startet der Turbo',
-  controller.wantsBuild(holdAt + BUILD_TURBO_DELAY_MS) === true,
-  `wantsBuild(+${BUILD_TURBO_DELAY_MS})`
+  'naechster Auftrag nach 85 ms',
+  controller.turboWantsBuild(turboAt + TURBO_REPEAT_MS) === true,
+  `turboWantsBuild(+${TURBO_REPEAT_MS})`
+);
+check(
+  'und wieder 85 ms spaeter',
+  controller.turboWantsBuild(turboAt + TURBO_REPEAT_MS * 2) === true,
+  `turboWantsBuild(+${TURBO_REPEAT_MS * 2})`
 );
 
-controller.markBuilt();
+controller.endTurbo();
 check(
-  'nach dem Platzieren kommt kein zweiter Auftrag aus der Verzoegerung',
-  controller.wantsBuild(holdAt + 500) === false
+  'nach dem Loslassen kein weiterer Auftrag',
+  controller.turboWantsBuild(turboAt + 5000) === false
 );
-check('und beim Loslassen wird nicht doppelt gebaut', controller.shouldBuildOnRelease() === false);
-controller.endStroke();
+check('und nichts mehr zum Bauen offen', controller.shouldBuildOnRelease() === false);
 
 // ---------------------------------------------------------------------------
 console.log('');
-console.log('Klick ohne Mausrad: baut beim Loslassen');
-console.log('');
-
-const clickAt = 4000;
-controller.beginStroke(clickAt);
-check('Klick unter 240 ms baut beim Loslassen', controller.shouldBuildOnRelease() === true);
-controller.endStroke();
-check(
-  'nach dem Loslassen ist nichts mehr offen',
-  controller.shouldBuildOnRelease() === false && controller.wantsBuild(clickAt + 1000) === false
-);
-
-// ---------------------------------------------------------------------------
-console.log('');
-console.log('Neuer Klick nach der Auswahl');
+console.log('Neuer Zug nach der Auswahl');
 console.log('');
 
 const againAt = 5000;
@@ -127,11 +114,8 @@ controller.updateBuildState(true, 40 * DEG, 0, againAt); // Blick nach unten
 controller.choose('ramp');
 controller.beginStroke(againAt);
 
-check('neuer Klick ist wieder im Bau-Modus', controller.didScrollWhileHolding === false);
-check(
-  'und startet den Turbo nach 240 ms',
-  controller.wantsBuild(againAt + BUILD_TURBO_DELAY_MS) === true
-);
+check('neuer Klick ist wieder im Bau-Modus', controller.didScrollWhileRightHeld === false);
+check('und baut beim Loslassen', controller.shouldBuildOnRelease() === true);
 
 const rampAim = controller.computeAim({ x: 0, y: 8, z: 0 } as never, 0, 40 * DEG);
 check(

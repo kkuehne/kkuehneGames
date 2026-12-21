@@ -60,8 +60,8 @@ Tasten der aktuellen Waffe - und darüber die kompakte Bau-Zeile
 
 | Zeile | Einträge |
 | --- | --- |
-| **Aktionen** | Shift Sprint · C Hinlegen · Leertaste Springen · R Nachladen · V Perspektive · Rechtsklick Bauen (halten = Turbo), dazu bei Sniper „F Zielfernrohr" und bei Minigun „F Vorwärmen" |
-| **Bauen** | Rechtsklick Bauen (halten = Turbo) · Rechtsklick + Mausrad Teil wechseln (Wand → Boden → Rampe) |
+| **Aktionen** | Shift Sprint · C Hinlegen · Leertaste Springen · R Nachladen · V Perspektive · Rechtsklick Bauen (loslassen) · Mausrad Turbo-Bau, dazu bei Sniper „F Zielfernrohr" und bei Minigun „F Vorwärmen" |
+| **Bauen** | Rechtsklick Vorschau & Bauen (loslassen) · Rechts + Mausrad Teil wählen · Mausrad halten Turbo-Bau |
 
 `Hud` baut das DOM nur neu, wenn sich die Belegung wirklich ändert (Signatur-
 Vergleich pro Frame). Die alten statischen Hinweise in Waffen- und Bau-Panel
