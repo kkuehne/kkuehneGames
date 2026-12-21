@@ -414,8 +414,10 @@ function rampChain(
 
   // Aufwaerts: nicht nach unten geschaut und auf der oberen Haelfte (naeher an
   // der hohen Kante). Die naechste Rampe liegt eine Zelle hinter der hohen
-  // Kante, eine Etage hoeher, gleiche Drehung.
-  if (!wantsDown && pitchUp >= -RAMP_CHAIN_UP_RAD && progress <= 0.5) {
+  // Kante, eine Etage hoeher, gleiche Drehung. Die Schwelle ist bewusst
+  // dieselbe wie unten (`wantsDown`): sonst faellt der Bereich -15 bis -25
+  // Grad durch und die Kette reisst ab.
+  if (!wantsDown && progress <= 0.5) {
     return {
       gridX: feetCell.gridX + high.x,
       gridZ: feetCell.gridZ + high.z,
@@ -621,18 +623,21 @@ export function snapBuildTarget(
       }
     }
   } else {
-    // Waende und Rampen: waagerecht volle Reichweite, Hoehe = eigene Fussebene
-    // Waehrend eines Zugs (rechte Maustaste gehalten) zaehlt nur die einmal
-    // gewaehlte Hauptrichtung - sonst kippt die Zielzelle bei einer kleinen
-    // Drehung seitlich weg.
+    // Waende und Rampen: **genau eine Zelle** vor dem Spieler, in der
+    // Hauptrichtung (im Zug die beim Druecken gewaehlte). Frueher wurde der
+    // Zielpunkt 3,8 m voraus projiziert - je nach Stand in der Zelle landete
+    // das Teil dann mal eine, mal zwei Zellen weit weg, und Reihen waren
+    // schief. Eine Zelle voraus ist immer angrenzend und damit lueckenlos.
     const stroke = aim.strokeDirection;
     const axisOnly = stroke && (stroke.x !== 0 || stroke.z !== 0);
-    const horizontalX = (axisOnly ? stroke!.x * reach : -Math.sin(yaw) * reach);
-    const horizontalZ = (axisOnly ? stroke!.z * reach : -Math.cos(yaw) * reach);
-    targetX = aim.feetX + horizontalX;
-    targetZ = aim.feetZ + horizontalZ;
-    gridX = worldToGrid(targetX);
-    gridZ = worldToGrid(targetZ);
+    const step = axisOnly ? stroke! : dominantBuildDirection(yaw);
+    const feetCellX = worldToGrid(aim.feetX);
+    const feetCellZ = worldToGrid(aim.feetZ);
+    gridX = feetCellX + step.x;
+    gridZ = feetCellZ + step.z;
+    // Zelle steht fest - Hysterese bekommt die Zellmitte
+    targetX = gridX * GRID_SIZE;
+    targetZ = gridZ * GRID_SIZE;
 
     // Rampen-Kette: steht der Spieler auf einer Rampe, dockt die naechste
     // buendig darueber (aufwaerts) bzw. darunter (abwaerts) an.

@@ -385,7 +385,7 @@ der vorigen an — aufwärts wie abwärts, ohne Lücke:
 
 | Blick | Bedingung | Ergebnis |
 | --- | --- | --- |
-| nicht nach unten (≥ −15°, `RAMP_CHAIN_UP_DEG`) | steht auf der **oberen Hälfte** einer Aufwärts-Rampe (Etage `L`) | neue Rampe auf **`L + 1`** in der nächsten Zelle in Blickrichtung; Unterkante = Oberkante der alten |
+| nicht nach unten (< −25° ist „runter") | steht auf der **oberen Hälfte** einer Aufwärts-Rampe (Etage `L`) | neue Rampe auf **`L + 1`** in der nächsten Zelle in Blickrichtung; Unterkante = Oberkante der alten |
 | nach unten (< −20°, `RAMP_CHAIN_DOWN_DEG`) | steht auf einer Abwärts-Rampe (Etage `L`) und ist **mindestens 35 %** hinabgelaufen (`RAMP_CHAIN_PROGRESS`) | neue Rampe auf **`L − 1`**, **eine Zelle in Laufrichtung**, **identische Drehung**; Oberkante = Unterkante der alten |
 
 Beide übernehmen die **Standhöhe** der alten Rampe (`baseY`), damit die Kette
@@ -417,6 +417,15 @@ Auch eine Bodenplatte dockt deterministisch an, wenn man auf einer Rampe steht
 (`rampHighDirection`). Die Platte übernimmt die Standhöhe der Rampe, sitzt also
 Kante an Kante — oben als Fortsetzung der Plattform, unten als Ablage am
 Rampenfuß.
+
+### Zellen sind deterministisch
+
+Wände und Rampen rasten **genau eine Zelle** vor dem Spieler ein (in der
+Hauptrichtung bzw. der im Zug gewählten Achse), nicht mehr über eine 3,8-m-
+Projektion. Vorher lag das Teil je nach Stand im Feld mal eine, mal zwei Zellen
+entfernt — Reihen waren dadurch schief und hatten Lücken. Eine Zelle voraus ist
+immer angrenzend: gerade Wandreihen, lückenlose Rampen-Ketten, keine
+Diagonalfelder.
 
 **Bauhöhe:** `MAX_BUILD_HEIGHT = 80` m = **20 Etagen** (`GRID_LIMIT_Y`). Höher
 lehnt der Server mit `ausserhalb` ab.

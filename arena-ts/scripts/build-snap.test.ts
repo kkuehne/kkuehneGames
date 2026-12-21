@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 /**
  * Prueft das Bau-Snapping: 3D-Blickpunkt, Etagenrundung, die Sonderfaelle beim
  * steilen Hoch-/Runterschauen, die Gleichheit von Client und Server und die
@@ -395,13 +395,40 @@ console.log('');
 }
 
 console.log('');
+console.log('Bau-Snapping: Reihe ohne Luecken (genau eine Zelle voraus)');
+console.log('');
+
+{
+  // Egal wo im Feld der Spieler steht: Wand und Rampe landen genau eine Zelle
+  // voraus - nie zwei, nie in der eigenen Zelle.
+  let stable = true;
+  for (const feetZ of [-1.9, -1, 0, 1, 1.9]) {
+    const wall = snapBuildTarget('wall', aim(4, 0, 0.7, feetZ));
+    if (wall.gridX !== 0 || wall.gridZ !== -1) stable = false;
+  }
+  check('Wand bleibt bei jedem Stand im Feld eine Zelle voraus', stable);
+
+  const diagonal = snapBuildTarget('wall', aim(4, 0, 0.7, 1.9, Math.PI / 4));
+  check(
+    'diagonaler Blick kippt nicht ins Diagonalfeld',
+    // Genau eine Achse, nie beide gleichzeitig (welche, ist bei exakt 45°
+    // eine Frage der letzten Nachkommastelle)
+    (diagonal.gridX === -1 && diagonal.gridZ === 0) ||
+      (diagonal.gridX === 0 && diagonal.gridZ === -1),
+    `${diagonal.gridX}/${diagonal.gridZ}`
+  );
+}
+
+console.log('');
 console.log('Bau-Snapping: Hysterese an der Rasterkante');
 console.log('');
 
-// Die Linie zwischen Zelle 0 und 1 liegt bei x = 2,0 m. Der Zielpunkt eines
-// Blicks nach -X ist feetX - 3,8 m.
-const wallAt = (targetX: number, snapFrom?: { gridX: number; gridZ: number }) =>
-  snapBuildTarget('wall', {
+// Die Linie zwischen Zelle 0 und 1 liegt bei x = 2,0 m. Der Zielpunkt einer
+// Bodenplatte bei Blick nach -X ist feetX - 3,8 m (Waende und Rampen rasten
+// inzwischen immer genau eine Zelle voraus ein - dort gibt es keine
+// Projektionskante mehr).
+const plateAt = (targetX: number, snapFrom?: { gridX: number; gridZ: number }) =>
+  snapBuildTarget('floor', {
     feetX: targetX + 3.8,
     feetY: 0,
     feetZ: 0,
@@ -411,7 +438,7 @@ const wallAt = (targetX: number, snapFrom?: { gridX: number; gridZ: number }) =>
   });
 
 check('Hysterese-Schwelle ist 0,35 m', near(SNAP_HYSTERESIS, 0.35), String(SNAP_HYSTERESIS));
-check('ohne Vorgabe rundet es wie bisher', wallAt(2.1).gridX === 1, String(wallAt(2.1).gridX));
+check('ohne Vorgabe rundet es wie bisher', plateAt(2.1).gridX === 1, String(plateAt(2.1).gridX));
 check(
   'die reine Rechnung springt knapp hinter der Linie schon um',
   worldToGridHysteresis(2.1, null) === 1 && worldToGridHysteresis(2.1, 0) === 0,
@@ -427,7 +454,7 @@ check(
 
   for (let i = 0; i < 40; i += 1) {
     const targetX = i % 2 === 0 ? 1.9 : 2.15;
-    const snapped = wallAt(targetX, { gridX: cell, gridZ: 0 });
+    const snapped = plateAt(targetX, { gridX: cell, gridZ: 0 });
     if (snapped.gridX !== previous) switches += 1;
     previous = snapped.gridX;
     cell = snapped.gridX;
@@ -443,10 +470,10 @@ check(
 {
   // Erst deutlich hinter der Linie (>= 0,35 m) wird umgeschaltet - in beide
   // Richtungen und ohne Zurueckflattern.
-  check('bei 2,30 m bleibt es noch', wallAt(2.3, { gridX: 0, gridZ: 0 }).gridX === 0);
-  check('ab 2,35 m geht es weiter', wallAt(2.36, { gridX: 0, gridZ: 0 }).gridX === 1);
-  check('zurueck erst unter 1,65 m', wallAt(1.7, { gridX: 1, gridZ: 0 }).gridX === 1);
-  check('bei 1,6 m wieder zurueck', wallAt(1.6, { gridX: 1, gridZ: 0 }).gridX === 0);
+  check('bei 2,30 m bleibt es noch', plateAt(2.3, { gridX: 0, gridZ: 0 }).gridX === 0);
+  check('ab 2,35 m geht es weiter', plateAt(2.36, { gridX: 0, gridZ: 0 }).gridX === 1);
+  check('zurueck erst unter 1,65 m', plateAt(1.7, { gridX: 1, gridZ: 0 }).gridX === 1);
+  check('bei 1,6 m wieder zurueck', plateAt(1.6, { gridX: 1, gridZ: 0 }).gridX === 0);
   check(
     'ein Sprung um zwei Zellen wird immer uebernommen',
     worldToGridHysteresis(9, 0) === 2,
