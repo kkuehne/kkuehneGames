@@ -314,6 +314,21 @@ export class BuildController {
     return this.pieceType;
   }
 
+  /**
+   * Zifferntaste im Bau-Zug: 0 = Wand, 1 = Boden, 2 = Rampe.
+   *
+   * Gibt das gewaehlte Teil zurueck oder `null`, wenn die Taste kein Bauteil
+   * ist - dann bleibt sie eine Waffen-Taste.
+   */
+  public selectPieceByIndex(index: number): BuildPieceType | null {
+    const type = BUILD_ORDER[index];
+    if (!type) return null;
+
+    this.choose(type);
+    this.restartStroke();
+    return type;
+  }
+
   public get pieceName(): string {
     return getPieceConfig(this.pieceType).name;
   }

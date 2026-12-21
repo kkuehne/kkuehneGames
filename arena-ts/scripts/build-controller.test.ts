@@ -111,6 +111,46 @@ console.log('');
 console.log('Neuer Zug nach der Auswahl');
 console.log('');
 
+// Tasten 1-3 im Bau-Zug: Bauteil statt Waffe
+{
+  const hotbarAt = 6500;
+  controller.updateBuildState(true, 0, 0, hotbarAt);
+  controller.beginStroke(hotbarAt);
+
+  check(
+    'Taste 1 waehlt die Wand',
+    controller.selectPieceByIndex(0) === 'wall' && controller.pieceType === 'wall',
+    controller.pieceType
+  );
+  check(
+    'Taste 2 waehlt den Boden',
+    controller.selectPieceByIndex(1) === 'floor' && controller.pieceType === 'floor',
+    controller.pieceType
+  );
+  check(
+    'Taste 3 waehlt die Rampe',
+    controller.selectPieceByIndex(2) === 'ramp' && controller.pieceType === 'ramp',
+    controller.pieceType
+  );
+  check(
+    'Taste 4 ist keine Bau-Taste (bleibt der Waffe vorbehalten)',
+    controller.selectPieceByIndex(3) === null && controller.pieceType === 'ramp',
+    controller.pieceType
+  );
+  check(
+    'Loslassen baut genau das gewaehlte Teil',
+    controller.shouldBuildOnRelease() === true && controller.pieceType === 'ramp'
+  );
+
+  controller.endStroke();
+  check('die Wahl bleibt danach gespeichert', controller.pieceType === 'ramp', controller.pieceType);
+}
+
+// ---------------------------------------------------------------------------
+console.log('');
+console.log('Neuer Zug nach der Auswahl');
+console.log('');
+
 const againAt = 5000;
 // `pitch` zaehlt wie im InputController positiv nach unten
 controller.updateBuildState(true, 40 * DEG, 0, againAt); // Blick nach unten

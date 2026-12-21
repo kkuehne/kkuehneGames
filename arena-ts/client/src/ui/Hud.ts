@@ -11,6 +11,11 @@ import {
   getWeaponStats,
   type WeaponId,
 } from '@arena/shared/weapons/WeaponTypes';
+import {
+  BUILD_ORDER,
+  getPieceConfig,
+  type BuildPieceType,
+} from '@arena/shared/building/BuildingConfig';
 
 import { HealthBar3D } from '../entities/HealthBar3D.ts';
 
@@ -114,6 +119,11 @@ export class Hud {
   private readonly armorValue: HTMLElement;
   private readonly armorPipElements: HTMLElement[] = [];
   private readonly weaponSlots: HTMLElement;
+  /** Bau-Slots: erscheinen waehrend der Bau-Vorschau statt der Waffen */
+  private readonly buildSlots: HTMLElement;
+  /** Welche Leiste unten rechts steht gerade? */
+  private slotsMode: 'weapons' | 'build' = 'weapons';
+  private lastBuildSlot: BuildPieceType | null = null;
   private readonly botCountValue: HTMLElement;
   private readonly botsMinus: HTMLButtonElement;
   private readonly botsPlus: HTMLButtonElement;
@@ -203,6 +213,8 @@ export class Hud {
     this.armorPips = Hud.require('armorPips');
     this.armorValue = Hud.require('armorValue');
     this.weaponSlots = Hud.require('weaponSlots');
+    this.buildSlots = Hud.require('buildSlots');
+    this.renderBuildSlots();
     this.botCountValue = Hud.require('botCountValue');
     this.botsMinus = Hud.require('botsMinus') as HTMLButtonElement;
     this.botsPlus = Hud.require('botsPlus') as HTMLButtonElement;
@@ -346,6 +358,10 @@ export class Hud {
     if (signature === this.lastSlotsSignature) return;
     this.lastSlotsSignature = signature;
 
+    // Waehrend der Bau-Vorschau stehen unten rechts die Bau-Slots - Inhalt
+    // trotzdem aktualisieren, damit nach dem Loslassen alles sofort stimmt.
+    if (this.slotsMode === 'build') return;
+
     this.weaponSlots.replaceChildren(
       ...info.slots.map((id, index) => {
         const active = index === info.activeSlot;
@@ -383,6 +399,94 @@ export class Hud {
 
         return slot;
       })
+    );
+  }
+
+  /**
+   * Kontextsensitive Leiste unten rechts.
+   *
+   * `null` = Waffen-Slots. Mit einem Bauteil = die drei **Bau-Slots** mit
+   * isometrischem Icon; der aktive bekommt den gruenen Rahmen.
+   */
+  public setBuildSlots(active: BuildPieceType | null): void {
+    const mode = active === null ? 'weapons' : 'build';
+
+    if (mode !== this.slotsMode) {
+      this.slotsMode = mode;
+      this.weaponSlots.classList.toggle('hidden', mode === 'build');
+      this.buildSlots.classList.toggle('hidden', mode !== 'build');
+    }
+
+    if (active === null || active === this.lastBuildSlot) return;
+    this.lastBuildSlot = active;
+
+    for (const slot of [...this.buildSlots.children]) {
+      slot.classList.toggle('active', slot.getAttribute('data-piece') === active);
+    }
+  }
+
+  /** Die drei Bau-Slots einmal aufbauen (Icon + Name + Taste). */
+  private renderBuildSlots(): void {
+    this.buildSlots.replaceChildren(
+      ...BUILD_ORDER.map((type, index) => {
+        const config = getPieceConfig(type);
+        const slot = document.createElement('div');
+        slot.className = 'build-slot';
+        slot.setAttribute('role', 'listitem');
+        slot.setAttribute('data-piece', type);
+        slot.title = `${config.name} (Taste ${index + 1})`;
+
+        const key = document.createElement('span');
+        key.className = 'slot-key';
+        key.textContent = String(index + 1);
+
+        const icon = document.createElement('span');
+        icon.innerHTML = Hud.buildPieceIcon(type);
+
+        const name = document.createElement('span');
+        name.className = 'slot-name';
+        name.textContent = config.name;
+
+        slot.append(key, icon, name);
+        return slot;
+      })
+    );
+  }
+
+  /**
+   * Isometrisches Miniatur-Icon eines Bauteils (SVG, drei Flächen).
+   *
+   * Reines Markup ohne Three.js: Wand als hohe Platte, Boden als flache
+   * Scheibe, Rampe als Keil - jeweils mit heller Deckflaeche und zwei
+   * dunkleren Seiten, damit es plastisch aussieht.
+   */
+  private static buildPieceIcon(type: BuildPieceType): string {
+    if (type === 'wall') {
+      return (
+        '<svg viewBox="0 0 32 32" aria-hidden="true">' +
+        '<polygon points="8,11 20,6 20,26 8,31" fill="#94a3b8"/>' +
+        '<polygon points="8,11 20,6 26,9 14,14" fill="#e2e8f0"/>' +
+        '<polygon points="20,6 26,9 26,29 20,26" fill="#64748b"/>' +
+        '</svg>'
+      );
+    }
+
+    if (type === 'floor') {
+      return (
+        '<svg viewBox="0 0 32 32" aria-hidden="true">' +
+        '<polygon points="16,7 29,14 16,21 3,14" fill="#e2e8f0"/>' +
+        '<polygon points="3,14 16,21 16,25 3,18" fill="#64748b"/>' +
+        '<polygon points="16,21 29,14 29,18 16,25" fill="#94a3b8"/>' +
+        '</svg>'
+      );
+    }
+
+    return (
+      '<svg viewBox="0 0 32 32" aria-hidden="true">' +
+      '<polygon points="4,27 28,27 28,19" fill="#64748b"/>' +
+      '<polygon points="4,27 28,19 22,8 2,18" fill="#e2e8f0"/>' +
+      '<polygon points="2,18 22,8 22,11 2,21" fill="#94a3b8"/>' +
+      '</svg>'
     );
   }
 

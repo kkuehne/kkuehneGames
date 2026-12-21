@@ -169,9 +169,18 @@ Die Maustasten sind strikt getrennt:
 | **Rechtsklick** | nur Vorschau, **Bau beim Loslassen** — genau ein Teil |
 | **Rechts + Mausrad** | Teil wechselt **live** in der Vorschau (Wand → Boden → Rampe); beim Loslassen wird das **neu gewählte** Teil gebaut |
 | **Mittlere Maustaste (Mausrad-Klick) halten** | **Turbo-Bau sofort** (0 ms), danach alle 85 ms (`TURBO_REPEAT_MS`), Vorschau an |
+| **1 / 2 / 3** (während der Vorschau) | Wand · Boden · Rampe direkt wählen — die Waffe bleibt, wo sie ist |
 
 Rechtsklick baut also nie automatisch im Turbo — der liegt ausschließlich auf
 der Mitteltaste. Zielfernrohr/Vorwärmen bleibt auf **Shift/F**.
+
+### Kontextsensitive Hotbar (unten rechts)
+
+Solange die Bau-Vorschau läuft, zeigt die Leiste unten rechts statt der
+Waffen-Slots die **drei Bau-Slots** mit isometrischem Miniatur-Icon
+(`Hud.setBuildSlots`): `[1] Wand`, `[2] Boden`, `[3] Rampe`. Das aktive Teil
+hat einen grünen Rahmen. Nach dem Loslassen stehen dort sofort wieder die
+Waffen-Slots (1 Spitzhacke, 2–4 Waffen).
 
 Der Teilwechsel ist damit **live**: was in der Vorschau steht, wird beim
 Loslassen auch gebaut — kein „altes Teil" mehr.

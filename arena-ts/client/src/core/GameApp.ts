@@ -2143,6 +2143,8 @@ export class GameApp {
     if (!previewing) {
       this.buildPreview.setVisible(false);
       this.hud.setBuildHint(this.buildController.pieceName, false);
+      // Zurueck zu den Waffen-Slots
+      this.hud.setBuildSlots(null);
       return;
     }
 
@@ -2158,6 +2160,8 @@ export class GameApp {
     // Weicher 60-ms-Lerp zwischen zwei Rasterpunkten, rot bei ungueltigem Platz
     this.buildPreview.update(this.buildController.pieceType, target, valid, delta);
     this.hud.setBuildHint(this.buildController.pieceName, true);
+    // Bau-Slots statt Waffen-Slots, aktives Teil hervorgehoben
+    this.hud.setBuildSlots(this.buildController.pieceType);
   }
 
   /**
@@ -2557,6 +2561,7 @@ export class GameApp {
     // rechte Maustaste neu gedrueckt wird.
     this.buildController.cyclePiece(direction);
     this.hud.setBuildHint(this.buildController.pieceName, this.buildHeld);
+    this.hud.setBuildSlots(this.buildHeld ? this.buildController.pieceType : null);
     this.hud.setStatus(`Bauen: ${this.buildController.pieceName}`);
   };
 
@@ -2623,6 +2628,17 @@ export class GameApp {
   };
 
   private selectSlot = (index: number): void => {
+    // Waehrend der Bau-Vorschau waehlen 1-3 das Bauteil - nicht die Waffe
+    const building = Boolean(this.input?.previewHeld) || Boolean(this.input?.turboHeld);
+    if (building) {
+      const type = this.buildController.selectPieceByIndex(index);
+      if (type) {
+        this.hud.setBuildSlots(type);
+        this.hud.setStatus(`Bauen: ${this.buildController.pieceName}`);
+        return;
+      }
+    }
+
     // Der Slot ist die Identitaet (doppelte Waffen erlaubt) - nicht die Art
     this.network?.sendSwitchSlot(index);
   };
