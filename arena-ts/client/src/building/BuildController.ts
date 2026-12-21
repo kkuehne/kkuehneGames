@@ -95,22 +95,48 @@ export class BuildController {
   private static readonly DESCEND_ON_RAD = (36 * Math.PI) / 180;
   /** Blick nach unten (rad), unter dem das Runterbauen wieder aufhoert */
   private static readonly DESCEND_OFF_RAD = (24 * Math.PI) / 180;
+  /**
+   * So lange muss ein Wechsel anhalten, bevor er greift (ms).
+   *
+   * Ohne diese Haltezeit flackert die Vorschau, wenn der Bodenkontakt an einer
+   * Kante fuer einen Frame wegfaellt: der Wunsch kippt dann jeden Frame
+   * zwischen zwei Etagen ("zittern").
+   */
+  private static readonly DESCEND_HOLD_MS = 140;
+  /** Wunsch, der gerade auf seine Haltezeit wartet */
+  private pendingDescend: boolean | null = null;
+  private pendingSince = 0;
 
   /**
    * Standkontakt und Blickneigung melden (einmal pro Frame).
    *
    * `pitch` kommt aus dem `InputController` und zaehlt **positiv nach unten**.
    */
-  public updateBuildState(grounded: boolean, pitch: number): void {
+  public updateBuildState(grounded: boolean, pitch: number, now = performance.now()): void {
     this.grounded = grounded;
 
-    if (!grounded) {
-      this.descendLatch = false;
+    // Wunsch von diesem Frame: an nur auf festem Grund und steil genug,
+    // aus bei flachem Blick oder ohne Grund - dazwischen bleibt es, wie es ist.
+    let want = this.descendLatch;
+    if (!grounded) want = false;
+    else if (pitch >= BuildController.DESCEND_ON_RAD) want = true;
+    else if (pitch <= BuildController.DESCEND_OFF_RAD) want = false;
+
+    if (want === this.descendLatch) {
+      this.pendingDescend = null;
       return;
     }
 
-    if (pitch >= BuildController.DESCEND_ON_RAD) this.descendLatch = true;
-    else if (pitch <= BuildController.DESCEND_OFF_RAD) this.descendLatch = false;
+    if (this.pendingDescend !== want) {
+      this.pendingDescend = want;
+      this.pendingSince = now;
+      return;
+    }
+
+    if (now - this.pendingSince >= BuildController.DESCEND_HOLD_MS) {
+      this.descendLatch = want;
+      this.pendingDescend = null;
+    }
   }
 
   /** Teil direkt waehlen (Rechtsklick + Mausrad, Tastatur, Startwert). */

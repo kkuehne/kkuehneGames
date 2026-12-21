@@ -131,6 +131,26 @@ auf festem Grund. Die Entscheidung reist als `descend` in den Blickdaten mit,
 der Server rechnet damit dasselbe Feld. Ohne sie würde die Vorschau bei jedem
 Grad um die 30°-Schwelle zwischen zwei Etagen springen („zittern").
 
+Dazu hält der Client einen Wechsel **140 ms** lang, bevor er greift: an einer
+Kante fällt der Bodenkontakt regelmäßig für einen Frame weg — ohne Haltezeit
+kippt der Wunsch dann jeden Frame und die Vorschau zittert weiter.
+
+### Kante trifft Raster: erst verbreitern, dann runterbauen
+
+Die Arena-Etagen sind **nicht am Raster ausgerichtet** (eine Deckkante liegt
+z. B. bei z = −31,6 m, die nächste Rasterlinie bei −30 m). Eine Rasterrampe
+kann dort nicht bündig anschließen — sie steht 1,6 m vor der Kante.
+
+Dafür gibt es den Blick **auf die eigenen Füße**: dann baut der Boden keine
+Etage tiefer, sondern eine Platte **auf Standhöhe** („Trittbrett"), die die
+Plattform bis zur nächsten Rasterlinie verlängert. Von dort sitzt die Rampe
+exakt an der Linie.
+
+Damit das geht, gilt eine Platte, deren **Oberkante höchstens eine Stufe
+(0,45 m) über den Füßen** liegt, nicht mehr als Einklemmen — die Figur wird
+einfach darauf gesetzt (`capsuleInsidePiece`). Decken über dem Kopf bleiben
+weiter gesperrt.
+
 **Im Fall gilt das nicht.** Wer in der Luft ist und nach unten schaut, bekommt
 weiter eine Platte auf der **eigenen** Etage — sie soll den Sturz abfangen, nicht
 verlängern. Unter Etage 0 gibt es kein Runterbauen; dort bleibt es beim normalen

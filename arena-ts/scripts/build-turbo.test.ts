@@ -658,6 +658,15 @@ console.log('');
     `${latchedOff.gridY} / descend ${latchedOff.descend}`
   );
 
+  // Blick auf die eigenen Fuesse: keine Etage tiefer, sondern eine Platte auf
+  // Standhoehe - so verlaengert man die Plattform bis zur Rasterlinie.
+  const onOwnFeet = snapBuildTarget('floor', { ...ledgeAim(true, -70), descend: true });
+  check(
+    'Blick auf die eigenen Fuesse baut eine Platte auf Standhoehe',
+    onOwnFeet.descend === false && onOwnFeet.gridY === 4,
+    `${onOwnFeet.gridY} / descend ${onOwnFeet.descend}`
+  );
+
   // Server-Weg: mit vorhandener Kante baut er das haengende Teil wirklich.
   {
     const system = new BuildingSystem();
@@ -704,7 +713,10 @@ console.log('');
   const upper = plate(5, 0); // reicht von 20,00 bis 20,30
   const feet = 18.52;
 
-  check('Platte am Fuss schneidet die Kapsel', capsuleInsidePiece(lower, floor, 0, feet, 0));
+  check(
+    'Platte buendig am Fuss ist ein Trittbrett (erlaubt)',
+    capsuleInsidePiece(lower, floor, 0, feet, 0) === false
+  );
   check(
     'Platte direkt ueber dem Kopf schneidet die Kapsel',
     capsuleInsidePiece(upper, floor, 0, feet, 0)
@@ -756,7 +768,9 @@ console.log('');
     const system = new BuildingSystem();
     const inBody = system.place(
       'tester',
-      { type: 'floor', gridX: 0, gridY: 1, gridZ: 0, rotationY: 0 },
+      // Wand steht 4 m hoch im Koerper - die Platte auf Fusshoehe waere nur
+      // ein Trittbrett.
+      { type: 'wall', gridX: 0, gridY: 1, gridZ: 0, rotationY: 0 },
       { requireSupport: true, bodies: [{ x: 0, feetY: 4, z: 0, height: 1.8 }] }
     );
     check(

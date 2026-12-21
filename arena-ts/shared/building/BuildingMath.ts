@@ -253,6 +253,13 @@ export function capsuleInsidePiece(
   // stehen" schon als "in der Wand stecken" zaehlen.
   const base = gridBase(piece.gridY) + (piece.baseY ?? 0);
   const top = base + config.height;
+
+  // Ein Trittbrett **unter** den Fuessen ist kein Einklemmen: eine Platte, die
+  // buendig mit der Standflaeche abschliesst (Oberkante hoechstens eine Stufe
+  // ueber den Fuessen), darf gebaut werden - die Figur wird darauf gesetzt.
+  // Alles, was hoeher reicht (Decke ueber dem Kopf), bleibt gesperrt.
+  if (top <= feetY + 0.45) return false;
+
   const inside = (dx: number, y: number, dz: number): boolean => {
     if (y < base || y > top) return false;
     const local = toLocal(piece, x + dx, z + dz);

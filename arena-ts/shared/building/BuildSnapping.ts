@@ -303,7 +303,12 @@ export function snapBuildTarget(
   if (pieceType === 'floor') {
     gridX = worldToGrid(aimX);
     gridZ = worldToGrid(aimZ);
-    descend = descending;
+    // Blick auf die eigenen Fuesse (eigene Zelle): dort wird keine Etage tiefer
+    // gebaut, sondern eine Platte auf Standhoehe - die verlaengert die
+    // Plattform bis zur naechsten Rasterlinie.
+    const ownCell =
+      gridX === worldToGrid(aim.feetX) && gridZ === worldToGrid(aim.feetZ);
+    descend = descending && !ownCell;
 
     if (descend) {
       // Runterbauen: die Platte haengt eine Etage tiefer an der Kante.
