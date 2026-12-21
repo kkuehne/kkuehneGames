@@ -255,6 +255,80 @@ console.log('');
 }
 
 console.log('');
+console.log('Bau-Snapping: Abwaerts-Treppe 4-3-2 (deterministische Zelle)');
+console.log('');
+
+{
+  type StairRamp = { level: number; rotationY: number; baseY: number };
+  const world = new Map<string, StairRamp>();
+  const put = (gridX: number, gridZ: number, level: number, rotationY: number, baseY = 0) => {
+    world.set(`${gridX},${gridZ}`, { level, rotationY, baseY });
+  };
+
+  const neighbourhood = {
+    rampLevelAt: (gridX: number, gridZ: number) => world.get(`${gridX},${gridZ}`)?.level ?? null,
+    rampAt: (gridX: number, gridZ: number) => world.get(`${gridX},${gridZ}`) ?? null,
+  };
+  const query = {
+    hasPiece: (gridX: number, gridY: number, gridZ: number) =>
+      world.get(`${gridX},${gridZ}`)?.level === gridY,
+    groundY: () => 0,
+    hanging: true,
+  };
+
+  // Abwaerts-Rampe auf Etage 4, hohe Kante nach +X (Drehung 270) - gelaufen
+  // wird also nach -X. 35 % hinab heisst 1,4 m von der hohen Kante weg.
+  put(0, 0, 4, 270);
+  const step1 = snapBuildTarget('ramp', aim(18.6, -25, 0.6, 0), undefined, neighbourhood);
+
+  check(
+    'Stufe 1: eine Zelle in Laufrichtung, eine Etage tiefer',
+    step1.gridX === -1 && step1.gridY === 3 && step1.gridZ === 0,
+    `${step1.gridX}/${step1.gridY}/${step1.gridZ}`
+  );
+  check('mit identischer Drehung wie die alte Rampe', step1.rotationY === 270, String(step1.rotationY));
+  check(
+    'ohne Spalt: Oberkante = Unterkante der alten Rampe',
+    gridBase(step1.gridY) + (step1.baseY ?? 0) + 4 === gridBase(4),
+    `${(gridBase(step1.gridY) + (step1.baseY ?? 0) + 4).toFixed(2)} statt ${gridBase(4).toFixed(2)}`
+  );
+  check(
+    'Stuetzpunkt ueber die obere Anschlusskante',
+    findSupport('ramp', step1.gridX, step1.gridY, step1.gridZ, query) === 'corner',
+    supportLabel(findSupport('ramp', step1.gridX, step1.gridY, step1.gridZ, query))
+  );
+
+  // Zweite Stufe: die neue Rampe liegt jetzt in Zelle -1 (Mitte x = -4)
+  put(-1, 0, 3, 270);
+  const step2 = snapBuildTarget('ramp', aim(14.6, -25, -3.4, 0), undefined, neighbourhood);
+
+  check(
+    'Stufe 2: wieder eine Zelle weiter und eine Etage tiefer',
+    step2.gridX === -2 && step2.gridY === 2 && step2.gridZ === 0,
+    `${step2.gridX}/${step2.gridY}/${step2.gridZ}`
+  );
+  check('wieder mit identischer Drehung', step2.rotationY === 270, String(step2.rotationY));
+  check(
+    'auch hier kein Spalt',
+    gridBase(step2.gridY) + (step2.baseY ?? 0) + 4 === gridBase(3),
+    `${(gridBase(step2.gridY) + (step2.baseY ?? 0) + 4).toFixed(2)} statt ${gridBase(3).toFixed(2)}`
+  );
+  check(
+    'und wieder ueber die obere Anschlusskante gestuetzt',
+    findSupport('ramp', step2.gridX, step2.gridY, step2.gridZ, query) === 'corner'
+  );
+
+  // Zu frueh (unter 35 % gelaufen) gibt es keine Kette - dann bleibt es bei der
+  // freien Projektion aus dem Blick.
+  const early = snapBuildTarget('ramp', aim(19.6, -25, 1.4, 0), undefined, neighbourhood);
+  check(
+    'unter 35 % gelaufen dockt noch nichts an',
+    early.gridY !== 3 || early.gridX !== -1,
+    `${early.gridX}/${early.gridY}/${early.gridZ}`
+  );
+}
+
+console.log('');
 console.log('Bau-Snapping: Hysterese an der Rasterkante');
 console.log('');
 

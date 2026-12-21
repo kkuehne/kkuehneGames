@@ -19,7 +19,7 @@ import { CAMERA } from '../config/GameConfig';
 import {
   GRID_SIZE,
   GRID_HEIGHT,
-  gridBase,
+  gridCenter,
   isGridInsideArena,
   worldToGrid,
   worldToGridHeight,
@@ -71,6 +71,18 @@ export const RAMP_DESCEND_DEG = 25;
 export const RAMP_CHAIN_UP_DEG = 15;
 
 /**
+ * Blick nach unten, ab dem die naechste Rampe an eine bestehende
+ * **Abwaerts**-Rampe andockt (Grad).
+ */
+export const RAMP_CHAIN_DOWN_DEG = 20;
+
+/**
+ * So weit muss der Spieler eine Abwaerts-Rampe hinuntergelaufen sein, damit die
+ * naechste Rampe deterministisch anschliesst (Anteil der Rampenlaenge).
+ */
+export const RAMP_CHAIN_PROGRESS = 0.35;
+
+/**
  * So nah muss der Spieler an der Rampenoberkante stehen, damit eine Bodenplatte
  * ueber der Rampe auf der naechsten Etage einrastet (Meter).
  */
@@ -90,6 +102,7 @@ const LOOK_UP_RAD = FLOOR_LOOK_UP_DEG * DEG;
 const RAMP_DOWN_RAD = RAMP_DOWN_DEG * DEG;
 const RAMP_DESCEND_RAD = RAMP_DESCEND_DEG * DEG;
 const RAMP_CHAIN_UP_RAD = RAMP_CHAIN_UP_DEG * DEG;
+const RAMP_CHAIN_DOWN_RAD = RAMP_CHAIN_DOWN_DEG * DEG;
 const HALF_PI = Math.PI / 2;
 
 export interface BuildAim {
@@ -267,6 +280,26 @@ export function rampUpRotation(yaw: number): number {
 }
 
 /**
+ * Richtung der **hohen** Rampenkante aus ihrer Drehung.
+ *
+ * Konvention wie im Modell: 0 = hoch nach -Z, 90 = hoch nach -X, 180 = hoch
+ * nach +Z, 270 = hoch nach +X. Die Gegenrichtung ist die Laufrichtung der
+ * Rampe (bergab).
+ */
+export function rampHighDirection(rotationY: number): { x: number; z: number } {
+  switch (((Math.round(rotationY / 90) * 90) % 360 + 360) % 360) {
+    case 0:
+      return { x: 0, z: -1 };
+    case 90:
+      return { x: -1, z: 0 };
+    case 180:
+      return { x: 0, z: 1 };
+    default:
+      return { x: 1, z: 0 };
+  }
+}
+
+/**
  * Drehung fuer eine Wand, die **quer** vor dem Spieler steht.
  *
  * Die Wand ist 4 m breit und 0,3 m duenn; bei Drehung 0 steht sie entlang Z
@@ -326,15 +359,14 @@ export function dominantBuildDirection(yaw: number): { x: number; z: number } {
  * Rampen-Kette: die naechste Rampe buendig an der vorigen.
  *
  * Steht der Spieler auf einer Rampe, setzt die naechste Rampe in der naechsten
- * Rasterzelle in Blickrichtung an - **aufwaerts** eine Etage hoeher (Unterkante
- * = Oberkante der alten Rampe), **abwaerts** eine Etage tiefer (Oberkante =
- * Unterkante der alten). Die Standhoehe der alten Rampe wird uebernommen,
- * damit die Kette auf jedem Gelaende lueckenlos bleibt.
+ * Rasterzelle in **Laufrichtung der Rampe** an - aufwaerts eine Etage hoeher
+ * (Unterkante = Oberkante der alten Rampe), abwaerts eine Etage tiefer
+ * (Oberkante = Unterkante der alten). Drehung und Standhoehe werden von der
+ * alten Rampe uebernommen, damit die Kette Kante an Kante schliesst.
  */
 function rampChain(
   neighbourhood: BuildNeighbourhood | undefined,
   aim: BuildAim,
-  yaw: number,
   pitchUp: number,
   feetCell: { gridX: number; gridZ: number },
   wantsDown: boolean
@@ -349,34 +381,48 @@ function rampChain(
   const ramp = neighbourhood?.rampAt?.(feetCell.gridX, feetCell.gridZ);
   if (!ramp) return null;
 
-  // "Obere Haelfte" der Rampe: ueber der Mitte ihrer Etage
-  const upperHalf = aim.feetY >= gridBase(ramp.level) + GRID_SIZE / 2;
-  const direction =
-    aim.strokeDirection && (aim.strokeDirection.x !== 0 || aim.strokeDirection.z !== 0)
-      ? aim.strokeDirection
-      : dominantBuildDirection(yaw);
+  // Wie weit ist der Spieler die Rampe hinuntergelaufen? 0 = hohe Kante,
+  // 1 = niedrige Kante. Gemessen wird waagerecht entlang der Rampenachse.
+  const centerX = gridCenter(feetCell.gridX);
+  const centerZ = gridCenter(feetCell.gridZ);
+  const high = rampHighDirection(ramp.rotationY);
+  const walked = clamp(
+    GRID_SIZE / 2 - ((aim.feetX - centerX) * high.x + (aim.feetZ - centerZ) * high.z),
+    0,
+    GRID_SIZE
+  );
+  const progress = walked / GRID_SIZE;
 
-  // Aufwaerts: nicht (deutlich) nach unten geschaut und oben auf der Rampe
-  if (!wantsDown && pitchUp >= -RAMP_CHAIN_UP_RAD && upperHalf) {
+  // Abwaerts: Blick nach unten und mindestens 35 % hinabgelaufen. Die naechste
+  // Rampe sitzt **deterministisch** eine Zelle weiter in Laufrichtung, eine
+  // Etage tiefer und mit **identischer** Drehung - so bleibt die Kette bündig.
+  if (
+    wantsDown &&
+    pitchUp < -RAMP_CHAIN_DOWN_RAD &&
+    progress >= RAMP_CHAIN_PROGRESS &&
+    ramp.level - 1 >= 0
+  ) {
     return {
-      gridX: feetCell.gridX + direction.x,
-      gridZ: feetCell.gridZ + direction.z,
-      gridY: ramp.level + 1,
-      rotationY: rampUpRotation(yaw),
+      gridX: feetCell.gridX - high.x,
+      gridZ: feetCell.gridZ - high.z,
+      gridY: ramp.level - 1,
+      rotationY: ramp.rotationY,
       baseY: ramp.baseY,
-      descend: false,
+      descend: true,
     };
   }
 
-  // Abwaerts: steil nach unten geschaut und unten auf der Rampe
-  if (wantsDown && pitchUp < -RAMP_DESCEND_RAD && !upperHalf && ramp.level - 1 >= 0) {
+  // Aufwaerts: nicht nach unten geschaut und auf der oberen Haelfte (naeher an
+  // der hohen Kante). Die naechste Rampe liegt eine Zelle hinter der hohen
+  // Kante, eine Etage hoeher, gleiche Drehung.
+  if (!wantsDown && pitchUp >= -RAMP_CHAIN_UP_RAD && progress <= 0.5) {
     return {
-      gridX: feetCell.gridX + direction.x,
-      gridZ: feetCell.gridZ + direction.z,
-      gridY: ramp.level - 1,
-      rotationY: rampDownRotation(yaw),
+      gridX: feetCell.gridX + high.x,
+      gridZ: feetCell.gridZ + high.z,
+      gridY: ramp.level + 1,
+      rotationY: ramp.rotationY,
       baseY: ramp.baseY,
-      descend: true,
+      descend: false,
     };
   }
 
@@ -520,7 +566,6 @@ export function snapBuildTarget(
         ? rampChain(
             neighbourhood,
             aim,
-            yaw,
             pitchUp,
             { gridX: worldToGrid(aim.feetX), gridZ: worldToGrid(aim.feetZ) },
             aim.descend ?? descending

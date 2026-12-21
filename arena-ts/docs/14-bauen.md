@@ -373,12 +373,19 @@ der vorigen an — aufwärts wie abwärts, ohne Lücke:
 | Blick | Bedingung | Ergebnis |
 | --- | --- | --- |
 | nicht nach unten (≥ −15°, `RAMP_CHAIN_UP_DEG`) | steht auf der **oberen Hälfte** einer Aufwärts-Rampe (Etage `L`) | neue Rampe auf **`L + 1`** in der nächsten Zelle in Blickrichtung; Unterkante = Oberkante der alten |
-| nach unten (< −25°, `RAMP_DESCEND_DEG`) | steht auf der **unteren Hälfte** einer Abwärts-Rampe (Etage `L`) | neue, um 180° gedrehte Rampe auf **`L − 1`**; Oberkante = Unterkante der alten |
+| nach unten (< −20°, `RAMP_CHAIN_DOWN_DEG`) | steht auf einer Abwärts-Rampe (Etage `L`) und ist **mindestens 35 %** hinabgelaufen (`RAMP_CHAIN_PROGRESS`) | neue Rampe auf **`L − 1`**, **eine Zelle in Laufrichtung**, **identische Drehung**; Oberkante = Unterkante der alten |
 
 Beide übernehmen die **Standhöhe** der alten Rampe (`baseY`), damit die Kette
 auch auf Hügeln und Decks lückenlos bleibt. Die Zielzelle ist immer die
-**nächste Zelle in Blickrichtung** (bzw. in der Zug-Richtung), nicht das
-3,8-m-Ziel — so rutscht keine Rampe in die eigene Zelle.
+**nächste Zelle in Laufrichtung der Rampe** (`rampHighDirection`, Gegenrichtung
+zeigt bergab), nicht das 3,8-m-Blickziel — so rutscht keine Rampe in die eigene
+Zelle und die Treppe bleibt gerade.
+
+Abwärts wird die Zelle **deterministisch** aus der bestehenden Rampe berechnet:
+`(gridX + forwardGridX, gridY − 1, gridZ + forwardGridZ)` mit **derselben
+Drehung**. Dadurch sitzt die neue Oberkante exakt auf der alten Unterkante —
+kein Versatz, kein Spalt. Unter 35 % gelaufen greift die Kette noch nicht; dann
+gilt die normale Blick-Projektion (Kante einer Bodenplatte).
 
 Der Stützpunkt passt dazu: aufwärts trägt die **Kante der Rampe darunter**
 (`corner`), abwärts die **hängende Kante** der Rampe darüber (`hanging`).
