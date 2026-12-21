@@ -17,6 +17,7 @@
 
 import { CAMERA } from '../config/GameConfig';
 import {
+  GRID_SIZE,
   GRID_HEIGHT,
   isGridInsideArena,
   worldToGrid,
@@ -26,6 +27,16 @@ import {
 
 /** Abstand des Bau-Zielpunkts vor dem Auge, entlang des 3D-Blicks. */
 export const BUILD_AIM_DISTANCE = 3.8;
+
+/**
+ * Raster-Hysterese in Metern.
+ *
+ * Ein Feld reicht 4 m; umgeschaltet wird erst, wenn der Zielpunkt diesen
+ * Abstand **hinter** der Rasterlinie liegt. Kleinste Maus- oder Laufbewegungen
+ * an der Kante lassen die Vorschau damit stehen, statt zwischen zwei
+ * Nachbarfeldern zu flattern.
+ */
+export const SNAP_HYSTERESIS = 0.35;
 
 /** Steiler Blick nach unten: Bodenplatte faengt auf der Ebene unter den Fuessen. */
 export const FLOOR_STEEP_DOWN_DEG = 35;
@@ -86,6 +97,23 @@ export interface BuildAim {
    * dasselbe Feld.
    */
   descend?: boolean;
+  /**
+   * Zelle der letzten Vorschau - Basis der Raster-Hysterese.
+   *
+   * Liegt der Zielpunkt nur knapp hinter einer Rasterlinie, bleibt es bei
+   * dieser Zelle, statt bei jeder Mikro-Bewegung ins Nachbarfeld zu springen.
+   * Der Server rechnet mit demselben Wert, damit Vorschau und Bauteil
+   * zusammenbleiben.
+   */
+  snapFrom?: { gridX: number; gridZ: number };
+  /**
+   * Haupt-Baurichtung des laufenden Zugs (nur eine Achse, -1/0/1).
+   *
+   * Waende und Rampen richten sich danach aus, solange die rechte Maustaste
+   * gedrueckt ist - so wandert die Zielzelle in einer geraden Reihe weiter,
+   * statt bei einer kleinen Drehung seitlich zu kippen.
+   */
+  strokeDirection?: { x: number; z: number };
 }
 
 export interface SnappedBuildTarget {
@@ -215,6 +243,49 @@ export function wallRotation(yaw: number): number {
 }
 
 /**
+ * Waagerechte Rasterzelle mit **Hysterese**.
+ *
+ * Ohne sie springt die Vorschau an einer Rasterlinie bei jeder Mikro-Bewegung
+ * ins Nachbarfeld ("flattern"). Mit ihr gilt: eine neue Zelle wird erst
+ * genommen, wenn der Punkt mindestens `hysteresis` Meter hinter der Linie
+ * liegt; sonst bleibt es bei der bisherigen Zelle (`previous`).
+ *
+ * Ein Sprung um zwei oder mehr Zellen (Teleport, neuer Blick) wird immer
+ * uebernommen - die Hysterese bremst nur den Nachbarn.
+ */
+export function worldToGridHysteresis(
+  value: number,
+  previous: number | null | undefined,
+  hysteresis: number = SNAP_HYSTERESIS
+): number {
+  const raw = Math.round(value / GRID_SIZE);
+  if (previous === null || previous === undefined || !Number.isFinite(previous)) return raw;
+  if (raw === previous) return raw;
+  if (Math.abs(raw - previous) > 1) return raw;
+
+  // Linie zwischen den beiden Zellen: Mitte zwischen den Mittelpunkten
+  const boundary = (Math.max(raw, previous) - 0.5) * GRID_SIZE;
+  const distance = raw > previous ? value - boundary : boundary - value;
+
+  return distance >= hysteresis ? raw : previous;
+}
+
+/**
+ * Haupt-Baurichtung einer Blickrichtung (nur eine Achse, -1/0/1).
+ *
+ * Waende und Rampen wandern damit in einer geraden Reihe, solange die rechte
+ * Maustaste gedrueckt ist - eine kleine Drehung kippt die Zielzelle nicht
+ * seitlich weg.
+ */
+export function dominantBuildDirection(yaw: number): { x: number; z: number } {
+  const forwardX = -Math.sin(yaw);
+  const forwardZ = -Math.cos(yaw);
+
+  if (Math.abs(forwardX) >= Math.abs(forwardZ)) return { x: Math.sign(forwardX), z: 0 };
+  return { x: 0, z: Math.sign(forwardZ) };
+}
+
+/**
  * Bodenplatte ueber dem oberen Rampenende.
  *
  * Steht der Spieler oben auf einer Rampe (Feld der Fuesse), gehoert die Platte
@@ -286,6 +357,9 @@ export function snapBuildTarget(
   let gridX: number;
   let gridY: number;
   let gridZ: number;
+  /** Waagerechter Zielpunkt vor dem Einrasten (Basis der Hysterese) */
+  let targetX: number;
+  let targetZ: number;
   let rotationY: number | null = null;
   let rampDown = false;
   let descend = false;
@@ -301,8 +375,10 @@ export function snapBuildTarget(
     canDescend && (aim.descend ?? (steepDown && (pieceType === 'ramp' || grounded)));
 
   if (pieceType === 'floor') {
-    gridX = worldToGrid(aimX);
-    gridZ = worldToGrid(aimZ);
+    targetX = aimX;
+    targetZ = aimZ;
+    gridX = worldToGrid(targetX);
+    gridZ = worldToGrid(targetZ);
     // Blick auf die eigenen Fuesse (eigene Zelle): dort wird keine Etage tiefer
     // gebaut, sondern eine Platte auf Standhoehe - die verlaengert die
     // Plattform bis zur naechsten Rasterlinie.
@@ -321,10 +397,17 @@ export function snapBuildTarget(
     }
   } else {
     // Waende und Rampen: waagerecht volle Reichweite, Hoehe = eigene Fussebene
-    const horizontalX = -Math.sin(yaw) * reach;
-    const horizontalZ = -Math.cos(yaw) * reach;
-    gridX = worldToGrid(aim.feetX + horizontalX);
-    gridZ = worldToGrid(aim.feetZ + horizontalZ);
+    // Waehrend eines Zugs (rechte Maustaste gehalten) zaehlt nur die einmal
+    // gewaehlte Hauptrichtung - sonst kippt die Zielzelle bei einer kleinen
+    // Drehung seitlich weg.
+    const stroke = aim.strokeDirection;
+    const axisOnly = stroke && (stroke.x !== 0 || stroke.z !== 0);
+    const horizontalX = (axisOnly ? stroke!.x * reach : -Math.sin(yaw) * reach);
+    const horizontalZ = (axisOnly ? stroke!.z * reach : -Math.cos(yaw) * reach);
+    targetX = aim.feetX + horizontalX;
+    targetZ = aim.feetZ + horizontalZ;
+    gridX = worldToGrid(targetX);
+    gridZ = worldToGrid(targetZ);
 
     if (descending) {
       // Abbruchkante: das Teil haengt eine Etage tiefer. Eine Rampe fuehrt
@@ -345,6 +428,13 @@ export function snapBuildTarget(
       // zusaetzliche Dreh-Taste.
       rotationY = pieceType === 'ramp' ? rampUpRotation(yaw) : wallRotation(yaw);
     }
+  }
+
+  // Raster-Hysterese: an einer Linie bleibt es bei der bisherigen Zelle, bis
+  // der Zielpunkt deutlich (0,35 m) hinter ihr liegt.
+  if (aim.snapFrom) {
+    gridX = worldToGridHysteresis(targetX, aim.snapFrom.gridX);
+    gridZ = worldToGridHysteresis(targetZ, aim.snapFrom.gridZ);
   }
 
   return {
@@ -405,6 +495,26 @@ export function normalizeBuildAim(raw: unknown): BuildAim | null {
     // Ausdrueckliche Entscheidung des Clients (Hysterese gegen Zittern)
     descend:
       value.descend === true ? true : value.descend === false ? false : undefined,
+    // Zelle der letzten Vorschau (Raster-Hysterese) - nur ganze Zahlen
+    snapFrom:
+      value.snapFrom &&
+      Number.isFinite(value.snapFrom.gridX) &&
+      Number.isFinite(value.snapFrom.gridZ)
+        ? {
+            gridX: Math.round(value.snapFrom.gridX as number),
+            gridZ: Math.round(value.snapFrom.gridZ as number),
+          }
+        : undefined,
+    // Haupt-Baurichtung des Zugs: nur eine Achse, -1/0/1
+    strokeDirection:
+      value.strokeDirection &&
+      Number.isFinite(value.strokeDirection.x) &&
+      Number.isFinite(value.strokeDirection.z)
+        ? {
+            x: Math.sign(value.strokeDirection.x as number),
+            z: Math.sign(value.strokeDirection.z as number),
+          }
+        : undefined,
   };
 }
 

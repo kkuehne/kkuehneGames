@@ -135,6 +135,35 @@ Dazu hält der Client einen Wechsel **140 ms** lang, bevor er greift: an einer
 Kante fällt der Bodenkontakt regelmäßig für einen Frame weg — ohne Haltezeit
 kippt der Wunsch dann jeden Frame und die Vorschau zittert weiter.
 
+### Bau-Strich-Sperre (gehaltene rechte Maustaste)
+
+Beim Drücken friert der Client zwei Dinge ein, bis die Taste wieder losgelassen
+wird (`BuildController.beginStroke()`):
+
+- **Runterbauen ja/nein** — eine Rampe kann mitten im Zug nicht von „nach oben"
+  auf „nach unten" umschalten. Neue Entscheidung gibt es erst beim nächsten
+  Drücken oder nach einem Mausrad-Wechsel.
+- **Haupt-Baurichtung** (`dominantBuildDirection`): genau eine Achse (−1/0/1).
+  Die Zielzelle wandert damit in einer geraden Reihe weiter, statt bei einer
+  kleinen Drehung seitlich zu kippen.
+
+Beides reist in den Blickdaten (`descend`, `strokeDirection`) mit — der Server
+rechnet dasselbe Feld, Vorschau und Bauteil bleiben beieinander.
+
+### Raster-Hysterese (0,35 m)
+
+`SNAP_HYSTERESIS = 0.35`: Ein Feldwechsel passiert erst, wenn der Zielpunkt
+mindestens 35 cm **hinter** der Rasterlinie liegt. Die zuletzt gezeigte Zelle
+steht in `aim.snapFrom` und wird mitgeschickt, damit der Server nicht neben die
+Vorschau baut. Ein Sprung um zwei Zellen (neuer Blick) wird sofort übernommen.
+
+### Kein Stapeln auf das eigene Teil
+
+Nach jedem platzierten Bauteil sperrt der Client **diese Zelle und die Etage
+darüber für 180 ms** (`BUILD_PLACE_LOCK_MS`, `isBuildLocked`). Turbo-Building
+zieht dadurch eine saubere Treppe oder Wandreihe, statt beim Weiterlaufen zwei
+Rampen ineinander zu setzen.
+
 ### Kante trifft Raster: erst verbreitern, dann runterbauen
 
 Die Arena-Etagen sind **nicht am Raster ausgerichtet** (eine Deckkante liegt

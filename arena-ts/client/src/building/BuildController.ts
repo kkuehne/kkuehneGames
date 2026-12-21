@@ -12,6 +12,7 @@ import {
 } from '@arena/shared/building/BuildingConfig';
 import {
   BUILD_AIM_DISTANCE,
+  dominantBuildDirection,
   snapBuildTarget,
   type BuildAim,
   type BuildNeighbourhood,
@@ -37,7 +38,12 @@ export interface BuildTarget {
   rampDown: boolean;
   /** true = Teil haengt eine Etage tiefer an der Kante (Runterbauen) */
   descend: boolean;
+  /** Blickdaten, mit denen dieses Feld gerechnet wurde (fuer die Baunachricht) */
+  aim: BuildAim;
 }
+
+/** So lange bleibt eine frisch gebaute Zelle (und die Etage darueber) gesperrt. */
+export const BUILD_PLACE_LOCK_MS = 180;
 
 /** Gespeicherte Auswahl lesen - Unbekanntes wird zur Wand. */
 export function loadSavedBuildPiece(): BuildPieceType {
@@ -106,14 +112,32 @@ export class BuildController {
   /** Wunsch, der gerade auf seine Haltezeit wartet */
   private pendingDescend: boolean | null = null;
   private pendingSince = 0;
+  /** Zuletzt gesehene Blickrichtung (fuer die Haupt-Baurichtung im Zug) */
+  private yaw = 0;
+  /** Laeuft gerade ein Zug (rechte Maustaste gedrueckt)? */
+  private strokeActive = false;
+  /** Im Zug eingefrorener Runterbau-Wunsch */
+  private strokeDescend = false;
+  /** Im Zug eingefrorene Haupt-Baurichtung (eine Achse) */
+  private strokeDirection: { x: number; z: number } | null = null;
+  /** Zelle der letzten Vorschau (Raster-Hysterese) */
+  private lastCell: { gridX: number; gridZ: number } | null = null;
+  /** Sperre je Zelle nach dem Platzieren: Zellschluessel -> Zeitpunkt (ms) */
+  private readonly placeLocks = new Map<string, number>();
 
   /**
    * Standkontakt und Blickneigung melden (einmal pro Frame).
    *
    * `pitch` kommt aus dem `InputController` und zaehlt **positiv nach unten**.
    */
-  public updateBuildState(grounded: boolean, pitch: number, now = performance.now()): void {
+  public updateBuildState(
+    grounded: boolean,
+    pitch: number,
+    yaw = this.yaw,
+    now = performance.now()
+  ): void {
     this.grounded = grounded;
+    this.yaw = yaw;
 
     // Wunsch von diesem Frame: an nur auf festem Grund und steil genug,
     // aus bei flachem Blick oder ohne Grund - dazwischen bleibt es, wie es ist.
@@ -137,6 +161,55 @@ export class BuildController {
       this.descendLatch = want;
       this.pendingDescend = null;
     }
+  }
+
+  /**
+   * Rechte Maustaste gedrueckt: **Bau-Strich-Sperre** setzen.
+   *
+   * Ab hier bleiben Runterbau-Wunsch und Haupt-Baurichtung fest, bis die Taste
+   * wieder losgelassen wird. Sonst kippt eine Rampe mitten im Zug zwischen
+   * "nach oben" und "nach unten" und man baut zwei Teile ineinander.
+   */
+  public beginStroke(): void {
+    this.strokeActive = true;
+    this.strokeDescend = this.descendLatch;
+    this.strokeDirection = dominantBuildDirection(this.yaw);
+    this.lastCell = null;
+  }
+
+  /** Rechte Maustaste losgelassen (oder Zug abgebrochen). */
+  public endStroke(): void {
+    this.strokeActive = false;
+    this.strokeDirection = null;
+    this.lastCell = null;
+  }
+
+  /** Mausrad im Zug: neues Teil, neuer Zug - Sperre neu setzen. */
+  public restartStroke(): void {
+    if (!this.strokeActive) return;
+    this.beginStroke();
+  }
+
+  /**
+   * Frisch gebaute Zelle sperren (und die Etage darueber).
+   *
+   * Turbo-Building zieht so eine saubere Treppe, statt auf der Stelle zwei
+   * Rampen ineinander zu setzen.
+   */
+  public rememberBuild(gridX: number, gridY: number, gridZ: number, now = performance.now()): void {
+    const until = now + BUILD_PLACE_LOCK_MS;
+    this.placeLocks.set(`${gridX},${gridY},${gridZ}`, until);
+    this.placeLocks.set(`${gridX},${gridY + 1},${gridZ}`, until);
+
+    // Alte Eintraege wegräumen - die Map soll nicht wachsen
+    for (const [key, expiry] of this.placeLocks) {
+      if (expiry <= now) this.placeLocks.delete(key);
+    }
+  }
+
+  /** Ist diese Zelle gerade gesperrt (eben erst gebaut)? */
+  public isBuildLocked(gridX: number, gridY: number, gridZ: number, now = performance.now()): boolean {
+    return (this.placeLocks.get(`${gridX},${gridY},${gridZ}`) ?? 0) > now;
   }
 
   /** Teil direkt waehlen (Rechtsklick + Mausrad, Tastatur, Startwert). */
@@ -172,7 +245,10 @@ export class BuildController {
       yaw,
       pitchUp: -pitch,
       grounded: this.grounded,
-      descend: this.descendLatch,
+      // Im Zug bleibt die Entscheidung vom Druecken stehen
+      descend: this.strokeActive ? this.strokeDescend : this.descendLatch,
+      strokeDirection: this.strokeActive ? this.strokeDirection ?? undefined : undefined,
+      snapFrom: this.lastCell ?? undefined,
     };
   }
 
@@ -186,12 +262,10 @@ export class BuildController {
     /** Rampen in der Naehe (fuer das Einrasten am oberen Rampenende) */
     neighbourhood?: BuildNeighbourhood
   ): BuildTarget {
-    const snapped = snapBuildTarget(
-      this.pieceType,
-      this.computeAim(position, yaw, pitch),
-      reach,
-      neighbourhood
-    );
+    const aim = this.computeAim(position, yaw, pitch);
+    const snapped = snapBuildTarget(this.pieceType, aim, reach, neighbourhood);
+    // Fuer die naechste Berechnung merken (Raster-Hysterese)
+    this.lastCell = { gridX: snapped.gridX, gridZ: snapped.gridZ };
     // Das Einrasten bringt die Drehung mit: Wand quer, Rampe in Lauf- oder
     // Fallrichtung. Ohne Vorschlag bleibt es bei 0 (Boden).
     const rotationY = normalizeRotation(snapped.rotationY ?? 0);
@@ -219,6 +293,7 @@ export class BuildController {
       insideArena: snapped.insideArena,
       rampDown: snapped.rampDown,
       descend: snapped.descend,
+      aim,
     };
   }
 

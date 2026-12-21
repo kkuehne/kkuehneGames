@@ -13,12 +13,15 @@ import {
   BUILD_AIM_TRUST_RADIUS,
   FLOOR_LOOK_UP_DEG,
   FLOOR_STEEP_DOWN_DEG,
+  SNAP_HYSTERESIS,
   alignBuildAim,
   buildEyeHeight,
   degreesToPitchUp,
+  dominantBuildDirection,
   floorLevelForAim,
   normalizeBuildAim,
   snapBuildTarget,
+  worldToGridHysteresis,
   type BuildAim,
 } from '../shared/building/BuildSnapping.ts';
 import { PLAYER } from '../shared/config/GameConfig.ts';
@@ -89,6 +92,85 @@ check('am Rampenfuss bleibt die Platte auf Etage 0', rampFoot.gridY === 0, Strin
 const rounded = Math.round((2 + EYE) / GRID_SIZE);
 check('Rundung entspricht Math.round(aimY / GRID_HEIGHT)',
   floorLevelForAim(0, 2 + EYE, 2) === rounded, String(rounded));
+
+console.log('');
+console.log('Bau-Snapping: Hysterese an der Rasterkante');
+console.log('');
+
+// Die Linie zwischen Zelle 0 und 1 liegt bei x = 2,0 m. Der Zielpunkt eines
+// Blicks nach -X ist feetX - 3,8 m.
+const wallAt = (targetX: number, snapFrom?: { gridX: number; gridZ: number }) =>
+  snapBuildTarget('wall', {
+    feetX: targetX + 3.8,
+    feetY: 0,
+    feetZ: 0,
+    yaw: Math.PI / 2,
+    pitchUp: 0,
+    snapFrom,
+  });
+
+check('Hysterese-Schwelle ist 0,35 m', near(SNAP_HYSTERESIS, 0.35), String(SNAP_HYSTERESIS));
+check('ohne Vorgabe rundet es wie bisher', wallAt(2.1).gridX === 1, String(wallAt(2.1).gridX));
+check(
+  'die reine Rechnung springt knapp hinter der Linie schon um',
+  worldToGridHysteresis(2.1, null) === 1 && worldToGridHysteresis(2.1, 0) === 0,
+  `${worldToGridHysteresis(2.1, null)} / ${worldToGridHysteresis(2.1, 0)}`
+);
+
+{
+  // Mikro-Zittern direkt an der Linie: 40-mal zwischen 1,90 m und 2,15 m
+  // pendeln (weit unter der Schwelle) - die Zelle darf dabei stehen bleiben.
+  let cell = 0;
+  let switches = 0;
+  let previous = 0;
+
+  for (let i = 0; i < 40; i += 1) {
+    const targetX = i % 2 === 0 ? 1.9 : 2.15;
+    const snapped = wallAt(targetX, { gridX: cell, gridZ: 0 });
+    if (snapped.gridX !== previous) switches += 1;
+    previous = snapped.gridX;
+    cell = snapped.gridX;
+  }
+
+  check(
+    'Pendeln um die Rasterlinie wechselt die Zelle nicht',
+    switches === 0 && cell === 0,
+    `${switches} Wechsel, Zelle ${cell}`
+  );
+}
+
+{
+  // Erst deutlich hinter der Linie (>= 0,35 m) wird umgeschaltet - in beide
+  // Richtungen und ohne Zurueckflattern.
+  check('bei 2,30 m bleibt es noch', wallAt(2.3, { gridX: 0, gridZ: 0 }).gridX === 0);
+  check('ab 2,35 m geht es weiter', wallAt(2.36, { gridX: 0, gridZ: 0 }).gridX === 1);
+  check('zurueck erst unter 1,65 m', wallAt(1.7, { gridX: 1, gridZ: 0 }).gridX === 1);
+  check('bei 1,6 m wieder zurueck', wallAt(1.6, { gridX: 1, gridZ: 0 }).gridX === 0);
+  check(
+    'ein Sprung um zwei Zellen wird immer uebernommen',
+    worldToGridHysteresis(9, 0) === 2,
+    String(worldToGridHysteresis(9, 0))
+  );
+
+  // Haupt-Baurichtung im Zug: genau eine Achse, nie zwei gleichzeitig
+  check(
+    'Hauptrichtung Blick nach -Z ist die Z-Achse',
+    dominantBuildDirection(0).x === 0 && dominantBuildDirection(0).z === -1,
+    JSON.stringify(dominantBuildDirection(0))
+  );
+  check(
+    'Hauptrichtung Blick nach -X ist die X-Achse',
+    dominantBuildDirection(Math.PI / 2).x === -1 && dominantBuildDirection(Math.PI / 2).z === 0,
+    JSON.stringify(dominantBuildDirection(Math.PI / 2))
+  );
+  let oneAxis = true;
+  for (let deg = 0; deg < 360; deg += 7) {
+    const dir = dominantBuildDirection((deg * Math.PI) / 180);
+    if (dir.x !== 0 && dir.z !== 0) oneAxis = false;
+    if (dir.x === 0 && dir.z === 0) oneAxis = false;
+  }
+  check('die Hauptrichtung ist immer genau eine Achse', oneAxis);
+}
 
 console.log('');
 console.log('Bau-Snapping: steil hoch und runter');

@@ -2109,9 +2109,13 @@ export class GameApp {
 
   // --- Bau-System ---------------------------------------------------------
   private updateBuilding(state: GameState, delta = 1 / 60): void {
-    // Bodenkontakt und Blickneigung fuer das Runterbauen (mit Hysterese, damit
-    // die Vorschau an der Kante nicht zwischen zwei Etagen zittert)
-    this.buildController.updateBuildState(this.grounded, this.input?.pitch ?? 0);
+    // Bodenkontakt, Blickneigung und Blickrichtung fuer das Runterbauen (mit
+    // Hysterese, damit die Vorschau an der Kante nicht zittert)
+    this.buildController.updateBuildState(
+      this.grounded,
+      this.input?.pitch ?? 0,
+      this.input?.yaw ?? 0
+    );
 
     // Bauteile werfen Schatten: jedes neue oder zerstoerte Teil braucht ein
     // neues Standbild der statischen Schattenkarte.
@@ -2410,6 +2414,11 @@ export class GameApp {
       if (!turbo) this.hud.setStatus('Bauen nicht möglich: außerhalb der Arena');
       return false;
     }
+    // Gerade gebaut? Dann diese Zelle (und die Etage darueber) kurz in Ruhe
+    // lassen - sonst stapelt der Turbo zwei Teile ineinander.
+    if (this.buildController.isBuildLocked(target.gridX, target.gridY, target.gridZ)) {
+      return false;
+    }
 
     network.sendBuild({
       type: this.buildController.pieceType,
@@ -2420,9 +2429,11 @@ export class GameApp {
       // Fallrichtung) - der Server uebernimmt sie unveraendert.
       rotationY: target.rotationY,
       // Der Server rechnet mit denselben Blickdaten dasselbe Feld nach.
-      aim: this.buildController.computeAim(this.position, yaw, pitch),
+      aim: target.aim,
       turbo,
     });
+
+    this.buildController.rememberBuild(target.gridX, target.gridY, target.gridZ);
 
     return true;
   };
@@ -2436,6 +2447,8 @@ export class GameApp {
    */
   private buildStart = (): void => {
     this.audio.ensure();
+    // Bau-Strich-Sperre: Runterbau-Wunsch und Hauptrichtung einfrieren
+    this.buildController.beginStroke();
     this.buildHeld = true;
     this.placeBuild(true);
     this.turboBuildAt = performance.now();
@@ -2444,6 +2457,7 @@ export class GameApp {
 
   /** Rechtsklick losgelassen: Turbo-Bau endet, das Gebaute bleibt stehen. */
   private buildEnd = (): void => {
+    this.buildController.endStroke();
     if (!this.buildHeld) return;
     this.buildHeld = false;
     this.turboBuildAt = 0;
@@ -2452,6 +2466,7 @@ export class GameApp {
 
   /** Rechtsklick abgebrochen (Fokus/Pointer Lock weg): Vorschau aus, kein Fehlklick. */
   private buildCancel = (): void => {
+    this.buildController.endStroke();
     if (!this.buildHeld) return;
     this.buildHeld = false;
     this.turboBuildAt = 0;
@@ -2466,6 +2481,8 @@ export class GameApp {
    */
   private buildCycle = (direction: 1 | -1): void => {
     this.buildController.cycle(direction);
+    // Neues Teil = neuer Zug: Sperre mit der aktuellen Blickrichtung neu setzen
+    this.buildController.restartStroke();
     this.hud.setBuildHint(this.buildController.pieceName, this.buildHeld);
     this.hud.setStatus(`Bauen: ${this.buildController.pieceName}`);
   };
