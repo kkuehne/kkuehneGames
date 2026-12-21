@@ -15,6 +15,7 @@
 import {
   BUILD_PIECE_SNAP_MS,
   BUILD_PREVIEW_LERP_MS,
+  BUILD_ORDER,
   GRID_SIZE,
   TURBO_BUILD_INTERVAL_MS,
   cellKey,
@@ -25,7 +26,9 @@ import {
   RAMP_TOP_TOLERANCE,
   degreesToPitchUp,
   rampDownRotation,
+  rampUpRotation,
   snapBuildTarget,
+  wallRotation,
   type BuildAim,
   type BuildNeighbourhood,
 } from '../shared/building/BuildSnapping.ts';
@@ -75,9 +78,14 @@ function makeGrid(cells: Array<[number, number, number, BuildPieceType]>): Build
 console.log('Turbo-Building: Takt und Optik');
 console.log('');
 
-check('Turbo-Bau laeuft im 150-ms-Takt', TURBO_BUILD_INTERVAL_MS === 150, TURBO_BUILD_INTERVAL_MS);
+check('Turbo-Bau laeuft im 85-ms-Takt', TURBO_BUILD_INTERVAL_MS === 85, TURBO_BUILD_INTERVAL_MS);
 check('Vorschau zieht in 60 ms nach', BUILD_PREVIEW_LERP_MS === 60, BUILD_PREVIEW_LERP_MS);
 check('Einrast-Animation dauert 80 ms', BUILD_PIECE_SNAP_MS === 80, BUILD_PIECE_SNAP_MS);
+check(
+  'Mausrad-Reihenfolge ist Wand -> Boden -> Rampe',
+  BUILD_ORDER.join(',') === 'wall,floor,ramp',
+  BUILD_ORDER.join(' -> ')
+);
 
 // ---------------------------------------------------------------------------
 console.log('');
@@ -129,7 +137,11 @@ check('genau -30 Grad gilt als steil', downAtThreshold.rampDown === true, String
 
 const gentle = snapBuildTarget('ramp', aim(8, -29));
 check('bei -29 Grad bleibt die Rampe auf eigener Etage', gentle.gridY === 2, String(gentle.gridY));
-check('dann dreht der Spieler selbst', gentle.rotationY === null && gentle.rampDown === false);
+check(
+  'bei flachem Blick fuehrt die Rampe nach vorn hinauf (yaw 0 -> 0)',
+  gentle.rotationY === rampUpRotation(0) && gentle.rampDown === false,
+  String(gentle.rotationY)
+);
 
 const downEast = snapBuildTarget('ramp', aim(8, -45, 0, 0, Math.PI / 2));
 check(
@@ -153,6 +165,61 @@ const tooLow = snapBuildTarget('ramp', aim(1.2, -45));
 check('auf Etage 0 gibt es keine Etage darunter', tooLow.gridY === -1 && tooLow.insideArena === false, String(tooLow.gridY));
 
 check('Schwelle liegt bei 30 Grad', RAMP_DOWN_DEG === 30 && FLOOR_LOOK_UP_DEG === 25);
+
+// ---------------------------------------------------------------------------
+console.log('');
+console.log('Reines Maus-Bauen: Ausrichtung ohne Dreh-Taste');
+console.log('');
+
+// Wand quer vor dem Spieler: die lange Kante liegt links-rechts. Bei Blick
+// nach -Z (yaw 0) steht sie entlang X, also 90 Grad gedreht.
+check('Wand vor der Nase steht quer (yaw 0 -> 90)', wallRotation(0) === 90, String(wallRotation(0)));
+check(
+  'Wand nach Osten gedreht bleibt quer (yaw PI/2 -> 0)',
+  wallRotation(Math.PI / 2) === 0,
+  String(wallRotation(Math.PI / 2))
+);
+check(
+  'Wand nach Sueden steht wieder quer (yaw PI -> 90)',
+  wallRotation(Math.PI) === 90,
+  String(wallRotation(Math.PI))
+);
+
+// Jede Blickrichtung ist eine der beiden Wandachsen - nie schief
+let wallOrthogonal = true;
+for (let deg = 0; deg < 360; deg += 5) {
+  const rotation = wallRotation((deg * Math.PI) / 180);
+  if (rotation !== 0 && rotation !== 90) wallOrthogonal = false;
+}
+check('Wand steht immer auf 0 oder 90 Grad (nie schief)', wallOrthogonal);
+
+// Das Einrasten liefert die Drehung gleich mit
+const wallAhead = snapBuildTarget('wall', aim(0, 0));
+check('snapBuildTarget dreht die Wand quer', wallAhead.rotationY === 90, String(wallAhead.rotationY));
+const wallSideways = snapBuildTarget('wall', aim(0, 0, 0, 0, Math.PI / 2));
+check(
+  'Blick nach Osten: Wand entlang Z, 0 Grad',
+  wallSideways.rotationY === 0 && wallSideways.gridX === -1,
+  `${wallSideways.rotationY} / x=${wallSideways.gridX}`
+);
+
+const floorAhead = snapBuildTarget('floor', aim(0, 0));
+check('der Boden braucht keine Drehung', floorAhead.rotationY === null);
+
+// Rampe hinauf: hohe Kante vor dem Spieler, damit man in Blickrichtung
+// hinauflaeuft.
+check('Rampe zeigt bei yaw 0 nach vorn hoch (0 Grad)', rampUpRotation(0) === 0);
+check('Rampe zeigt bei yaw PI nach hinten hoch (180 Grad)', rampUpRotation(Math.PI) === 180);
+check(
+  'Rampe nach Osten: hoch nach -X (90 Grad)',
+  rampUpRotation(Math.PI / 2) === 90,
+  String(rampUpRotation(Math.PI / 2))
+);
+check(
+  'Aufwaerts- und Abwaerts-Rampe sind Gegenstuecke',
+  rampUpRotation(0.7) === rampDownRotation(0.7 + Math.PI) &&
+    rampDownRotation(0.7) !== rampUpRotation(0.7)
+);
 
 // ---------------------------------------------------------------------------
 console.log('');
@@ -201,6 +268,102 @@ const structureGrid: BuildSupportQuery = {
 check('statisches Bauwerk traegt', findSupport('floor', 0, 2, 3, structureGrid) === 'structure');
 check('ein Feld daneben nicht', findSupport('floor', 0, 2, 2, structureGrid) === null);
 check('Label fuer fehlenden Halt', supportLabel(null) === 'kein Halt');
+
+// ---------------------------------------------------------------------------
+console.log('');
+console.log('Hoch- und Runterbauen: ein Durchlauf wie im Spiel');
+console.log('');
+
+{
+  // Kleine, veraenderliche Welt: Bauteile kommen dazu, wie sie gebaut werden.
+  const world = new Map<string, BuildPieceType>();
+  const query: BuildSupportQuery = {
+    hasPiece: (gridX, gridY, gridZ) => world.has(cellKey(gridX, gridY, gridZ)),
+    pieceTypeAt: (gridX, gridY, gridZ) => world.get(cellKey(gridX, gridY, gridZ)) ?? null,
+  };
+  const put = (type: BuildPieceType, gridX: number, gridY: number, gridZ: number): void => {
+    world.set(cellKey(gridX, gridY, gridZ), type);
+  };
+  const rampLevelAt = (gridX: number, gridZ: number): number | null => {
+    let best: number | null = null;
+    for (const [key, type] of world) {
+      if (type !== 'ramp') continue;
+      const [x, y, z] = key.split(',').map(Number);
+      if (x !== gridX || z !== gridZ) continue;
+      if (best === null || y > best) best = y;
+    }
+    return best;
+  };
+  const neighbourhood: BuildNeighbourhood = { rampLevelAt };
+
+  // 1. Rampe auf den Boden setzen (Etage 0 traegt immer).
+  const rampOnGround = snapBuildTarget('ramp', aim(0, 0));
+  check(
+    'Rampe am Boden: Feld getragen und in Laufrichtung gedreht',
+    findSupport('ramp', rampOnGround.gridX, rampOnGround.gridY, rampOnGround.gridZ, query) ===
+      'ground' && rampOnGround.rotationY === 0,
+    `${rampOnGround.gridX}/${rampOnGround.gridY}/${rampOnGround.gridZ} @ ${rampOnGround.rotationY}`
+  );
+  put('ramp', rampOnGround.gridX, rampOnGround.gridY, rampOnGround.gridZ);
+
+  // 2. Am oberen Rampenende baut die Bodenplatte eine Etage hoeher.
+  const topFloor = snapBuildTarget('floor', aim(3.9, 0), undefined, neighbourhood);
+  check(
+    'Platte am oberen Rampenende rastet auf gridY + 1',
+    topFloor.gridY === 1 && topFloor.gridZ === -1,
+    `${topFloor.gridX}/${topFloor.gridY}/${topFloor.gridZ}`
+  );
+  check(
+    'und haengt dort am Bauteil darunter, nicht in der Luft',
+    findSupport('floor', topFloor.gridX, topFloor.gridY, topFloor.gridZ, query) !== null,
+    supportLabel(findSupport('floor', topFloor.gridX, topFloor.gridY, topFloor.gridZ, query))
+  );
+  put('floor', topFloor.gridX, topFloor.gridY, topFloor.gridZ);
+
+  // 3. Von der Platte aus weiter hoch: eine Wand direkt darueber.
+  check(
+    'Wand ueber der Platte steht auf ihr',
+    findSupport('wall', topFloor.gridX, topFloor.gridY + 1, topFloor.gridZ, query) === 'below'
+  );
+  check(
+    'eine Wand ein Feld weiter vorne haelt nicht',
+    findSupport('wall', topFloor.gridX, topFloor.gridY + 1, topFloor.gridZ - 1, query) === null
+  );
+
+  // 4. An der Abbruchkante: Rampe eine Etage tiefer, hohe Kante zum Spieler.
+  const dropAim = aim(4.3, -45, 0, -6);
+  const downRamp = snapBuildTarget('ramp', dropAim, undefined, neighbourhood);
+  check(
+    'Rampe an der Kante rastet auf gridY - 1',
+    downRamp.gridY === 0 && downRamp.rampDown === true && world.has(cellKey(downRamp.gridX, downRamp.gridY, downRamp.gridZ)) === false,
+    `${downRamp.gridX}/${downRamp.gridY}/${downRamp.gridZ}`
+  );
+  check('und richtet sich nach unten aus (yaw 0 -> 180)', downRamp.rotationY === 180);
+  check(
+    'die Abwaerts-Rampe steht auf dem Boden, nicht in der Luft',
+    findSupport('ramp', downRamp.gridX, downRamp.gridY, downRamp.gridZ, query) === 'ground',
+    supportLabel(findSupport('ramp', downRamp.gridX, downRamp.gridY, downRamp.gridZ, query))
+  );
+
+  // 5. Ohne Rampe unter den Fuessen bleibt es beim Abfangen eine Etage tiefer:
+  //    die Platte am Rand einer Etage braucht trotzdem einen Stuetzpunkt.
+  const edgeNoRamp = snapBuildTarget('floor', aim(4.3, 0, 0, -6), undefined, neighbourhood);
+  check(
+    'ohne Rampe kein Hoch-Snapping (Platte bleibt auf Etage 1)',
+    edgeNoRamp.gridY === 1,
+    `${edgeNoRamp.gridX}/${edgeNoRamp.gridY}/${edgeNoRamp.gridZ}`
+  );
+  check(
+    'sie haengt nur an der Nachbarplatte, ein freies Feld daneben nicht',
+    findSupport('floor', edgeNoRamp.gridX, edgeNoRamp.gridY, edgeNoRamp.gridZ, query) ===
+      'neighbour' && findSupport('floor', 6, 3, -6, query) === null,
+    supportLabel(findSupport('floor', 6, 3, -6, query))
+  );
+
+  // 6. Abbruchkante ohne Bauteile darunter: Etage 0 gibt es nicht unter null.
+  const tooDeep = snapBuildTarget('ramp', aim(1.2, -45));
+  check('unter Etage 0 gibt es keine Abwaerts-Rampe', tooDeep.gridY === -1 && !tooDeep.insideArena);
+}
 
 // ---------------------------------------------------------------------------
 console.log('');

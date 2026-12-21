@@ -2,10 +2,8 @@
 
 import { CAMERA, NETWORK, PLAYER, WORLD } from '@arena/shared/config/GameConfig';
 import {
-  BUILD_ORDER,
   GRID_HEIGHT,
   TURBO_BUILD_INTERVAL_MS,
-  getPieceConfig,
   gridCenter,
   isBuildPieceType,
   type BuildPieceType,
@@ -202,11 +200,11 @@ export class GameApp {
   private readonly buildingView: BuildingView;
   private readonly buildPreview: BuildPreview;
   private readonly buildController = new BuildController();
-  /** Rechtsklick gehalten: Vorschau laeuft, Loslassen baut */
-  private quickPreview = false;
-  /** Naechster Turbo-Bau (gehaltene linke Maustaste) - performance.now() */
+  /** Rechte Maustaste gehalten: Vorschau laeuft, Turbo-Bau baut nach */
+  private buildHeld = false;
+  /** Naechster Turbo-Bau (gehaltene rechte Maustaste) - performance.now() */
   private turboBuildAt = 0;
-  /** Rechtsklick waermt das Laufbuendel vor (Minigun) */
+  /** Shift waermt das Laufbuendel vor (Minigun) */
   private spinHeld = false;
 
   private network: NetworkManager | null = null;
@@ -386,7 +384,8 @@ export class GameApp {
           round: this.network?.state?.round ?? 0,
           roundEndsAt: this.network?.state?.roundEndsAt ?? 0,
           roomId: this.network?.roomId ?? null,
-          buildMode: this.buildController.active,
+          building: this.buildHeld,
+          buildPiece: this.buildController.pieceType,
           firstPerson: this.firstPerson,
           hasCharacter: this.character !== null,
           hasPhysics: this.physics !== null,
@@ -448,16 +447,13 @@ export class GameApp {
       onPrimaryAction: this.primaryAction,
       onSecondaryAction: this.secondaryAction,
       onSlot: this.selectSlot,
-      onCycle: this.cycleSelection,
-      onBuildPiece: this.selectBuildPiece,
+      onCycle: this.cycleWeapon,
       onToggleProne: this.toggleProne,
-      onToggleBuild: this.toggleBuildMode,
       onCycleDifficulty: this.cycleDifficulty,
-      onQuickBuildStart: this.quickBuildStart,
-      onQuickBuildEnd: this.quickBuildEnd,
-      onQuickBuildCancel: this.quickBuildCancel,
-      onQuickBuildRotate: this.quickBuildRotate,
-      onQuickBuildCycle: this.quickBuildCycle,
+      onBuildStart: this.buildStart,
+      onBuildEnd: this.buildEnd,
+      onBuildCancel: this.buildCancel,
+      onBuildCycle: this.buildCycle,
       onToggleView: this.toggleView,
       onInteract: this.interact,
       onDropWeapon: this.dropWeapon,
@@ -2114,14 +2110,13 @@ export class GameApp {
     this.buildingView.update();
     this.syncPieceColliders(state);
 
-    // Vorschau auch beim gehaltenen Rechtsklick (Schnellbau ohne Baumodus);
-    // waehrend der Siegerehrung bleibt sie aus.
-    const previewing =
-      state.matchPhase !== 'ended' && (this.buildController.active || this.quickPreview);
+    // Vorschau nur, solange die rechte Maustaste gedrueckt ist; waehrend der
+    // Siegerehrung bleibt sie aus.
+    const previewing = state.matchPhase !== 'ended' && this.buildHeld;
 
     if (!previewing) {
       this.buildPreview.setVisible(false);
-      this.hud.setBuildMode(false, this.buildController.pieceName, this.buildController.rotationY);
+      this.hud.setBuildHint(this.buildController.pieceName, false);
       return;
     }
 
@@ -2136,11 +2131,7 @@ export class GameApp {
 
     // Weicher 60-ms-Lerp zwischen zwei Rasterpunkten, rot bei ungueltigem Platz
     this.buildPreview.update(this.buildController.pieceType, target, valid, delta);
-    this.hud.setBuildMode(
-      this.buildController.active,
-      this.buildController.pieceName,
-      target.rotationY
-    );
+    this.hud.setBuildHint(this.buildController.pieceName, true);
   }
 
   /** Rampen in der Naehe - gemeinsam mit `snapBuildTarget` fuer `gridY + 1`. */
@@ -2202,28 +2193,30 @@ export class GameApp {
   }
 
   /**
-   * Turbo-Bau: linke Maustaste im Baumodus halten.
+   * Turbo-Bau: rechte Maustaste halten.
    *
-   * Alle `TURBO_BUILD_INTERVAL_MS` (150 ms) wird das aktuelle Zielfeld gebaut -
+   * Alle `TURBO_BUILD_INTERVAL_MS` (85 ms) wird das aktuelle Zielfeld gebaut -
    * beim Laufen und Schwenken wandert es von selbst weiter, also entsteht eine
    * Wand oder ein Boden ohne Einzelklicks. Ungueltige Felder (belegt, ohne
    * Halt, ausserhalb) werden uebersprungen; der Server hoert nur echte Auftraege.
    */
   private updateTurboBuild(): void {
-    if (!this.buildController.active) {
+    const input = this.input;
+    if (!input || !this.buildHeld || !input.buildHeld) {
       this.turboBuildAt = 0;
       return;
     }
 
-    const input = this.input;
-    if (!input || !input.triggerHeld) {
+    const network = this.network;
+    const me = network?.state?.players.get(network?.sessionId ?? '');
+    if (!me?.alive || network?.state?.matchPhase === 'ended') {
       this.turboBuildAt = 0;
       return;
     }
 
     const now = performance.now();
     if (this.turboBuildAt === 0) {
-      // Der Klick selbst hat schon gebaut - der naechste Takt ist in 150 ms.
+      // Der Klick selbst hat schon gebaut - der naechste Takt ist in 85 ms.
       this.turboBuildAt = now;
       return;
     }
@@ -2281,7 +2274,7 @@ export class GameApp {
   }
 
   /** Baut das gewaehlte Teil vor der Figur. true = Auftrag ging an den Server. */
-  private placeBuild = (turbo = false): boolean => {
+  private placeBuild = (turbo = true): boolean => {
     const network = this.network;
     const me = network?.state?.players.get(network.sessionId ?? '');
     if (!network || !me || !me.alive) return false;
@@ -2307,7 +2300,8 @@ export class GameApp {
       gridX: target.gridX,
       gridY: target.gridY,
       gridZ: target.gridZ,
-      // Bei der abwaerts gerichteten Rampe bestimmt das Einrasten die Drehung
+      // Die Drehung kommt aus dem Einrasten (Wand quer, Rampe in Lauf- bzw.
+      // Fallrichtung) - der Server uebernimmt sie unveraendert.
       rotationY: target.rotationY,
       // Der Server rechnet mit denselben Blickdaten dasselbe Feld nach.
       aim: this.buildController.computeAim(this.position, yaw, pitch),
@@ -2318,88 +2312,50 @@ export class GameApp {
   };
 
   /**
-   * Rechtsklick gedrueckt: Vorschau aufziehen, ohne den Baumodus zu wechseln.
-   * Im Baumodus dreht Rechtsklick das Bauteil - gebaut wird dort mit Linksklick.
+   * Rechtsklick gedrueckt: sofort bauen und die Vorschau aufziehen.
+   *
+   * Kein Modus, keine Wartezeit - der erste Klick sitzt. Bleibt die Taste
+   * gedrueckt, uebernimmt `updateTurboBuild()` den 85-ms-Takt. Rechtsklick
+   * baut immer, unabhaengig von der Waffe in der Hand.
    */
-  private quickBuildStart = (): void => {
-    if (this.buildController.active) {
-      this.buildController.rotate();
-      this.hud.setBuildMode(true, this.buildController.pieceName, this.buildController.rotationY);
-      this.hud.setStatus(`Baumodus: ${this.buildController.pieceName} ${this.buildController.rotationY} Grad`);
-      return;
-    }
-
-    // Rechtsklick baut immer - unabhaengig von der Waffe. Zielfernrohr und
-    // Vorwaermen liegen auf Shift, damit Bauen nie blockiert wird.
-    this.quickPreview = true;
-    this.hud.setStatus(
-      `Schnellbau: ${this.buildController.pieceName} - Mausrad wechselt, R dreht, loslassen baut`
-    );
+  private buildStart = (): void => {
+    this.audio.ensure();
+    this.buildHeld = true;
+    this.placeBuild(true);
+    this.turboBuildAt = performance.now();
+    this.hud.setBuildHint(this.buildController.pieceName, true);
   };
 
-  /** Rechtsklick losgelassen: jetzt wird gebaut. */
-  private quickBuildEnd = (): void => {
-    if (!this.quickPreview) return;
-    this.quickPreview = false;
-
-    const pieceName = this.buildController.pieceName;
-    const sent = this.placeBuild();
-
-    // Bei Ablehnung steht die Begruendung schon in der Statuszeile
-    if (sent) this.hud.setStatus(`Schnellbau: ${pieceName}`);
+  /** Rechtsklick losgelassen: Turbo-Bau endet, das Gebaute bleibt stehen. */
+  private buildEnd = (): void => {
+    if (!this.buildHeld) return;
+    this.buildHeld = false;
+    this.turboBuildAt = 0;
+    this.hud.setBuildHint(this.buildController.pieceName, false);
   };
 
-  /** Rechtsklick abgebrochen (Fokus/Pointer Lock weg): nichts bauen. */
-  private quickBuildCancel = (): void => {
-    if (this.quickPreview) {
-      this.quickPreview = false;
-      this.hud.setStatus('Schnellbau abgebrochen');
-    }
-  };
-
-  /** R waehrend gehaltenem Rechtsklick: drehen statt nachladen. */
-  private quickBuildRotate = (): void => {
-    if (!this.quickPreview) {
-      this.reload();
-      return;
-    }
-    this.buildController.rotate();
-    this.hud.setStatus(
-      `Schnellbau: ${this.buildController.pieceName} ${this.buildController.rotationY} Grad (R dreht weiter)`
-    );
-  };
-
-  /** Mausrad waehrend gehaltenem Rechtsklick: Bauteil wechseln. */
-  private quickBuildCycle = (direction: 1 | -1): void => {
-    if (!this.quickPreview) return;
-
-    const index = BUILD_ORDER.indexOf(this.buildController.pieceType);
-    const next = BUILD_ORDER[(index + direction + BUILD_ORDER.length) % BUILD_ORDER.length];
-    if (!next) return;
-
-    this.buildController.choose(next);
-    this.hud.setStatus(`Schnellbau: ${this.buildController.pieceName} - loslassen baut`);
-  };
-
-  private toggleBuildMode = (): void => {
-    this.quickPreview = false;
-    const active = this.buildController.toggle();
-    this.hud.setBuildMode(active, this.buildController.pieceName, this.buildController.rotationY);
-    this.hud.setStatus(active ? `Baumodus: ${this.buildController.pieceName}` : 'Waffenmodus');
+  /** Rechtsklick abgebrochen (Fokus/Pointer Lock weg): Vorschau aus, kein Fehlklick. */
+  private buildCancel = (): void => {
+    if (!this.buildHeld) return;
+    this.buildHeld = false;
+    this.turboBuildAt = 0;
+    this.hud.setBuildHint(this.buildController.pieceName, false);
   };
 
   /**
-   * Taste C: im Baumodus die Rampe, sonst Hinlegen/Aufstehen.
+   * Mausrad bei gehaltenem Rechtsklick: Wand -> Boden -> Rampe -> Wand.
    *
-   * Beide Belegungen teilen sich dieselbe Taste, weil C im Waffenmodus frei
-   * ist und sich als "Crouch/Prone" anfuehlt.
+   * Die Wahl bleibt gespeichert (auch im Browser), der naechste Rechtsklick
+   * baut sie sofort. Ohne Rechtsklick wechselt dasselbe Rad die Waffe.
    */
-  private toggleProne = (): void => {
-    if (this.buildController.active || this.quickPreview) {
-      this.selectBuildPiece('ramp');
-      return;
-    }
+  private buildCycle = (direction: 1 | -1): void => {
+    this.buildController.cycle(direction);
+    this.hud.setBuildHint(this.buildController.pieceName, this.buildHeld);
+    this.hud.setStatus(`Bauen: ${this.buildController.pieceName}`);
+  };
 
+  /** Taste C: Hinlegen/Aufstehen (Bauen hat keine Tasten mehr). */
+  private toggleProne = (): void => {
     const network = this.network;
     const me = network?.state?.players.get(network?.sessionId ?? '');
     if (!me?.alive) return;
@@ -2441,61 +2397,28 @@ export class GameApp {
     );
   }
 
-  private selectBuildPiece = (type: BuildPieceType): void => {
-    if (this.quickPreview) {
-      this.buildController.choose(type);
-      this.hud.setStatus(`Schnellbau: ${this.buildController.pieceName} - loslassen baut`);
-      return;
-    }
+  // --- Eingaben -----------------------------------------------------------
 
-    this.buildController.selectType(type);
-    this.hud.setBuildMode(true, this.buildController.pieceName, this.buildController.rotationY);
-    this.hud.setStatus(`Baumodus: ${this.buildController.pieceName}`);
-  };
-
-  // --- Eingaben (je nach Modus) ------------------------------------------
+  /**
+   * Linksklick: schiessen - immer und ohne Ausnahme.
+   *
+   * Fuer den Bau gibt es nur noch die rechte Taste, damit mitten im Gefecht
+   * niemand versehentlich Deckung statt Blei bekommt.
+   */
   private primaryAction = (): void => {
     // Erste echte Nutzer-Geste: AudioContext aufwecken
     this.audio.ensure();
-
-    if (this.buildController.active) {
-      this.placeBuild();
-      // Gehaltene Maustaste: ab hier uebernimmt der Turbo-Bau (150 ms)
-      this.turboBuildAt = performance.now();
-      return;
-    }
     this.shoot();
   };
 
+  /** R: nachladen - Bauen hat keine Tasten mehr. */
   private secondaryAction = (): void => {
-    if (this.buildController.active) {
-      this.buildController.rotate();
-      this.hud.setBuildMode(true, this.buildController.pieceName, this.buildController.rotationY);
-      return;
-    }
     this.reload();
   };
 
   private selectSlot = (index: number): void => {
-    if (this.buildController.active) {
-      const type = BUILD_ORDER[index];
-      if (type) this.selectBuildPiece(type);
-      return;
-    }
-
     // Der Slot ist die Identitaet (doppelte Waffen erlaubt) - nicht die Art
     this.network?.sendSwitchSlot(index);
-  };
-
-  private cycleSelection = (direction: 1 | -1): void => {
-    if (this.buildController.active) {
-      const index = BUILD_ORDER.indexOf(this.buildController.pieceType);
-      const next = BUILD_ORDER[(index + direction + BUILD_ORDER.length) % BUILD_ORDER.length];
-      if (next) this.selectBuildPiece(next);
-      return;
-    }
-
-    this.cycleWeapon(direction);
   };
 
   /**
@@ -2661,11 +2584,11 @@ export class GameApp {
     }
 
     const stats = this.currentWeaponStats();
-    const trigger = Boolean(this.input?.triggerHeld) && !this.buildController.active;
+    // Linksklick feuert immer - auch waehrend rechts gebaut wird
+    const trigger = Boolean(this.input?.triggerHeld);
 
     // Shift waermt die Minigun vor (Rechtsklick baut jetzt immer)
-    const preSpin =
-      stats.spinUpMs > 0 && Boolean(this.input?.aiming) && !this.buildController.active;
+    const preSpin = stats.spinUpMs > 0 && Boolean(this.input?.aiming);
 
     if (preSpin !== this.spinHeld) {
       this.spinHeld = preSpin;
@@ -2700,7 +2623,7 @@ export class GameApp {
     const me = network?.state?.players.get(network.sessionId ?? '');
     const stats = this.currentWeaponStats();
     // Shift haelt das Scope (Rechtsklick ist jetzt immer Bauen)
-    const aiming = Boolean(this.input?.aiming) && !this.buildController.active;
+    const aiming = Boolean(this.input?.aiming);
 
     // Auch in der Aussenansicht, damit die Aktionsleiste nicht luegt
     const scoped = Boolean(me?.alive) && stats.zoomFov > 0 && aiming;
@@ -2785,20 +2708,6 @@ export class GameApp {
     const me = network?.state?.players.get(network.sessionId ?? '');
     if (!me) return;
 
-    if (this.buildController.active) {
-      const current = this.buildController.pieceType;
-
-      this.hud.setActions([
-        { keys: ['1', 'Y'], label: 'Wand', active: current === 'wall' },
-        { keys: ['2', 'X'], label: 'Boden', active: current === 'floor' },
-        { keys: ['3', 'C'], label: 'Rampe', active: current === 'ramp' },
-        { keys: ['Rechtsklick', 'R'], label: 'Drehen' },
-        { keys: ['Linksklick'], label: 'Bauen · halten = Turbo' },
-        { keys: ['B'], label: 'Zurück zu Waffen' },
-      ]);
-      return;
-    }
-
     const stats = this.currentWeaponStats();
     const hints: ActionHint[] = [
       { keys: ['Shift'], label: 'Sprint', active: Boolean(this.input?.sprinting) },
@@ -2806,8 +2715,8 @@ export class GameApp {
       { keys: ['Leertaste'], label: 'Springen' },
       { keys: ['R'], label: 'Nachladen' },
       { keys: ['V'], label: 'Perspektive' },
-      { keys: ['B'], label: 'Baumodus' },
-      { keys: ['Rechtsklick'], label: 'Schnellbau' },
+      // Reines Maus-Bauen: rechts baut, rechts + Rad wechselt das Teil
+      { keys: ['Rechtsklick'], label: 'Bauen · halten = Turbo', active: this.buildHeld },
     ];
 
     // Ablegen gibt es nur fuer Schusswaffen - die Spitzhacke bleibt im Gepaeck
@@ -2850,13 +2759,12 @@ export class GameApp {
    * F-Taste: aktive Rucksack-Faehigkeit.
    *
    * Der Server entscheidet ueber Cooldown und Wirkung; der Client schickt nur
-   * den Wunsch. Im Baumodus bleibt F beim Zielfernrohr, damit Bauen nie
-   * versehentlich ein Paket wirft.
+   * den Wunsch. Bauen liegt auf der rechten Maustaste und kommt F nie in die
+   * Quere.
    */
   private useAbility = (): void => {
     const me = this.network?.state?.players.get(this.network.sessionId ?? '');
     if (!me || !me.alive) return;
-    if (this.buildController.active) return;
 
     this.network?.sendAbility();
   };

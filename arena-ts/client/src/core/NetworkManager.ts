@@ -638,7 +638,7 @@ export class NetworkManager {
     rotationY: number;
     /** Blickdaten - der Server rechnet damit dasselbe Feld nach */
     aim?: BuildAim;
-    /** true = Auftrag aus dem Turbo-Bau (gehaltene Maustaste, 150 ms) */
+    /** true = Auftrag aus dem Turbo-Bau (gehaltene rechte Maustaste, 85 ms) */
     turbo?: boolean;
   }): void {
     this.room?.send('build', request);

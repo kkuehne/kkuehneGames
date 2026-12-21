@@ -5,7 +5,7 @@
  * Startet einen eigenen Server auf Port 2603 (die laufende Instanz auf 2567
  * bleibt unberuehrt) und prueft:
  * - Stuetzpunkt: auf dem Boden wird gebaut, ein Feld ohne Halt wird abgelehnt
- * - Turbo-Bau: zwei Auftraege im 150-ms-Takt gehen beide durch, ein normaler
+ * - Turbo-Bau: zwei Auftraege im 85-ms-Takt gehen beide durch, ein normaler
  *   Klick im selben Takt nicht (die Bremse bleibt fuer Einzelklicks)
  * - Runden-Loop: matchPhase und Todeszaehler stehen im Schema
  *
@@ -138,7 +138,7 @@ try {
   check('und steht auf einer Etage am Boden', first !== undefined && first.gridY === Math.floor(feetY / 4),
     `${first?.gridX}/${first?.gridY}/${first?.gridZ}`);
 
-  // --- Turbo-Bau: 150-ms-Takt --------------------------------------------
+  // --- Turbo-Bau: 85-ms-Takt ---------------------------------------------
   await sleep(160);
   build(Math.PI / 2, true);
   await waitFor(() => state.buildings.size >= 2, 3000);

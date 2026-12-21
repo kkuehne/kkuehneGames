@@ -64,8 +64,9 @@ pnpm test:map       # 123 Pruefungen: Symmetrie, Startpunkte, Truhen auf Grund,
 pnpm test:ramp      # 20 Pruefungen: Steigung, Drehung, Stufen, Kleben
 pnpm test:building  # 49 Pruefungen: 3D-Blickpunkt, Etagenrundung, Blick hoch/runter,
                     #                   Client = Server, Naht Rampe/obere Platte
-pnpm test:turbo     # Turbo-Bau (150 ms), Hoch-/Runter-Snapping, Stuetzpunkte,
-                    #                   Siegbedingung 15/25, Podest, Arena-Reset
+pnpm test:turbo     # Turbo-Bau (85 ms), Wand-/Rampen-Ausrichtung, Hoch-/Runter-Snapping,
+                    #                   Stuetzpunkte samt Bau-Durchlauf, Siegbedingung 15/25,
+                    #                   Podest, Arena-Reset
 pnpm test:round-loop # 48 Pruefungen: Kill-Limit, Endlos, Support-Punkte, winnerTitle,
                     #                   neuer worldSeed, Terrain/Festungen/Truhen/Spawns
 pnpm test:physics   # 38 Pruefungen: Rapier, Raycasts, Splash-Deckung, Durchschlag, Explosionsradius

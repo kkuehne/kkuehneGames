@@ -26,7 +26,7 @@ export interface BuildRequest {
    * ignoriert die mitgeschickten Rasterkoordinaten.
    */
   aim?: BuildAim;
-  /** true = Auftrag kommt aus dem Turbo-Bau (gehaltene Maustaste, 150 ms) */
+  /** true = Auftrag kommt aus dem Turbo-Bau (gehaltene rechte Maustaste, 85 ms) */
   turbo?: boolean;
 }
 

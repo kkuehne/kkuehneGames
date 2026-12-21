@@ -1772,8 +1772,8 @@ export class GameRoom extends Room<GameState> {
     }
 
     // Bau-Takt: normal 180 ms, mit Baupaket-Buff rund 100 ms. Turbo-Bau
-    // (gehaltene Maustaste) laeuft fest im 150-ms-Takt und darf nicht an der
-    // normalen Bremse haengen - sonst wuerde jeder zweite Auftrag verworfen.
+    // (gehaltene rechte Maustaste) laeuft fest im 85-ms-Takt und darf nicht an
+    // der normalen Bremse haengen - sonst wuerde jeder zweite Auftrag verworfen.
     const now = Date.now();
     const buffed = now < player.buildBuffEndsAt;
     const turbo = message.turbo === true;

@@ -4,47 +4,58 @@ _Arena TS - Dokumentation._
 
 Zurueck zur [README](../README.md) · vorher: [13-loot.md](13-loot.md) · weiter: [15-physik.md](15-physik.md)
 
-Turbo-Bau, Schnellbau, Raster, Stuetzpunkte, Rampen und Kollision.
+Reines Maus-Bauen, Turbo-Bau, Raster, Stuetzpunkte, Rampen und Kollision.
 
 Wie in Fortnite: Wände, Böden und Rampen aus dem Stand bauen, um Deckung zu
 schaffen oder auf Kisten und Bauwerke zu kommen.
 
-| Taste | Wirkung |
+Es gibt **keinen Baumodus** mehr: die linke Maustaste schießt immer, die rechte
+baut immer. Damit bleibt im Gefecht nichts hängen und **V** ist frei für die
+Perspektive.
+
+| Eingabe | Wirkung |
 | --- | --- |
-| **B** oder **Q** | Baumodus an/aus |
+| **Linksklick** | schießen · **gehalten** = Dauerfeuer |
+| **Rechtsklick** | bauen (drücken = ein Teil, halten = Turbo-Bau) |
+| **Rechtsklick + Mausrad** | Wand → Boden → Rampe (Auswahl bleibt gespeichert) |
+| **Mausrad** | ohne Rechtsklick: Waffe durchschalten |
+| **R** | nachladen (Bauen hat keine Tasten mehr) |
 | **N** | Schwierigkeit der KI durchschalten |
-| **1 / 2 / 3** oder **Y / X / C** | Wand · Boden · Rampe |
-| **Mausrad** | Bauteil durchschalten (im Waffenmodus: Waffe) |
-| **R** | Bauteil um 90° drehen (im Waffenmodus: nachladen) |
-| **Linksklick** | bauen (im Waffenmodus: schießen) · **gehalten** = Turbo-Bau |
-| **Rechtsklick halten** | Drehen (wie R); im Waffenmodus Schnellbau |
 
-## Turbo-Bau (gehaltene Maustaste)
+Bau-Tasten wie **B** und **Q** gibt es nicht mehr; auch **Y / X / C** und
+**1 / 2 / 3** sind wieder reine Waffen- bzw. Charaktertasten.
 
-Im Baumodus baut ein **Klick** ein Teil. Bleibt die linke Maustaste gedrückt,
-baut der Client alle **150 ms** (`TURBO_BUILD_INTERVAL_MS`) das aktuelle Zielfeld
-nach. Beim Laufen und Schwenken wandert das Feld von selbst weiter — eine Wand
-oder ein Boden entsteht also im Rutsch, ohne Einzelklicks. Ungültige Felder
-(belegt, ohne Halt, außerhalb der Arena) werden übersprungen; der Server sieht
-nur echte Aufträge.
+## Turbo-Bau (gehaltene rechte Maustaste)
 
-Der Server hat zwei Takte: **180 ms** für Einzelklicks (`BUILD_INTERVAL_MS`) und
-**150 ms** für Aufträge mit `turbo: true`. Das Baupaket verkürzt beide auf 99 ms.
-Ohne den zweiten Takt würde jeder zweite Turbo-Auftrag an der Bremse hängen.
+Ein **Druck** baut sofort ein Teil. Bleibt die rechte Maustaste gedrückt, baut
+der Client alle **85 ms** (`TURBO_BUILD_INTERVAL_MS`) das aktuelle Zielfeld nach
+— rund zwölf Teile pro Sekunde. Beim Laufen und Schwenken wandert das Feld von
+selbst weiter: eine Wand oder ein Boden entsteht also im Rutsch, ohne
+Einzelklicks. Ungültige Felder (belegt, ohne Halt, außerhalb der Arena) werden
+übersprungen; der Server sieht nur echte Aufträge.
 
-## Schnellbau per Rechtsklick
+Der Server hat zwei Takte: **180 ms** für Einzelklicks (`BUILD_INTERVAL_MS`, gilt
+für Bots und alte Clients) und **85 ms** für Aufträge mit `turbo: true`. Das
+Baupaket verkürzt den Einzelklick-Takt auf 99 ms; der Turbo-Takt bleibt die
+Obergrenze. Ohne den zweiten Takt würde jeder zweite Turbo-Auftrag an der Bremse
+hängen.
 
-Rechtsklick **halten** zeigt immer die grün/rote Bauvorschau, ohne den Waffenmodus
-zu verlassen — auch mit Sniper oder Minigun. Zielfernrohr und Vorwärmen liegen auf
-**Shift**. Während der Vorschau:
+## Bauen und Teilwechsel per Rechtsklick
 
-- **Mausrad** wechselt Wand → Boden → Rampe (im Waffenmodus sonst die Waffe)
-- **R** dreht um 90° (im Waffenmodus sonst nachladen)
-- **1/2/3** oder **Y/X/C** wählen ebenfalls ein Bauteil, ohne den Baumodus zu öffnen
+Rechtsklick **drücken oder halten** baut das zuletzt gewählte Teil und zeigt
+dabei immer die grün/rote Bauvorschau — auch mit Sniper oder Minigun.
+Zielfernrohr und Vorwärmen liegen auf **Shift**. Während die rechte Taste
+gedrückt ist:
 
-**Loslassen baut.** Geht dabei der Fokus oder der Pointer Lock verloren, wird die
-Vorschau verworfen und nichts gebaut — kein Fehlklick beim Alt-Tab. Im Baumodus
-dreht Rechtsklick stattdessen; gebaut wird dort mit Linksklick.
+- **Mausrad** wechselt Wand → Boden → Rampe → Wand und **merkt sich die Wahl**
+  (`localStorage`, Schlüssel `arena.buildPiece`). Der nächste Rechtsklick baut
+  sie sofort; Start ist die **Wand**.
+- Ohne rechte Maustaste wechselt dasselbe Rad wie gewohnt die Waffe.
+
+Geht während des Bauens der Fokus oder der Pointer Lock verloren, wird die
+Vorschau verworfen und nichts weiter gebaut — kein Fehlklick beim Alt-Tab.
+Unten im HUD steht dafür dauerhaft die kompakte Zeile
+`[Rechtsklick] Bauen: Wand · [Rechtsklick + Mausrad] Teil wechseln`.
 
 Das Zielfeld liegt 3,8 m vor dem **Auge**, entlang des ganzen Blickvektors –
 waagerecht also 3,8 m × cos(Neigung), in der Höhe kommt die Neigung dazu. Damit
@@ -67,6 +78,22 @@ oben auf ihr, gilt `Rampenetage + 1` auch bei steilem Blick nach unten. Wände u
 Rampen bleiben bewusst auf der eigenen Fußebene und eine Zelle voraus; dort zählt
 der Blickwinkel nicht mit, sonst würde man beim Schrägschauen in die eigene Zelle
 bauen.
+
+## Ausrichtung ohne Dreh-Taste
+
+Weil Rechtsklick selbst baut, gibt es kein „R dreht das Bauteil“ mehr — das
+Einrasten richtet jedes Teil passend zum Blick aus (`shared/building/
+BuildSnapping.ts`, dieselbe Funktion auf Client und Server):
+
+| Bauteil | Drehung |
+| --- | --- |
+| **Wand** | **quer** vor dem Spieler (`wallRotation`): die lange Kante liegt links-rechts, die Fläche schaut einen an — immer 0 oder 90°, nie schief |
+| **Rampe** (normal) | in Laufrichtung **hinauf** (`rampUpRotation`): hohe Kante vor dem Spieler |
+| **Rampe** (Blick < -30°) | in Fallrichtung **hinunter** (`rampDownRotation`): hohe Kante zum Spieler |
+| **Boden** | keine (0°) |
+
+Die Drehung wandert als `rotationY` mit der Baunachricht zum Server, damit das
+fertige Teil exakt so steht wie die Vorschau.
 
 ## Runterbauen an der Abbruchkante
 

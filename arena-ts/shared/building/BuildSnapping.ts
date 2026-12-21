@@ -76,8 +76,9 @@ export interface SnappedBuildTarget {
   gridY: number;
   gridZ: number;
   /**
-   * Vorgeschlagene Drehung, wenn das Einrasten sie selbst bestimmt (abwaerts
-   * gerichtete Rampe). `null` = der Spieler dreht wie gewaehlt (R / Rechtsklick).
+   * Drehung, mit der das Teil gebaut wird. Das Einrasten bestimmt sie selbst:
+   * Wand quer zum Blick, Rampe in Laufrichtung bzw. an der Abbruchkante nach
+   * unten. Nur der Boden braucht keine (`null` = 0 Grad).
    */
   rotationY: number | null;
   /** true = die Rampe rastet eine Etage tiefer (Blick steil nach unten). */
@@ -167,6 +168,31 @@ export function rampDownRotation(yaw: number): number {
 }
 
 /**
+ * Drehung fuer eine Rampe, die nach vorn hinauffuehrt (Normalfall).
+ *
+ * Die hohe Kante liegt vor dem Spieler: man laeuft von der niedrigen Kante vor
+ * den Fuessen hinauf. Damit braucht reines Maus-Bauen keine Dreh-Taste mehr -
+ * die Rampe steht immer in Laufrichtung.
+ */
+export function rampUpRotation(yaw: number): number {
+  // Hoch nach vorn = hoch entgegen der Blickrichtung der Abwaerts-Rampe
+  return rampDownRotation(yaw + Math.PI);
+}
+
+/**
+ * Drehung fuer eine Wand, die **quer** vor dem Spieler steht.
+ *
+ * Die Wand ist 4 m breit und 0,3 m duenn; bei Drehung 0 steht sie entlang Z
+ * (schmale Seite nach -X). Quer vor dem Spieler heisst: die lange Kante liegt
+ * links-rechts, die Flaeche schaut einen an. Gebaut wird deshalb 90 Grad
+ * gedreht, sobald der Spieler eher in Z-Richtung schaut, sonst 0. (Eine Wand
+ * ist unter 180 Grad symmetrisch - mehr als diese zwei Faelle gibt es nicht.)
+ */
+export function wallRotation(yaw: number): number {
+  return Math.abs(Math.sin(yaw)) >= Math.abs(Math.cos(yaw)) ? 0 : 90;
+}
+
+/**
  * Bodenplatte ueber dem oberen Rampenende.
  *
  * Steht der Spieler oben auf einer Rampe (Feld der Fuesse), gehoert die Platte
@@ -199,10 +225,16 @@ function rampTopFloorLevel(
  * Fussebene, damit ein flacher Blick nach unten sie nicht in die eigene Zelle
  * zieht.
  *
- * Zwei Sonderfaelle fuer das Hoch- und Runterbauen:
+ * Die Drehung kommt aus dem Einrasten, nicht aus einer Dreh-Taste:
+ * - Wand: quer vor dem Spieler (`wallRotation`).
+ * - Rampe: in Laufrichtung hinauf (`rampUpRotation`), bei steilem Blick nach
+ *   unten hinunter (`rampDownRotation`).
+ *
+ * Drei Sonderfaelle fuer das Hoch- und Runterbauen:
  * - Bodenplatte am oberen Rampenende: eine Etage hoeher (`gridY + 1`).
  * - Rampe bei steilem Blick nach unten (< -30 Grad): eine Etage tiefer
  *   (`gridY - 1`) und mit der hohen Kante zum Spieler.
+ * - Boden bei steilem Blick nach unten: faengt eine Etage tiefer ab.
  */
 export function snapBuildTarget(
   pieceType: BuildPieceType,
@@ -253,6 +285,9 @@ export function snapBuildTarget(
       rampDown = true;
     } else {
       gridY = feetLevelOf(aim.feetY);
+      // Rampe in Laufrichtung hinauf, Wand quer vor dem Spieler - beides ohne
+      // zusaetzliche Dreh-Taste.
+      rotationY = pieceType === 'ramp' ? rampUpRotation(yaw) : wallRotation(yaw);
     }
   }
 

@@ -51,7 +51,7 @@ Rand-Zonen statt frei positionierter Einzelboxen. Alle Zonen haben
 | **oben rechts** | Scoreboard (Top 5), darunter Kill-Feed (max. 3 Einträge) |
 | **unten links** | Tarn-Badge, Buff-Badges, Rüstung, blauer Schild, grüner HP-Balken |
 | **unten rechts** | Rucksack mit `[F]`-Balken, darunter Waffe und Slots 1-5 mit Munition |
-| **unten Mitte** | Baumodus, kontextabhängige Tastenleiste (max. 520 px), Verbindungsstatus |
+| **unten Mitte** | Bau-Zeile `[Rechtsklick] Bauen: …`, kontextabhängige Tastenleiste (max. 520 px), Verbindungsstatus |
 
 Temporäre Hinweise (`[E] Loot-Kiste öffnen`, `[Leertaste] Gleitschirm`,
 Pickup-Meldungen) liegen in einer eigenen Zone direkt unter dem Fadenkreuz und

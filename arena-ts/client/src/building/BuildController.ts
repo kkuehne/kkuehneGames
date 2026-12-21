@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 import {
+  BUILD_ORDER,
   getPieceConfig,
   gridBase,
   gridCenter,
@@ -15,11 +16,17 @@ import {
 } from '@arena/shared/building/BuildSnapping';
 import { pieceGroundHeight, type TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
 
+/** Schluessel der zuletzt gewaehlten Bauteil-Art im Browser-Speicher. */
+export const BUILD_PIECE_STORAGE_KEY = 'arena.buildPiece';
+
+/** Start-Teil: eine Wand ist die schnellste Deckung. */
+export const DEFAULT_BUILD_PIECE: BuildPieceType = 'wall';
+
 export interface BuildTarget {
   gridX: number;
   gridY: number;
   gridZ: number;
-  /** Drehung, mit der gebaut wird (Rampe an der Abbruchkante dreht sich selbst) */
+  /** Drehung, mit der gebaut wird (Wand quer, Rampe in Lauf-/Fallrichtung) */
   rotationY: number;
   /** Gelaendehoehe unter dem Feld (0 auf flachem Grund) */
   baseY: number;
@@ -28,44 +35,57 @@ export interface BuildTarget {
   rampDown: boolean;
 }
 
+/** Gespeicherte Auswahl lesen - Unbekanntes wird zur Wand. */
+export function loadSavedBuildPiece(): BuildPieceType {
+  try {
+    const saved = window.localStorage.getItem(BUILD_PIECE_STORAGE_KEY);
+    if (saved === 'wall' || saved === 'floor' || saved === 'ramp') return saved;
+  } catch {
+    // Privater Modus / kein Speicher: dann eben ohne Gedaechtnis
+  }
+  return DEFAULT_BUILD_PIECE;
+}
+
+function saveBuildPiece(type: BuildPieceType): void {
+  try {
+    window.localStorage.setItem(BUILD_PIECE_STORAGE_KEY, type);
+  } catch {
+    // Speichern ist Komfort, kein Muss
+  }
+}
+
 /**
- * BuildController - Zustand des Baumodus.
+ * BuildController - Zustand des Maus-Baus.
  *
- * Kennt Modus, gewaehltes Bauteil und Drehung und rechnet aus Spielerposition und
- * Blickrichtung das Rasterfeld vor der Figur aus. Ob das Feld frei ist, entscheidet
- * der Aufrufer (GameApp kennt den Serverzustand).
+ * Es gibt keinen Baumodus mehr: **Rechtsklick baut immer** das zuletzt
+ * gewaehlte Teil, **Linksklick schiesst immer**. Hier liegt nur, *welches* Teil
+ * das ist (Start: Wand, dauerhaft im Browser gespeichert) und wie daraus aus
+ * Spielerposition und Blickrichtung das Rasterfeld vor der Figur wird.
  *
- * Das Einrasten selbst liegt in `shared/building/BuildSnapping.ts` - dieselbe
- * Funktion benutzt der Server, damit Vorschau und Bauteil nicht auseinanderlaufen.
+ * Ob das Feld frei ist, entscheidet der Aufrufer (GameApp kennt den
+ * Serverzustand). Das Einrasten selbst liegt in
+ * `shared/building/BuildSnapping.ts` - dieselbe Funktion benutzt der Server,
+ * damit Vorschau und Bauteil nicht auseinanderlaufen.
  */
 export class BuildController {
-  public active = false;
-  public pieceType: BuildPieceType = 'wall';
-  public rotationY = 0;
+  /** Zuletzt gewaehltes Teil - bleibt ueber Sitzungen hinweg erhalten. */
+  public pieceType: BuildPieceType = loadSavedBuildPiece();
   /** Landschaft der aktuellen Karte - fuer die Standhoehe der Vorschau */
   public terrain: TerrainGenerator | null = null;
 
-  public toggle(): boolean {
-    this.active = !this.active;
-    return this.active;
-  }
-
-  public setActive(active: boolean): void {
-    this.active = active;
-  }
-
-  public selectType(type: BuildPieceType): void {
-    this.pieceType = type;
-    this.active = true;
-  }
-
-  /** Bauteil waehlen, ohne den Baumodus einzuschalten (Schnellbau per Rechtsklick). */
+  /** Teil direkt waehlen (Rechtsklick + Mausrad, Tastatur, Startwert). */
   public choose(type: BuildPieceType): void {
+    if (type === this.pieceType) return;
     this.pieceType = type;
+    saveBuildPiece(type);
   }
 
-  public rotate(): void {
-    this.rotationY = normalizeRotation(this.rotationY + 90);
+  /** Rechtsklick + Mausrad: Wand -> Boden -> Rampe -> Wand. */
+  public cycle(direction: 1 | -1): BuildPieceType {
+    const index = BUILD_ORDER.indexOf(this.pieceType);
+    const next = BUILD_ORDER[(index + direction + BUILD_ORDER.length) % BUILD_ORDER.length];
+    if (next) this.choose(next);
+    return this.pieceType;
   }
 
   public get pieceName(): string {
@@ -104,9 +124,9 @@ export class BuildController {
       reach,
       neighbourhood
     );
-    // Die abwaerts gerichtete Rampe bringt ihre Drehung selbst mit, sonst gilt
-    // die vom Spieler gewaehlte (R / Rechtsklick).
-    const rotationY = normalizeRotation(snapped.rotationY ?? this.rotationY);
+    // Das Einrasten bringt die Drehung mit: Wand quer, Rampe in Lauf- oder
+    // Fallrichtung. Ohne Vorschlag bleibt es bei 0 (Boden).
+    const rotationY = normalizeRotation(snapped.rotationY ?? 0);
     const baseY = this.terrain
       ? pieceGroundHeight(this.terrain, this.pieceType, snapped.gridX, snapped.gridZ, rotationY)
       : 0;

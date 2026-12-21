@@ -134,13 +134,14 @@
         </section>
       </div>
 
-      <!-- Bottom-Center: Baumodus, kontextabhaengige Aktionsleiste, Status -->
+      <!-- Bottom-Center: Bau-Zeile, kontextabhaengige Aktionsleiste, Status -->
       <div id="hudBottomCenter" class="hud-zone">
-        <section id="buildPanel" class="panel hidden">
-          <h2>Baumodus</h2>
-          <p id="buildPiece">Wand</p>
-          <p class="weapon-hint" id="buildRotation">Drehung 0°</p>
-        </section>
+        <!-- Kompakt: was Rechtsklick baut und wie man das Teil wechselt -->
+        <div id="buildHint" class="build-hint">
+          <span class="build-hint-item"><kbd>Rechtsklick</kbd>Bauen: <strong id="buildHintPiece">Wand</strong></span>
+          <span class="build-hint-sep">·</span>
+          <span class="build-hint-item"><kbd>Rechtsklick</kbd><kbd>Mausrad</kbd>Teil wechseln</span>
+        </div>
 
         <!-- Kontextabhaengige Aktionsleiste, wird von Hud.setActions() gefuellt -->
         <div id="actionBar" class="action-bar"></div>

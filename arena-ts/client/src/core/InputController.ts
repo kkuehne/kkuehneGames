@@ -1,5 +1,4 @@
 import { CAMERA } from '@arena/shared/config/GameConfig';
-import type { BuildPieceType } from '@arena/shared/building/BuildingConfig';
 
 export interface MovementInput {
   x: number;
@@ -7,32 +6,26 @@ export interface MovementInput {
 }
 
 export interface InputHandlers {
-  /** Linksklick: schiessen oder bauen (entscheidet GameApp) */
+  /** Linksklick: schiessen (immer) */
   onPrimaryAction: () => void;
-  /** R: nachladen oder drehen */
+  /** R: nachladen */
   onSecondaryAction: () => void;
-  /** Tasten 1..9: Waffe oder Bauteil */
+  /** Tasten 1..9: Waffen-Slot */
   onSlot: (index: number) => void;
-  /** Mausrad */
+  /** Mausrad ohne Rechtsklick: Waffe durchschalten */
   onCycle: (direction: 1 | -1) => void;
-  /** Y/X/C: direkt ein Bauteil waehlen */
-  onBuildPiece: (type: BuildPieceType) => void;
-  /** C ohne Baumodus: Hinlegen/Aufstehen */
+  /** C: Hinlegen/Aufstehen */
   onToggleProne: () => void;
-  /** B oder Q: Baumodus umschalten */
-  onToggleBuild: () => void;
   /** N: Schwierigkeit der KI durchschalten */
   onCycleDifficulty: () => void;
-  /** Rechtsklick gedrueckt: Vorschau starten (Schnellbau ohne Baumodus) */
-  onQuickBuildStart: () => void;
-  /** Rechtsklick losgelassen: Vorschau beenden und bauen */
-  onQuickBuildEnd: () => void;
+  /** Rechtsklick gedrueckt: sofort bauen, Vorschau an */
+  onBuildStart: () => void;
+  /** Rechtsklick losgelassen: Turbo-Bau endet */
+  onBuildEnd: () => void;
   /** Rechtsklick abgebrochen (Fokus oder Pointer Lock weg) */
-  onQuickBuildCancel: () => void;
-  /** R waehrend Rechtsklick: Bauteil drehen */
-  onQuickBuildRotate: () => void;
-  /** Mausrad waehrend Rechtsklick: Bauteil wechseln */
-  onQuickBuildCycle: (direction: 1 | -1) => void;
+  onBuildCancel: () => void;
+  /** Mausrad waehrend Rechtsklick: Wand -> Boden -> Rampe */
+  onBuildCycle: (direction: 1 | -1) => void;
   /** V: Perspektive */
   onToggleView: () => void;
   /** E: Loot-Truhe oeffnen */
@@ -52,6 +45,12 @@ export interface InputHandlers {
  *
  * Haelt nur den Eingabezustand. Was daraus folgt (Bewegung, Schuesse), entscheidet
  * GameApp.
+ *
+ * Die Maus ist strikt getrennt: **links schiessen, rechts bauen**. Die linke
+ * Taste loest nie einen Bauauftrag aus, die rechte nie einen Schuss - damit man
+ * mitten im Feuergefecht mit einem Klick Deckung ziehen kann, ohne die Waffe
+ * wegzulegen. Bau-Tasten (B, Q) gibt es nicht mehr; **V** bleibt fuer die
+ * Perspektive frei.
  */
 export class InputController {
   public yaw = 0;
@@ -63,7 +62,7 @@ export class InputController {
 
   private readonly keys = new Set<string>();
   private locked = false;
-  /** Rechtsklick gehalten -> Schnellbau-Vorschau laeuft */
+  /** Rechtsklick gehalten -> Bauen laeuft (Vorschau + Turbo) */
   private rightDown = false;
   /** Linksklick gehalten -> Dauerfeuer moeglich */
   private leftDown = false;
@@ -82,7 +81,7 @@ export class InputController {
     document.addEventListener('mousedown', this.handleMouseDown);
     window.addEventListener('mouseup', this.handleMouseUp);
     // Fallback: manche Browser schlucken das mouseup der rechten Taste im
-    // Pointer Lock - dann baut der pointerup.
+    // Pointer Lock - dann beendet der pointerup den Bau.
     window.addEventListener('pointerup', this.handlePointerUp);
     this.canvas.addEventListener('click', this.requestLock);
     this.canvas.addEventListener('wheel', this.handleWheel, { passive: false });
@@ -96,6 +95,11 @@ export class InputController {
   /** Abzug gehalten? Fuer Waffen mit Dauerfeuer und Minigun-Anlauf. */
   public get triggerHeld(): boolean {
     return this.leftDown;
+  }
+
+  /** Rechte Maustaste gehalten? Dann laeuft der Turbo-Bau. */
+  public get buildHeld(): boolean {
+    return this.rightDown;
   }
 
   /** Shift gehalten? Sprint - schneller laufen (nur mit Bewegung). */
@@ -160,38 +164,24 @@ export class InputController {
 
     if (event.repeat) return;
 
-    // Waffenwechsel mit 1, 2, 3 - im Baumodus waehlt dieselbe Taste das Bauteil
+    // Slots 1-5: immer Waffe - Bauen hat keine Tasten mehr
     const digit = /^Digit([1-9])$/.exec(event.code);
     if (digit) {
       this.handlers.onSlot(Number(digit[1]) - 1);
       return;
     }
 
+    // R laedt immer nach - gedreht wird beim Bauen nicht mehr, das Einrasten
+    // richtet Wand und Rampe selbst aus.
     if (event.code === 'KeyR') {
-      if (this.rightDown) this.handlers.onQuickBuildRotate();
-      else this.handlers.onSecondaryAction();
+      this.handlers.onSecondaryAction();
       return;
     }
 
-    if (event.code === 'KeyY') {
-      this.handlers.onBuildPiece('wall');
-      return;
-    }
-
-    if (event.code === 'KeyX') {
-      this.handlers.onBuildPiece('floor');
-      return;
-    }
-
+    // C legt sich hin. (Frueher waehlte C im Baumodus die Rampe; den Baumodus
+    // gibt es nicht mehr, also ist C wieder eindeutig.)
     if (event.code === 'KeyC') {
-      // Im Baumodus waehlt C die Rampe, im Waffenmodus legt es sich hin.
-      // Welcher Fall gilt, entscheidet GameApp (es kennt den Baumodus).
       this.handlers.onToggleProne();
-      return;
-    }
-
-    if (event.code === 'KeyB' || event.code === 'KeyQ') {
-      this.handlers.onToggleBuild();
       return;
     }
 
@@ -205,6 +195,7 @@ export class InputController {
       return;
     }
 
+    // V bleibt frei fuer die Perspektive - B und Q sind ersatzlos weg.
     if (event.code === 'KeyV') {
       this.handlers.onToggleView();
       return;
@@ -248,8 +239,8 @@ export class InputController {
     event.preventDefault();
     const direction = event.deltaY > 0 ? 1 : -1;
 
-    // Rechtsklick gehalten: Bauteil wechseln statt Waffe
-    if (this.rightDown) this.handlers.onQuickBuildCycle(direction);
+    // Rechtsklick gehalten: Bauteil wechseln. Sonst wie gewohnt die Waffe.
+    if (this.rightDown) this.handlers.onBuildCycle(direction);
     else this.handlers.onCycle(direction);
   };
 
@@ -260,14 +251,14 @@ export class InputController {
   private handleBlur = (): void => {
     this.keys.clear();
     this.leftDown = false;
-    this.cancelQuickBuild();
+    this.cancelBuild();
   };
 
   private handlePointerLockChange = (): void => {
     this.locked = document.pointerLockElement === this.canvas;
     if (!this.locked) {
       this.leftDown = false;
-      this.cancelQuickBuild();
+      this.cancelBuild();
     }
   };
 
@@ -289,11 +280,11 @@ export class InputController {
       return;
     }
 
-    // Rechtsklick gedrueckt: Vorschau aufziehen, loslassen baut
+    // Rechtsklick gedrueckt: sofort bauen, danach Turbo-Takt
     if (event.button === 2) {
       event.preventDefault();
       this.rightDown = true;
-      this.handlers.onQuickBuildStart();
+      this.handlers.onBuildStart();
     }
   };
 
@@ -305,20 +296,20 @@ export class InputController {
 
     if (event.button === 2 && this.rightDown) {
       this.rightDown = false;
-      this.handlers.onQuickBuildEnd();
+      this.handlers.onBuildEnd();
     }
   };
 
   private handlePointerUp = (event: PointerEvent): void => {
     if (event.button !== 2 || !this.rightDown) return;
     this.rightDown = false;
-    this.handlers.onQuickBuildEnd();
+    this.handlers.onBuildEnd();
   };
 
-  private cancelQuickBuild(): void {
+  private cancelBuild(): void {
     if (!this.rightDown) return;
     this.rightDown = false;
-    this.handlers.onQuickBuildCancel();
+    this.handlers.onBuildCancel();
   }
 
   private preventContextMenu = (event: MouseEvent): void => {

@@ -53,13 +53,15 @@ Prüfskripte alle Waffen nutzen können.
 
 ## Aktionsleiste
 
-Unten in der Mitte steht eine kontextabhängige Leiste (`Hud.setActions()`), die
-mit dem Zustand umschaltet statt feste Tastenlisten zu zeigen:
+Unten in der Mitte steht die kontextabhängige Leiste (`Hud.setActions()`) mit den
+Tasten der aktuellen Waffe - und darüber die kompakte Bau-Zeile
+`[Rechtsklick] Bauen: Wand · [Rechtsklick + Mausrad] Teil wechseln`
+(`Hud.setBuildHint()`):
 
-| Modus | Einträge |
+| Zeile | Einträge |
 | --- | --- |
-| **Waffen** | Shift Sprint · Leertaste Springen · R Nachladen · V Perspektive · B Baumodus · Rechtsklick Schnellbau, dazu bei Sniper „F Zielfernrohr" und bei Minigun „F Vorwärmen" |
-| **Bauen** | 1/Y Wand · 2/X Boden · 3/C Rampe (aktives Teil leuchtet) · Rechtsklick/R Drehen · Linksklick Bauen (gehalten = Turbo) · B zurück |
+| **Aktionen** | Shift Sprint · C Hinlegen · Leertaste Springen · R Nachladen · V Perspektive · Rechtsklick Bauen (halten = Turbo), dazu bei Sniper „F Zielfernrohr" und bei Minigun „F Vorwärmen" |
+| **Bauen** | Rechtsklick Bauen (halten = Turbo) · Rechtsklick + Mausrad Teil wechseln (Wand → Boden → Rampe) |
 
 `Hud` baut das DOM nur neu, wenn sich die Belegung wirklich ändert (Signatur-
 Vergleich pro Frame). Die alten statischen Hinweise in Waffen- und Bau-Panel

@@ -68,17 +68,26 @@ export const BUILD_PIECES: Readonly<Record<BuildPieceType, BuildPieceConfig>> = 
   },
 };
 
-/** Reihenfolge fuer Tasten 1/2/3 im Baumodus */
+/**
+ * Reihenfolge beim Teilwechsel mit **Rechtsklick + Mausrad**.
+ *
+ * Das Mausrad laeuft genau diese Liste ab: Wand -> Boden -> Rampe -> Wand.
+ * Die zuletzt gewaehlte Art bleibt gespeichert (siehe `BuildController`), der
+ * naechste Rechtsklick baut sie sofort.
+ */
 export const BUILD_ORDER: readonly BuildPieceType[] = ['wall', 'floor', 'ramp'];
 
 export const MAX_PIECES = 240;
 
 /**
- * Turbo-Bau: solange die linke Maustaste im Bau-Modus gehalten wird, setzt der
- * Client alle 150 ms das naechste gueltige Feld. Der Server benutzt denselben
- * Wert als Takt, damit nicht jeder zweite Auftrag an der Bremse haengt.
+ * Turbo-Bau: solange die rechte Maustaste gehalten wird, setzt der Client alle
+ * 85 ms das naechste gueltige Feld (rund 12 Teile pro Sekunde).
+ *
+ * Der erste Auftrag kommt schon beim Druecken (ohne Wartezeit), danach laeuft
+ * dieser Takt. Der Server benutzt denselben Wert als Obergrenze, damit nicht
+ * jeder zweite Auftrag an der normalen 180-ms-Bremse haengt.
  */
-export const TURBO_BUILD_INTERVAL_MS = 150;
+export const TURBO_BUILD_INTERVAL_MS = 85;
 
 /** Wie weich die Bauvorschau zwischen zwei Rasterpunkten nachzieht (ms). */
 export const BUILD_PREVIEW_LERP_MS = 60;

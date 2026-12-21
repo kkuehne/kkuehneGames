@@ -876,8 +876,61 @@
   color: #7d90ad;
 }
 
-#buildPanel .weapon-hint {
-  margin: 2px 0 0;
+/* Kompakte Bau-Zeile unter dem Fadenkreuz: rechts bauen, rechts + Rad wechseln */
+.build-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 7px;
+  width: 100%;
+  max-width: 520px;
+  padding: 5px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(90, 130, 190, 0.24);
+  background: rgba(8, 15, 27, 0.62);
+  backdrop-filter: blur(6px);
+  font-size: clamp(0.72rem, 0.68rem + 0.16vw, 0.82rem);
+  color: #a9bbd6;
+  transition:
+    border-color 0.12s ease,
+    color 0.12s ease;
+}
+
+/* Solange gebaut wird, leuchtet die Zeile mit der Vorschau mit */
+.build-hint.active {
+  border-color: rgba(74, 222, 128, 0.55);
+  color: #d7f7e2;
+}
+
+.build-hint-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.build-hint-item strong {
+  color: #eaf2ff;
+  font-weight: 700;
+}
+
+.build-hint .build-hint-sep {
+  color: #566c8c;
+}
+
+.build-hint kbd {
+  font-family: inherit;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #0b1220;
+  background: linear-gradient(180deg, #e7f0ff, #b6cbea);
+  border-radius: 5px;
+  padding: 1px 6px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 2px 4px rgba(0, 0, 0, 0.35);
 }
 
 .weapon-slots {

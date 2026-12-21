@@ -76,9 +76,10 @@ export class Hud {
   private readonly ammoReserve: HTMLElement;
   private readonly ammoWarning: HTMLElement;
   private readonly reloadFill: HTMLElement;
-  private readonly buildPanel: HTMLElement;
-  private readonly buildPiece: HTMLElement;
-  private readonly buildRotation: HTMLElement;
+  private readonly buildHint: HTMLElement;
+  private readonly buildHintPiece: HTMLElement;
+  /** Letzte Bau-Zeile - das DOM wird nur bei echter Aenderung angefasst */
+  private lastBuildHint = '';
   private readonly difficultyLine: HTMLElement;
   private readonly killsList: HTMLElement;
   private readonly scopeOverlay: HTMLElement;
@@ -166,9 +167,8 @@ export class Hud {
     this.ammoReserve = Hud.require('ammoReserve');
     this.ammoWarning = Hud.require('ammoWarning');
     this.reloadFill = Hud.require('reloadFill');
-    this.buildPanel = Hud.require('buildPanel');
-    this.buildPiece = Hud.require('buildPiece');
-    this.buildRotation = Hud.require('buildRotation');
+    this.buildHint = Hud.require('buildHint');
+    this.buildHintPiece = Hud.require('buildHintPiece');
     this.difficultyLine = Hud.require('difficultyLine');
     this.killsList = Hud.require('kills');
     this.scopeOverlay = Hud.require('scope');
@@ -498,13 +498,23 @@ export class Hud {
     this.difficultyLine.textContent = `KI: ${name}`;
   }
 
-  /** Bau-Modus-Anzeige ein- und ausblenden. */
-  public setBuildMode(active: boolean, pieceName: string, rotationY: number): void {
-    this.buildPanel.classList.toggle('hidden', !active);
-    if (!active) return;
+  /**
+   * Kompakte Bau-Zeile unten: `[Rechtsklick] Bauen: Wand · [Rechtsklick +
+   * Mausrad] Teil wechseln`.
+   *
+   * `active` leuchtet die Zeile auf, solange gebaut wird. Geschrieben wird nur,
+   * wenn sich Teil oder Zustand wirklich geaendert haben - die Methode laeuft
+   * pro Frame.
+   */
+  public setBuildHint(pieceName: string, active = false): void {
+    const signature = `${pieceName}|${active ? 1 : 0}`;
+    if (signature === this.lastBuildHint) return;
+    this.lastBuildHint = signature;
 
-    this.buildPiece.textContent = pieceName;
-    this.buildRotation.textContent = `Drehung ${rotationY}°`;
+    if (this.buildHintPiece.textContent !== pieceName) {
+      this.buildHintPiece.textContent = pieceName;
+    }
+    this.buildHint.classList.toggle('active', active);
   }
 
   /** Zielfernrohr-Overlay (Scharfschuetze, Shift). */

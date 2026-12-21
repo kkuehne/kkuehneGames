@@ -85,11 +85,11 @@ arena-ts/
 │       ├── entities/LootEntity.ts      schwebende Pickups mit Seltenheits-Ring
 │       ├── entities/ChestEntity.ts     Truhe mit Schloss und aufklappendem Deckel
 │       ├── entities/BarrelView.ts      rote Explosiv-Faesser aus dem Schema
-│       ├── building/BuildController.ts Modus, Bauteil, Drehung, Zielfeld
+│       ├── building/BuildController.ts gewaehltes Bauteil (dauerhaft), Zielfeld
 │       ├── building/BuildPreview.ts    halbtransparente Vorschau, 60-ms-Lerp
 │       ├── building/BuildingView.ts    platzierte Bauteile aus dem Zustand, 80-ms-Einrasten
 │       ├── ui/MatchEndOverlay.ts   Siegerehrung: Sieger/Team, Top 3, Support, Countdown
-│       └── ui/Hud.ts           HP, Punkte, Waffe/Munition, Baumodus, Todes-Overlay
+│       └── ui/Hud.ts           HP, Punkte, Waffe/Munition, Bau-Zeile, Todes-Overlay
 ├── scripts/smoke-test.mjs      automatischer Test mit zwei echten Clients
 ├── scripts/world.test.ts       Generator, Spawns, Truhen, Laufwege, Collider
 ├── scripts/stealth.test.ts     hohes Gras: Zonen, Tarnung, Bot-Sicht
@@ -97,7 +97,7 @@ arena-ts/
 ├── scripts/skin.test.ts        Skins, Akzentfarben, Rucksaecke, Bot-Zuordnung, Schema
 ├── scripts/backpack.test.ts    Rucksaecke, Munition, Fallschaden, Motor, Cooldowns
 ├── scripts/backpack-smoke.mjs  Rucksaecke am echten Server (startet eigenen Server)
-├── scripts/build-turbo.test.ts Turbo-Bau, Hoch-/Runter-Snapping, Stuetzpunkte, Runden-Loop
+├── scripts/build-turbo.test.ts Turbo-Bau (85 ms), Ausrichtung, Hoch-/Runter-Snapping, Stuetzpunkte, Runden-Loop
 ├── scripts/round-loop.test.ts  Kill-Limit, Sieger-Titel, neuer worldSeed, Welt-Neubau
 ├── scripts/build-live-smoke.mjs Bauen am echten Server (Turbo-Takt, kein-halt, Stapeln)
 ├── scripts/team.test.ts        Teammodus: Zuweisung, Freundschutz, Punkte, KI-Regeln
