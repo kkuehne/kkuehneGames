@@ -37,6 +37,10 @@ import {
 } from '@arena/shared/terrain/FoliageGenerator';
 import { pieceBounds } from '@arena/shared/building/BuildingMath';
 import {
+  eliminationDisplayName,
+  type KillCause,
+} from '@arena/shared/combat/KillCause';
+import {
   SUPPORT_OVERLAP_TOLERANCE,
   supportProbePoints,
 } from '@arena/shared/building/BuildSupport';
@@ -1677,7 +1681,8 @@ export class GameRoom extends Room<GameState> {
       return;
     }
 
-    this.applyDamage(player, '', result.damage);
+    // Sturz ohne Schuetzen: die Ursache reist mit, damit nie "Unbekannt" steht
+    this.applyDamage(player, '', result.damage, 'fall');
     this.broadcast('fall-damage', {
       id: player.id,
       damage: result.damage,
@@ -2650,7 +2655,8 @@ export class GameRoom extends Room<GameState> {
       const hit = explosionDamageAt(base, distance, radius);
       if (hit < 1) return;
 
-      this.applyDamage(player, byId ?? '', hit);
+      // Ursache: Rakete oder Fass - beides mit dem Verursacher, falls bekannt
+      this.applyDamage(player, byId ?? '', hit, weaponId === 'barrel' ? 'barrel' : 'explosion');
     });
 
     // Bots fliegen mit: echte Geschwindigkeitsaenderung statt nur Schaden.
@@ -2706,7 +2712,12 @@ export class GameRoom extends Room<GameState> {
     );
   }
 
-  private applyDamage(victim: Player, shooterId: string, damage: number): void {
+  private applyDamage(
+    victim: Player,
+    shooterId: string,
+    damage: number,
+    cause: KillCause = 'weapon'
+  ): void {
     if (!victim.alive) return;
     if (damage <= 0) return;
     // Waehrend des Siegerpodests zaehlt kein Schaden mehr
@@ -2735,13 +2746,21 @@ export class GameRoom extends Room<GameState> {
       this.noteDamageContributor(victim.id, shooter.id, Date.now());
     }
 
+    const byName = eliminationDisplayName({
+      cause,
+      victimId: victim.id,
+      shooterId,
+      shooterName: shooter?.name,
+    });
+
     this.broadcast('player-hit', {
       id: victim.id,
       hp: victim.hp,
       shield: victim.shield,
       byId: shooterId,
-      // Ein Sturz kommt ohne Schuetzen an - "Unbekannt" waere hier falsch
-      byName: shooter?.name ?? (shooterId === '' ? 'Sturz' : 'Unbekannt'),
+      cause,
+      // Ohne fremden Schuetzen steht hier die Ursache im Klartext ("Fallschaden")
+      byName,
     });
 
     if (victim.hp > 0) return;
@@ -2788,7 +2807,9 @@ export class GameRoom extends Room<GameState> {
       id: victim.id,
       name: victim.name,
       byId: shooterId,
-      byName: shooter?.name ?? 'Unbekannt',
+      cause,
+      // Nie "Unbekannt": entweder der Name oder die Ursache
+      byName,
       respawnIn: RESPAWN.delayMs / 1000,
     });
   }

@@ -716,7 +716,12 @@ export class GameApp {
       this.hud.setHealth(message.hp);
       if (typeof message.shield === 'number') this.hud.setShield(message.shield);
       this.hud.flashDamage();
-      this.hud.setStatus(`getroffen von ${message.byName}`);
+      // Bei einer Ursache (Sturz, Fass) steht der Klartext ohne "von"
+      const hitByPlayer =
+        message.byId.length > 0 && message.byId !== message.id;
+      this.hud.setStatus(
+        hitByPlayer ? `getroffen von ${message.byName}` : message.byName
+      );
 
       // Treffer-Zucken an der Figur (in der Egoansicht unsichtbar, aber fuer
       // Mitspieler und die Aussenansicht wichtig)
@@ -724,8 +729,13 @@ export class GameApp {
     });
 
     network.onEliminated((message) => {
-      const byBot = message.byName.startsWith('[BOT]');
-      this.hud.pushKill(message.byName, message.name, byBot || message.name.startsWith('[BOT]'));
+      // Nie "Unbekannt": fehlt der Name (alter Server), steht die Ursache da
+      const killer =
+        message.byName && message.byName.trim().length > 0 && message.byName !== 'Unbekannt'
+          ? message.byName
+          : 'Umweltschaden';
+      const byBot = killer.startsWith('[BOT]');
+      this.hud.pushKill(killer, message.name, byBot || message.name.startsWith('[BOT]'));
 
       // Eigener Abschuss: roter Hitmarker
       if (message.byId === this.network?.sessionId && message.id !== this.network?.sessionId) {
@@ -734,10 +744,15 @@ export class GameApp {
       }
 
       if (message.id === this.network?.sessionId) {
-        this.hud.setStatus(`eliminiert von ${message.byName}`);
+        // Bei einer Umwelt-Ursache steht dort "Fallschaden" statt "von Fallschaden"
+        const killedByPlayer =
+          message.byId.length > 0 && message.byId !== message.id;
+        this.hud.setStatus(
+          killedByPlayer ? `eliminiert von ${killer}` : killer
+        );
         this.hud.showDeath(message.respawnIn);
       } else {
-        this.hud.setStatus(`${message.name} wurde von ${message.byName} eliminiert`);
+        this.hud.setStatus(`${message.name} wurde von ${killer} eliminiert`);
       }
     });
 

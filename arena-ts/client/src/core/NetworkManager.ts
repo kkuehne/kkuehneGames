@@ -21,6 +21,8 @@ export interface HitMessage {
   shield?: number;
   byId: string;
   byName: string;
+  /** Ursache des Schadens (Sturz, Explosion, Fass ...) */
+  cause?: string;
 }
 
 export interface EliminatedMessage {
@@ -29,6 +31,8 @@ export interface EliminatedMessage {
   byId: string;
   byName: string;
   respawnIn: number;
+  /** Ursache der Elimination (Fallschaden, Explosiv-Fass ...) */
+  cause?: string;
 }
 
 export interface RespawnedMessage {

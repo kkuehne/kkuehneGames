@@ -66,6 +66,7 @@ pnpm test:building  # 49 Pruefungen: 3D-Blickpunkt, Etagenrundung, Blick hoch/ru
                     #                   Client = Server, Naht Rampe/obere Platte
 pnpm test:controller # BuildController: Rechtsklick baut beim Loslassen, Mausrad im
                     #                   Zug = nur Auswahl, Mittel halten = Turbo sofort/85 ms
+pnpm test:killfeed  # Todesursachen im Kill-Feed: Name oder Klartext, nie "Unbekannt"
 pnpm test:turbo     # Turbo-Bau (85 ms), Wand-/Rampen-Ausrichtung, Hoch-/Runter-Snapping,
                     #                   Stuetzpunkte samt Bau-Durchlauf, Siegbedingung 15/25,
                     #                   Podest, Arena-Reset
