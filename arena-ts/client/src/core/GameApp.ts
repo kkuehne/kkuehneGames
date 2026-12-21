@@ -2165,7 +2165,9 @@ export class GameApp {
 
     state.buildings.forEach((piece) => {
       const type = piece.type;
-      if (!isBuildPieceType(type) || type === 'ramp') return;
+      // Nur Boeden: Waende lassen sich nicht betreten, und wer an einer Wand
+      // steht, darf nicht auf ihre Oberkante gesetzt werden.
+      if (!isBuildPieceType(type) || type !== 'floor') return;
       const config = getPieceConfig(type);
       const stuck = capsuleInsidePiece(
         {

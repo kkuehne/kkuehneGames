@@ -230,6 +230,10 @@ export function pointInsidePiece(
  *
  * Rampen zaehlen bewusst nicht mit: ihre Huelle ist ein voller Quader, darunter
  * stehen aber oft Spieler, ohne im Bauteil zu stecken.
+ *
+ * Der Seitenradius ist kleiner als die Kapsel (0,25 statt 0,35): wer an einer
+ * Wand klebt, beruehrt sie mit der Kapsel, steckt aber nicht in ihr - sonst
+ * wuerde die Befreiung ihn auf die Wandoberkante setzen.
  */
 export function capsuleInsidePiece(
   piece: PlacedPiece,
@@ -240,9 +244,20 @@ export function capsuleInsidePiece(
   /** Kapselhoehe ueber den Fuessen (stehend 1,8 m, liegend 1,0 m) */
   capsuleHeight = 1.8,
   /** Kapselradius fuer die Seitproben */
-  radius = 0.35
+  radius = 0.25
 ): boolean {
   if (piece.type === 'ramp') return false;
+
+  // Eigene, exakte Grundflaeche: `pieceBounds` weitet die duenne Wandachse
+  // fuer Trefferpruefungen auf 0,3 m auf - hier wuerde das "an der Wand
+  // stehen" schon als "in der Wand stecken" zaehlen.
+  const base = gridBase(piece.gridY) + (piece.baseY ?? 0);
+  const top = base + config.height;
+  const inside = (dx: number, y: number, dz: number): boolean => {
+    if (y < base || y > top) return false;
+    const local = toLocal(piece, x + dx, z + dz);
+    return Math.abs(local.x) <= config.width / 2 && Math.abs(local.z) <= config.depth / 2;
+  };
 
   const mid = feetY + capsuleHeight * 0.5;
   const samples: ReadonlyArray<readonly [number, number, number]> = [
@@ -255,7 +270,7 @@ export function capsuleInsidePiece(
     [0, mid, -radius],
   ];
 
-  return samples.some(([dx, y, dz]) => pointInsidePiece(piece, config, x + dx, y, z + dz));
+  return samples.some(([dx, y, dz]) => inside(dx, y, dz));
 }
 
 /**

@@ -555,6 +555,17 @@ console.log('');
     ) === false
   );
   check(
+    'an einer Wand kleben ist kein Einklemmen',
+    capsuleInsidePiece(
+      { type: 'wall', gridX: 0, gridY: 4, gridZ: 0, rotationY: 90, baseY: 2.52 },
+      getPieceConfig('wall'),
+      0,
+      feet,
+      // Kapselradius 0,35 + halbe Wandstaerke 0,15 = 0,5 m bis zur Wandmitte
+      0.5
+    ) === false
+  );
+  check(
     'Rampen zaehlen nicht mit (darunter stehen ist normal)',
     capsuleInsidePiece(
       { type: 'ramp', gridX: 0, gridY: 4, gridZ: 0, rotationY: 0, baseY: 2.52 },
