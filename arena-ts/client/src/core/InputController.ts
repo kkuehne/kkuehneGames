@@ -46,6 +46,8 @@ export interface InputHandlers {
   onAbility: () => void;
   /** Q: Spezialangriff des Charakters */
   onSkill: () => void;
+  /** H: Hilfe auf- und zuklappen */
+  onToggleHelp: () => void;
 }
 
 /**
@@ -234,6 +236,12 @@ export class InputController {
 
     if (event.code === 'KeyQ') {
       this.handlers.onSkill();
+      return;
+    }
+
+    // H zeigt die vollstaendige Belegung - im Spiel ist die Zeile unten kurz
+    if (event.code === 'KeyH') {
+      this.handlers.onToggleHelp();
       return;
     }
 

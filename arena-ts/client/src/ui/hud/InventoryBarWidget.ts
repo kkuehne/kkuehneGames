@@ -32,7 +32,6 @@ export class InventoryBarWidget {
   private lastSlotsSignature = '';
   private readonly backpackPanel: HTMLElement;
   private readonly backpackName: HTMLElement;
-  private readonly backpackPassive: HTMLElement;
   private readonly backpackCooldown: HTMLElement;
   private readonly backpackCooldownLabel: HTMLElement;
   private readonly backpackFill: HTMLElement;
@@ -41,7 +40,6 @@ export class InventoryBarWidget {
   private readonly skillPanel: HTMLElement;
   private readonly skillIcon: HTMLElement;
   private readonly skillName: HTMLElement;
-  private readonly skillDesc: HTMLElement;
   private readonly skillCooldownLabel: HTMLElement;
   private readonly skillFill: HTMLElement;
   private lastSkillSignature = '';
@@ -64,7 +62,6 @@ export class InventoryBarWidget {
     this.buildSlots = requireElement('buildSlots');
     this.backpackPanel = requireElement('backpackPanel');
     this.backpackName = requireElement('backpackName');
-    this.backpackPassive = requireElement('backpackPassive');
     this.backpackCooldown = requireElement('backpackCooldown');
     this.backpackCooldownLabel = requireElement('backpackCooldownLabel');
     this.backpackFill = requireElement('backpackFill');
@@ -72,7 +69,6 @@ export class InventoryBarWidget {
     this.skillPanel = requireElement('skillPanel');
     this.skillIcon = requireElement('skillIcon');
     this.skillName = requireElement('skillName');
-    this.skillDesc = requireElement('skillDesc');
     this.skillCooldownLabel = requireElement('skillCooldownLabel');
     this.skillFill = requireElement('skillFill');
     this.heatBar = requireElement('heatBar');
@@ -280,11 +276,12 @@ export class InventoryBarWidget {
   }
 
   /**
-   * Rucksack-Panel: gewaehlter Rucksack, Passiv-Bonus und [F]-Countdown.
+   * Rucksack-Panel: gewaehlter Rucksack und [F]-Countdown.
    *
    * Der Balken zeigt den Fortschritt **zur Bereitschaft** - leer direkt nach
    * dem Einsatz, voll wenn [F] wieder wirkt. So ist die Anzeige ein Ladebalken
-   * und kein schrumpfender Rest.
+   * und kein schrumpfender Rest. Der Passiv-Bonus steht nicht mehr als
+   * abgeschnittene Zeile im Panel, sondern im Tooltip.
    */
   public setBackpack(info: {
     name: string;
@@ -304,7 +301,7 @@ export class InventoryBarWidget {
     this.backpackPanel.style.setProperty('--pack-color', info.color);
     this.backpackName.textContent = info.name;
     this.backpackName.style.color = info.color;
-    this.backpackPassive.textContent = info.teamGliderBuff
+    this.backpackPanel.title = info.teamGliderBuff
       ? `${info.passive} · Team-Gleiter aktiv`
       : info.passive;
 
@@ -336,7 +333,8 @@ export class InventoryBarWidget {
    *
    * Rueckgabe `true` genau in dem Frame, in dem der Angriff wieder bereit
    * wird - der Aufrufer spielt dann den Klick-Sound. Das Aufleuchten selbst
-   * macht die CSS-Klasse `ready` (Puls-Animation).
+   * macht die CSS-Klasse `ready` (Puls-Animation). Die Wirkung des Angriffs
+   * beschreibt der Tooltip - im Panel bleiben nur Name und Taste.
    */
   public setSkill(info: {
     name: string;
@@ -355,7 +353,6 @@ export class InventoryBarWidget {
       this.lastSkillSignature = signature;
       this.skillIcon.textContent = info.icon;
       this.skillName.textContent = info.name;
-      this.skillDesc.textContent = info.description;
       this.skillPanel.title = `${info.name} (Q) - ${info.description}`;
     }
 

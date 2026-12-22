@@ -96,7 +96,10 @@ Elemente selbst (`ui/hud/dom.ts` liefert `requireElement`):
 | `ui/hud/StatusBarsWidget.ts` | HP, Schild, Ruestungs-Segmente, Ausdauer, Buff-Badges, Tarn-/Zweibein-Hinweis |
 | `ui/hud/InventoryBarWidget.ts` | Waffenpanel mit Munition, Waffen- und Bau-Slots, Rucksack, Spezialangriff [Q], Hitze, Zielfernrohr |
 | `ui/hud/TopMatchWidget.ts` | Scoreboard, Team-Punktestand, Kill-Feed, KI-Stufe, FPS, Debug-Schalter |
-| `ui/hud/HudTypes.ts` | gemeinsame Typen (ActionHint, BuffState, DebugState, WeaponSlotInfo) |
+| `ui/hud/ControlRowWidget.ts` | die eine schmale Tasten-Zeile unten (Shift Sprint, C Liegen, V Sicht, Rechts Bauen, Mausrad Turbo, [H] Hilfe) |
+| `ui/hud/HelpPanelWidget.ts` | Hilfe hinter [H]: die vollstaendige Tastenbelegung |
+| `ui/hud/WorldInfoWidget.ts` | dezente Welt-Info oben links unter FPS / DC: Verbindung, Karte, aktuelles Bauteil |
+| `ui/hud/HudTypes.ts` | gemeinsame Typen (BuffState, DebugState, WeaponSlotInfo) |
 
 Die oeffentliche API von `Hud` bleibt unveraendert - jedes Widget hat dort eine
 Delegationsmethode, `GameApp` muss nichts wissen.
@@ -158,7 +161,10 @@ Geometrie liegt bei den Buildern:
 
 ## Lobby-Overlay (ui/JoinOverlay*)
 
-`JoinOverlay.ts` ist der Rahmen (Eingaben, Ablauf, Start), die Teile liegen daneben:
+`JoinOverlay.ts` ist der Rahmen (Eingaben, Ablauf, Start), die Teile liegen daneben.
+Das Menue ist ein **3-Spalten-Dashboard ohne Scrollen**: links Name, Charakter
+und eine Infobox, in der Mitte die drehbare 3D-Figur, rechts Schnellstart,
+Raumliste und der eigene Raum.
 
 | Datei | Aufgabe |
 | --- | --- |
@@ -166,6 +172,7 @@ Geometrie liegt bei den Buildern:
 | `ui/JoinOverlayRooms.ts` | Raumliste laden und rendern |
 | `ui/JoinOverlayFlow.ts` | Refresh, Auswahl uebernehmen, Passwort-Dialog |
 | `ui/JoinOverlayView.ts` | Ein-/Ausblenden, Fehlerzeile, Warten auf Auswahl |
+| `ui/lobby/LobbyStage.ts` | 3D-Buehne im Startmenue: `CharacterRig` auf beleuchtetem Podest, eigene Frame-Schleife, im Match angehalten |
 
 ## Texturen (graphics/textures/)
 

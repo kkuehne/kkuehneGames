@@ -6,9 +6,20 @@ Zurueck zur [README](../README.md) · vorher: [01-starten.md](01-starten.md) · 
 
 Der Raum-Browser im Startmenue, die Raum-Metadaten, `GET /rooms` und der Weg zurueck ins Menue.
 
-Das Startmenue verbindet nicht mehr starr per `joinOrCreate`, sondern zeigt einen
-**Raum-Browser**. Name und Charakter stehen oben, darunter die laufenden Raeume
-und das Formular fuer einen eigenen Raum.
+Das Startmenue verbindet nicht mehr starr per `joinOrCreate`, sondern zeigt ein
+**3-Spalten-Dashboard** ohne Scrollen: links Name und Charakter, in der Mitte
+die drehbare Figur, rechts Raeume und Start.
+
+| Spalte | Inhalt |
+| --- | --- |
+| **Links** | Name, Skin-/Akzent-/Rucksack-Wahl (kompakt: Name und Rolle) und **eine** Info-Box mit Rolle, Spezialangriff, Abklingzeit und ungekuerzter Wirkung |
+| **Mitte** | `canvas#lobbyStage`: die eigene `CharacterRig` auf einem beleuchteten Podest, langsam drehend (`ui/lobby/LobbyStage.ts`). Laeuft nur, solange das Menue offen ist - im Match haelt die Frame-Schleife an |
+| **Rechts** | `Schnellstart`, Liste der laufenden Raeume, aufklappbares `+ Eigenen Raum oeffnen` |
+
+Die Buehne ist eine eigene kleine Three.js-Szene mit eigenem Renderer (Podest,
+drei Lichter, fuenf Rig-Batches): rund 5 Draw-Calls, und sie laesst sich mit
+`stop()` sofort stilllegen. Faellt WebGL aus, bleibt das Menue bedienbar und die
+Figur fehlt nur.
 
 | Bereich | Was er zeigt |
 | --- | --- |

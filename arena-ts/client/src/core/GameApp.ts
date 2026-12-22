@@ -287,7 +287,7 @@ export class GameApp {
     this.weaponViewSync.updateWeaponHud(hudDue);
     this.weaponViewSync.updateScope();
     this.weaponViewSync.updateMountState();
-    if (hudDue) this.ui.updateActionBar();
+    if (hudDue) this.ui.updateControlRow();
     this.localCombat.updateTrigger(delta);
     this.viewWeapon.update(delta);
 

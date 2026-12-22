@@ -1,9 +1,17 @@
 import * as THREE from 'three';
-import { DECAL_LIFETIME, MAX_DECALS, VfxManager } from './VfxManager.ts';
-import type { FlashLight } from './VfxManager.ts';
+import { VfxManager } from './VfxManager.ts';
 
 /**
- * ExplosionVfx - Teil von VfxManager (ausgelagert, gleiche Logik).
+ * ExplosionVfx - Teil des VfxManagers (aus VfxManager ausgelagert).
+ *
+ * Zwei Ebenen:
+ *
+ * 1. **Die Explosion selbst** (Feuerball und Schockwellen-Ring): ein
+ *    einzelnes, grosses Effektpaar mit eigener Lebenszeit. Das kommt selten -
+ *    dafuer lohnt kein Pool.
+ * 2. **Alles, was spritzt**: Truemmer, Funken, Gestein, Staub, Rauch. Das
+ *    laeuft ueber `ParticleBatch` - ein InstancedMesh je Art, damit nach einem
+ *    Gefecht nicht hunderte Einzel-Meshes in der Szene stehen.
  */
 export class ExplosionVfx {
   constructor(private readonly vfx: VfxManager) {}
@@ -51,62 +59,40 @@ export class ExplosionVfx {
 
     // Dunkle Rauchsaeulen steigen auf
     for (let index = 0; index < 5; index += 1) {
-      const material = new THREE.MeshBasicMaterial({
-        color: 0x2a2f38,
-        transparent: true,
-        opacity: 0.45,
-        depthWrite: false,
-      });
-      const geometry = new THREE.SphereGeometry(0.5, 12, 12);
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.set(
-        point.x + (Math.random() - 0.5) * radius * 0.9,
-        point.y + Math.random() * 0.6,
-        point.z + (Math.random() - 0.5) * radius * 0.9
-      );
-      this.vfx.scene.add(mesh);
-
-      this.vfx.puffs.push({
-        mesh,
-        material,
+      this.vfx.particles.spawn({
+        kind: 'smoke',
+        position: new THREE.Vector3(
+          point.x + (Math.random() - 0.5) * radius * 0.9,
+          point.y + Math.random() * 0.6,
+          point.z + (Math.random() - 0.5) * radius * 0.9
+        ),
         velocity: new THREE.Vector3(
           (Math.random() - 0.5) * 0.8,
           1.4 + Math.random(),
           (Math.random() - 0.5) * 0.8
         ),
-        life: 0,
-        maxLife: 1.3 + Math.random() * 0.5,
-        grow: 1.8 + Math.random() * 0.6,
-        baseOpacity: 0.45,
+        size: 0.5,
+        grow: 2.4,
+        life: 1.3 + Math.random() * 0.5,
+        color: 0x2a2f38,
+        drag: 1.2,
       });
     }
 
     // Helle Druckwolke direkt am Zentrum
     for (let index = 0; index < 3; index += 1) {
-      const material = new THREE.MeshBasicMaterial({
-        color: new THREE.Color(0xffd9a0).multiplyScalar(2.2),
-        transparent: true,
-        opacity: 0.7,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      const geometry = new THREE.SphereGeometry(0.3, 8, 8);
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.copy(point);
-      this.vfx.scene.add(mesh);
-
-      this.vfx.puffs.push({
-        mesh,
-        material,
+      this.vfx.particles.spawn({
+        kind: 'flash',
+        position: point.clone(),
         velocity: new THREE.Vector3(
           (Math.random() - 0.5) * 3,
           0.6 + Math.random(),
           (Math.random() - 0.5) * 3
         ),
-        life: 0,
-        maxLife: 0.5,
-        grow: 4,
-        baseOpacity: 0.7,
+        size: 0.3,
+        grow: 4.5,
+        life: 0.5,
+        color: new THREE.Color(0xffd9a0).multiplyScalar(2.2),
       });
     }
   }
@@ -121,33 +107,20 @@ export class ExplosionVfx {
   ): void {
     for (let index = 0; index < count; index += 1) {
       const size = 0.03 + Math.random() * 0.05;
-      const material = new THREE.MeshBasicMaterial({
-        // HDR: Funken sollen im Bloom kurz aufblitzen
-        color: new THREE.Color(color).multiplyScalar(2.4),
-        transparent: true,
-        opacity: 0.95,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      const geometry = new THREE.BoxGeometry(size, size, size * 2.2);
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.copy(point);
-
-      this.vfx.scene.add(mesh);
-      this.vfx.debris.push({
-        mesh,
+      this.vfx.particles.spawn({
+        kind: 'spark',
+        position: point.clone(),
         velocity: new THREE.Vector3(
           (Math.random() - 0.5) * speed * spread,
           Math.random() * speed * 0.9 + 1,
           (Math.random() - 0.5) * speed * spread
         ),
-        spin: new THREE.Vector3(
-          (Math.random() - 0.5) * 20,
-          (Math.random() - 0.5) * 20,
-          (Math.random() - 0.5) * 20
-        ),
-        life: 0,
-        maxLife: 0.28 + Math.random() * 0.4,
+        size,
+        life: 0.28 + Math.random() * 0.4,
+        // HDR: Funken sollen im Bloom kurz aufblitzen
+        color: new THREE.Color(color).multiplyScalar(2.4),
+        gravity: 16,
+        spin: (Math.random() - 0.5) * 20,
       });
     }
   }
@@ -155,39 +128,27 @@ export class ExplosionVfx {
   /** Hochgeschleuderte Erd- und Steinbrocken (Bodenschlag). */
   public spawnRocks(point: THREE.Vector3, radius: number, count: number): void {
     for (let index = 0; index < count; index += 1) {
-      const size = 0.1 + Math.random() * 0.22;
-      const material = new THREE.MeshStandardMaterial({
-        color: index % 3 === 0 ? 0x6b5a44 : 0x4a443c,
-        roughness: 0.95,
-        metalness: 0.1,
-      });
-      const geometry = new THREE.DodecahedronGeometry(size, 0);
-      const mesh = new THREE.Mesh(geometry, material);
-
       const angle = Math.random() * Math.PI * 2;
-      // Nicht im Zentrum: sonst steht der Werfer in seinem eigenen Geröll
+      // Nicht im Zentrum: sonst steht der Werfer in seinem eigenen Geroell
       const ring = radius * (0.4 + Math.random() * 0.55);
-      mesh.position.set(
-        point.x + Math.cos(angle) * ring,
-        point.y + 0.2 + Math.random() * 0.4,
-        point.z + Math.sin(angle) * ring
-      );
 
-      this.vfx.scene.add(mesh);
-      this.vfx.debris.push({
-        mesh,
+      this.vfx.particles.spawn({
+        kind: 'rock',
+        position: new THREE.Vector3(
+          point.x + Math.cos(angle) * ring,
+          point.y + 0.2 + Math.random() * 0.4,
+          point.z + Math.sin(angle) * ring
+        ),
         velocity: new THREE.Vector3(
           Math.cos(angle) * (3 + Math.random() * 5),
           5 + Math.random() * 5,
           Math.sin(angle) * (3 + Math.random() * 5)
         ),
-        spin: new THREE.Vector3(
-          (Math.random() - 0.5) * 9,
-          (Math.random() - 0.5) * 9,
-          (Math.random() - 0.5) * 9
-        ),
-        life: 0,
-        maxLife: 1.2 + Math.random() * 0.9,
+        size: 0.1 + Math.random() * 0.22,
+        life: 1.2 + Math.random() * 0.9,
+        color: index % 3 === 0 ? 0x6b5a44 : 0x4a443c,
+        gravity: 16,
+        spin: (Math.random() - 0.5) * 9,
       });
     }
   }
@@ -197,32 +158,24 @@ export class ExplosionVfx {
     for (let index = 0; index < count; index += 1) {
       const angle = Math.random() * Math.PI * 2;
       const ring = radius * (0.3 + Math.random() * 0.55);
-      const material = new THREE.MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity: 0.2,
-        depthWrite: false,
-      });
-      const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.35, 10, 10), material);
-      mesh.position.set(
-        point.x + Math.cos(angle) * ring,
-        point.y + 0.2 + Math.random() * 0.6,
-        point.z + Math.sin(angle) * ring
-      );
 
-      this.vfx.scene.add(mesh);
-      this.vfx.puffs.push({
-        mesh,
-        material,
+      this.vfx.particles.spawn({
+        kind: 'smoke',
+        position: new THREE.Vector3(
+          point.x + Math.cos(angle) * ring,
+          point.y + 0.2 + Math.random() * 0.6,
+          point.z + Math.sin(angle) * ring
+        ),
         velocity: new THREE.Vector3(
           Math.cos(angle) * (1.2 + Math.random() * 2.2),
           1.1 + Math.random() * 1.4,
           Math.sin(angle) * (1.2 + Math.random() * 2.2)
         ),
-        life: 0,
-        maxLife: 1 + Math.random() * 0.7,
-        grow: 2.2 + Math.random() * 1.1,
-        baseOpacity: 0.2,
+        size: 0.35,
+        grow: 3.2,
+        life: 1 + Math.random() * 0.7,
+        color,
+        drag: 1.2,
       });
     }
   }
@@ -230,163 +183,51 @@ export class ExplosionVfx {
   // --- Einschlag ----------------------------------------------------------
   public spawnDecal(point: THREE.Vector3, normal: THREE.Vector3): void {
     // Keine Doppel-Decals: 12 Schrotkugeln treffen oft dieselbe Stelle
-    for (const existing of this.vfx.decals) {
-      if (existing.position.distanceToSquared(point) < 0.06) return;
-    }
-
-    const group = new THREE.Group();
-
-    const hole = new THREE.Mesh(
-      new THREE.CircleGeometry(0.11, 12),
-      new THREE.MeshBasicMaterial({
-        color: 0x0b0d12,
-        transparent: true,
-        opacity: 0.85,
-        depthWrite: false,
-      })
-    );
-
-    const rim = new THREE.Mesh(
-      new THREE.RingGeometry(0.085, 0.125, 12),
-      new THREE.MeshBasicMaterial({
-        color: 0xffb066,
-        transparent: true,
-        opacity: 0.65,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      })
-    );
-
-    group.add(hole, rim);
-    group.position.copy(point).addScaledVector(normal, 0.02);
-
-    const facing = normal.lengthSq() > 1e-6 ? normal.clone().normalize() : new THREE.Vector3(0, 1, 0);
-    group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), facing);
-
-    this.vfx.scene.add(group);
-    this.vfx.decals.push({ group, age: 0, position: point.clone() });
-
-    if (this.vfx.decals.length > MAX_DECALS) {
-      const oldest = this.vfx.decals.shift();
-      if (oldest) this.vfx.disposeGroup(oldest.group);
-    }
+    if (this.vfx.decals.hasNear(point)) return;
+    this.vfx.decals.add(point, normal);
   }
 
   public spawnDebris(point: THREE.Vector3, normal: THREE.Vector3, kind: string): void {
     const color = kind === 'crate' ? 0x8a6a44 : 0x93a4bd;
 
     for (let index = 0; index < 6; index += 1) {
-      const size = 0.05 + Math.random() * 0.07;
-      const material = new THREE.MeshStandardMaterial({
-        color,
-        roughness: 0.7,
-        metalness: 0.2,
-      });
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), material);
-      mesh.position.copy(point).addScaledVector(normal, 0.05);
-
-      this.vfx.scene.add(mesh);
-      this.vfx.debris.push({
-        mesh,
+      this.vfx.particles.spawn({
+        kind: 'chunk',
+        position: point.clone().addScaledVector(normal, 0.05),
         velocity: new THREE.Vector3(
           normal.x * 2 + (Math.random() - 0.5) * 4,
           normal.y * 2 + 1.5 + Math.random() * 2.5,
           normal.z * 2 + (Math.random() - 0.5) * 4
         ),
-        spin: new THREE.Vector3(
-          (Math.random() - 0.5) * 12,
-          (Math.random() - 0.5) * 12,
-          (Math.random() - 0.5) * 12
-        ),
-        life: 0,
-        maxLife: 0.5 + Math.random() * 0.35,
+        size: 0.05 + Math.random() * 0.07,
+        life: 0.5 + Math.random() * 0.35,
+        color,
+        gravity: 16,
+        spin: (Math.random() - 0.5) * 12,
       });
     }
   }
 
   public spawnDust(point: THREE.Vector3, normal: THREE.Vector3): void {
     for (let index = 0; index < 3; index += 1) {
-      const material = new THREE.MeshBasicMaterial({
-        color: 0xbfc5cf,
-        transparent: true,
-        opacity: 0.3,
-        depthWrite: false,
-      });
-      const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), material);
-      mesh.position.copy(point).addScaledVector(normal, 0.08);
-
-      this.vfx.scene.add(mesh);
-      this.vfx.puffs.push({
-        mesh,
-        material,
+      this.vfx.particles.spawn({
+        kind: 'smoke',
+        position: point.clone().addScaledVector(normal, 0.08),
         velocity: new THREE.Vector3(
           normal.x * 1.6 + (Math.random() - 0.5) * 1.2,
           normal.y * 1.6 + 0.5 + Math.random(),
           normal.z * 1.6 + (Math.random() - 0.5) * 1.2
         ),
-        life: 0,
-        maxLife: 0.5 + Math.random() * 0.25,
-        grow: 2.4,
-        baseOpacity: 0.3,
+        size: 0.16,
+        grow: 3.4,
+        life: 0.5 + Math.random() * 0.25,
+        color: 0xbfc5cf,
+        drag: 1.2,
       });
     }
   }
 
-  // --- Update-Schleifen ---------------------------------------------------
-  public updateDecals(delta: number): void {
-    for (let index = this.vfx.decals.length - 1; index >= 0; index -= 1) {
-      const decal = this.vfx.decals[index]!;
-      decal.age += delta;
-
-      if (decal.age >= DECAL_LIFETIME) {
-        this.vfx.disposeGroup(decal.group);
-        this.vfx.decals.splice(index, 1);
-      }
-    }
-  }
-
-  public updateDebris(delta: number): void {
-    for (let index = this.vfx.debris.length - 1; index >= 0; index -= 1) {
-      const piece = this.vfx.debris[index]!;
-      piece.life += delta;
-
-      if (piece.life >= piece.maxLife) {
-        this.vfx.disposeMesh(piece.mesh);
-        this.vfx.debris.splice(index, 1);
-        continue;
-      }
-
-      piece.velocity.y -= 16 * delta;
-      piece.mesh.position.addScaledVector(piece.velocity, delta);
-      piece.mesh.rotation.x += piece.spin.x * delta;
-      piece.mesh.rotation.y += piece.spin.y * delta;
-      piece.mesh.rotation.z += piece.spin.z * delta;
-
-      const fade = 1 - piece.life / piece.maxLife;
-      piece.mesh.scale.setScalar(0.4 + fade * 0.6);
-    }
-  }
-
-  public updatePuffs(delta: number): void {
-    for (let index = this.vfx.puffs.length - 1; index >= 0; index -= 1) {
-      const puff = this.vfx.puffs[index]!;
-      puff.life += delta;
-
-      if (puff.life >= puff.maxLife) {
-        this.vfx.disposeMesh(puff.mesh);
-        this.vfx.puffs.splice(index, 1);
-        continue;
-      }
-
-      const progress = puff.life / puff.maxLife;
-      puff.mesh.position.addScaledVector(puff.velocity, delta);
-      puff.velocity.multiplyScalar(1 - delta * 1.2);
-      puff.mesh.scale.setScalar(1 + progress * puff.grow);
-      puff.material.opacity = puff.baseOpacity * (1 - progress);
-    }
-  }
-
+  // --- Update -------------------------------------------------------------
   public updateBlasts(delta: number): void {
     for (let index = this.vfx.blasts.length - 1; index >= 0; index -= 1) {
       const blast = this.vfx.blasts[index]!;

@@ -22,7 +22,6 @@
     "shared/terrain/FoliageGenerator.ts": 424,
     "client/src/audio/AudioManager.ts": 421,
     "client/src/building/BuildController.ts": 412,
-    "client/src/effects/ExplosionVfx.ts": 411,
     "server/src/ai/NavGrid.ts": 408,
     "client/src/weapons/mesh/SidearmMeshBuilder.ts": 408
   }

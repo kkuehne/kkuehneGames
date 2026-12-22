@@ -164,20 +164,18 @@ export class TeamVfx {
       depthWrite: false,
       side: THREE.DoubleSide,
     });
+    const group = new THREE.Group();
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.55, 24), material);
     ring.rotation.x = -Math.PI / 2;
-    ring.position.copy(point);
-    ring.position.y += 0.08;
-    this.vfx.scene.add(ring);
+    ring.position.y = 0.08;
+    group.add(ring);
+    group.position.copy(point);
 
-    this.vfx.puffs.push({
-      mesh: ring,
-      material,
-      velocity: new THREE.Vector3(0, 0.5, 0),
-      life: 0,
-      maxLife: 0.55,
-      grow: 2.4,
-      baseOpacity: 0.8,
+    // Ein einzelner Ring mit Lebenszeit: waechst, steigt leicht und verblasst
+    this.vfx.addTimed(group, 0.55, (node, progress) => {
+      node.scale.setScalar(1 + progress * 2.4);
+      node.position.y = point.y + progress * 0.28;
+      material.opacity = 0.8 * (1 - progress);
     });
   }
 }

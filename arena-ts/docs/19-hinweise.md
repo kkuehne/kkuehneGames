@@ -90,6 +90,18 @@ Figur, siehe
 [plan-batched-characters.md](plan-batched-characters.md). Mit
 `AUDIT_SHOT=pfad.png` legt dasselbe Lauf ein Bild ohne HUD ab.
 
+**Effekt-Teilchen gebuendelt (2026-12-22).** Nach Figuren, Waffen und
+Bauteilen blieb im Gefecht ein dicker Rest: Funken, Truemmer, Gestein, Staub,
+Rauch und Huelsen waren **je Teilchen** ein eigenes Mesh mit eigenem Material,
+und jedes Einschussloch war eine Gruppe aus zwei Meshes. Das Audit mit zwoelf
+Bots zeigte nach 30 s 243 Meshes in 131 Wurzelknoten - der Grossteil davon
+Effektmuell. Jetzt laeuft alles ueber `effects/ParticleBatch.ts` (je Art ein
+`InstancedMesh`: Rauch, Blitz, Funke, Truemmer, Gestein, Huelse) und
+`effects/DecalBatch.ts` (zwei `InstancedMesh` fuer Kreis und Rand). Dieselbe
+Messung danach: **153 Meshes in 43 Wurzelknoten, Median 124 statt 166 DC**
+(p95 164 statt 202). Was uebrig bleibt, sind Loot-Gegenstaende (Ring, Halo,
+Waffenmodell je Stueck) und die zwei bis drei Sprites je Figur.
+
 **Statische Schatten.** `RenderPipeline.refreshShadows()` fordert ein neues
 Standbild an; aufgerufen wird es nur bei Kartenstart, gebauten oder zerstörten
 Bauteilen, neuen Truhen, nachgeladenen Chunks und wenn das Schattenfenster

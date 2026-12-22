@@ -73,6 +73,9 @@ export class JoinOverlayFlow {
     this.overlay.skinRow.style.setProperty('--accent', accent.css);
     this.overlay.backpackRow.style.setProperty('--accent', accent.css);
     this.overlay.modeRow.style.setProperty('--accent', accent.css);
+
+    // Info-Box und 3D-Buehne zeigen denselben Stand wie die Chips
+    this.overlay.joinOverlayPanels.updateCharacterInfo();
   }
 
   public toggleCreateForm(): void {

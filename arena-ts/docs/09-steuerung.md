@@ -29,7 +29,13 @@ Tastenbelegung und der Wechsel zwischen Ego- und Aussenansicht.
 | **V** | Perspektive umschalten (First / Third Person) |
 | **T** | Endlosmodus an/aus (kein Rundentimer) |
 | **+ / -** | Bots live dazunehmen bzw. wegnehmen (0-24) |
+| **H** | Hilfe: die vollstaendige Tastenbelegung ein-/ausblenden |
 | **ESC** | Maus freigeben |
+
+Unten in der Mitte steht nur **eine** schmale Zeile mit sechs Tasten: Shift
+Sprint, C Liegen, V Sicht, Rechts Bauen, Mausrad Turbo und [H] Hilfe. Sie
+leuchtet mit, solange eine Taste wirkt. Alles Uebrige holt **H** - die Hilfe
+liegt als Karte in der Bildmitte (`ui/hud/HelpPanelWidget.ts`).
 
 ## Liegen und Ausdauer
 

@@ -21,6 +21,14 @@
 
         <section id="debugPanel" class="hud-card" aria-label="Debug und Match-Steuerung">
           <div id="fps" aria-live="off">60 FPS · 0 DC</div>
+          <!-- Technische Welt-Info: Verbindung, Karte, aktuelles Bauteil -->
+          <div id="worldInfo">
+            <span id="connection" class="dot offline"></span>
+            <span id="status">Verbinde …</span>
+          </div>
+          <p id="buildInfo" class="build-info">
+            Teil: <strong id="buildHintPiece">Wand</strong>
+          </p>
           <div class="debug-row">
             <span class="debug-label">Bots</span>
             <button id="botsMinus" class="debug-btn" type="button" aria-label="Weniger Bots">−</button>
@@ -112,7 +120,6 @@
         <section id="backpackPanel" class="panel">
           <h2>Rucksack</h2>
           <p id="backpackName">Munitions-Rucksack</p>
-          <p id="backpackPassive" class="weapon-hint">175 % Magazin</p>
           <div id="backpackCooldown">
             <kbd id="backpackKey">F</kbd>
             <span id="backpackCooldownLabel">bereit</span>
@@ -124,7 +131,6 @@
         <section id="skillPanel" class="panel">
           <h2>Spezialangriff</h2>
           <p id="skillHead"><span id="skillIcon">◎</span><span id="skillName">Taktik-Luftschlag</span></p>
-          <p id="skillDesc" class="weapon-hint">Bodenpunkt markieren, drei Raketen</p>
           <div id="skillCooldown">
             <kbd id="skillKey">Q</kbd>
             <span id="skillCooldownLabel">bereit</span>
@@ -150,24 +156,29 @@
 
       <!-- Bottom-Center: Bau-Zeile, kontextabhaengige Aktionsleiste, Status -->
       <div id="hudBottomCenter" class="hud-zone">
-        <!-- Kompakt: Vorschau/Einzelbau, Teilwahl, Turbo -->
-        <div id="buildHint" class="build-hint">
-          <span class="build-hint-item">Teil: <strong id="buildHintPiece">Wand</strong></span>
-          <span class="build-hint-sep">·</span>
-          <span class="build-hint-item"><kbd>Rechtsklick</kbd>Vorschau &amp; Bauen (loslassen)</span>
-          <span class="build-hint-sep">·</span>
-          <span class="build-hint-item"><kbd>Rechts</kbd>+<kbd>Mausrad</kbd>Teil wählen</span>
-          <span class="build-hint-sep">·</span>
-          <span class="build-hint-item"><kbd>Mausrad halten</kbd>Turbo-Bau</span>
+        <!-- Eine schmale Zeile: sechs Tasten, mehr nicht. [H] oeffnet die Hilfe -->
+        <div id="controlRow" class="control-row" role="group" aria-label="Steuerung">
+          <span class="control" data-control="sprint"><kbd>Shift</kbd>Sprint</span>
+          <span class="control-sep">·</span>
+          <span class="control" data-control="prone"><kbd>C</kbd>Liegen</span>
+          <span class="control-sep">·</span>
+          <span class="control" data-control="view"><kbd>V</kbd>Sicht</span>
+          <span class="control-sep">·</span>
+          <span class="control" data-control="build"><kbd>Rechts</kbd>Bauen</span>
+          <span class="control-sep">·</span>
+          <span class="control" data-control="turbo"><kbd>Mausrad</kbd>Turbo</span>
+          <span class="control-sep">·</span>
+          <button id="helpToggle" class="control control-help" type="button" aria-expanded="false">
+            <kbd>H</kbd>Hilfe
+          </button>
         </div>
+      </div>
 
-        <!-- Kontextabhaengige Aktionsleiste, wird von Hud.setActions() gefuellt -->
-        <div id="actionBar" class="action-bar"></div>
-
-        <section id="vitals">
-          <span id="connection" class="dot offline"></span>
-          <span id="status">Verbinde …</span>
-        </section>
+      <!-- Hilfe (H): die vollstaendige Belegung, Liste kommt aus HelpPanelWidget -->
+      <div id="helpPanel" class="help-panel hidden" role="dialog" aria-label="Steuerung">
+        <h2>Steuerung</h2>
+        <div id="helpList" class="help-list"></div>
+        <p class="help-foot">[H] schließt die Hilfe</p>
       </div>
 
       <!-- Interaktions-Zone: zentriert direkt unter dem Fadenkreuz -->
@@ -185,103 +196,124 @@
 
     <div id="scope" class="hidden"></div>
 
+    <!-- Startmenue: 3-Spalten-Dashboard, das ohne Scrollen auskommt.
+         Links Name + Charakter, in der Mitte die drehbare 3D-Figur,
+         rechts Schnellstart, laufende Raeume und der eigene Raum. -->
     <div id="joinOverlay">
-      <div class="join-box">
-        <h1>🎯 Arena TS</h1>
-        <p class="join-label">Wie heißt du?</p>
-        <input id="joinName" type="text" maxlength="16" autocomplete="off" placeholder="Spielername" />
+      <div class="lobby-shell">
+        <header class="lobby-title">
+          <h1>🎯 Arena TS</h1>
+          <span class="lobby-sub">Name, Figur, Raum</span>
+        </header>
 
-        <!-- Spielmodus und Team: wie im gewohnten Startmenue, oben ueber dem
-             Charakter. Der Modus gilt beim Oeffnen eines eigenen Raums, die
-             Team-Wahl im Teammodus. -->
-        <div class="join-look">
-          <p class="join-label small">Spielmodus</p>
-          <div id="modeChoices" class="choice-row" role="group" aria-label="Spielmodus"></div>
-          <div class="choice-line" id="teamChoiceLine">
-            <span class="choice-caption">Team</span>
-            <div id="teamChoices" class="choice-row tight" role="group" aria-label="Team"></div>
-          </div>
-          <p class="join-note">
-            Gilt beim Öffnen eines eigenen Raums - laufende Runden behalten ihren Modus.
-          </p>
+        <div class="lobby-grid">
+          <!-- Spalte 1: Name, Charakter, Rucksack, eine Info-Box -->
+          <section class="lobby-col lobby-col-left" aria-label="Charakter">
+            <label class="join-label small" for="joinName">Dein Name</label>
+            <input id="joinName" type="text" maxlength="16" autocomplete="off" placeholder="Spielername" />
+
+            <p class="join-label small">Charakter</p>
+            <div id="skinChoices" class="choice-row" role="group" aria-label="Skin"></div>
+
+            <div class="choice-line">
+              <span class="choice-caption">Akzent</span>
+              <div id="accentChoices" class="swatch-row" role="group" aria-label="Akzentfarbe"></div>
+            </div>
+
+            <div class="choice-line">
+              <span class="choice-caption">Rucksack</span>
+              <div id="backpackChoices" class="choice-row tight" role="group" aria-label="Rucksack"></div>
+            </div>
+
+            <!-- Eine einzige Info-Box, nie gekuerzt: Rolle, Spezialangriff, Wirkung -->
+            <div id="charInfo" class="char-info">
+              <p id="charMeta" class="char-meta"></p>
+              <p id="charInfoHead" class="char-info-head"></p>
+              <p id="charInfoText" class="char-info-text"></p>
+            </div>
+          </section>
+
+          <!-- Spalte 2: die drehbare Figur auf dem beleuchteten Podest -->
+          <section class="lobby-col lobby-col-stage" aria-label="3D-Vorschau">
+            <div class="stage-frame">
+              <canvas id="lobbyStage"></canvas>
+            </div>
+            <p id="stageCaption" class="stage-caption">Vorschau</p>
+          </section>
+
+          <!-- Spalte 3: Schnellstart, laufende Raeume, eigener Raum -->
+          <section class="lobby-col lobby-col-right" aria-label="Raeume">
+            <button id="joinButton">Schnellstart</button>
+
+            <div class="lobby-block">
+              <div class="lobby-head">
+                <p class="join-label small">Laufende Räume</p>
+                <button id="roomRefresh" class="lobby-refresh" type="button" title="Raumliste jetzt neu laden">
+                  ↻
+                </button>
+              </div>
+              <ul id="roomList" class="room-list" aria-label="Laufende Räume"></ul>
+              <p id="roomListEmpty" class="join-note hidden">
+                Kein offener Raum - Schnellstart öffnet einen.
+              </p>
+              <p id="roomListError" class="join-error hidden"></p>
+            </div>
+
+            <div class="lobby-block">
+              <button id="createRoomToggle" class="lobby-toggle" type="button" aria-expanded="false">
+                <span>+ Eigenen Raum öffnen</span><strong>▾</strong>
+              </button>
+
+              <div id="createRoomForm" class="create-room hidden">
+                <label class="join-label small" for="newRoomName">Raumname</label>
+                <input
+                  id="newRoomName"
+                  type="text"
+                  maxlength="28"
+                  autocomplete="off"
+                  placeholder="z. B. Kühnes Arena"
+                />
+
+                <!-- Modus und Team gelten genau hier: beim Oeffnen des Raums -->
+                <p class="join-label small">Spielmodus</p>
+                <div id="modeChoices" class="choice-row" role="group" aria-label="Spielmodus"></div>
+                <div class="choice-line" id="teamChoiceLine">
+                  <span class="choice-caption">Team</span>
+                  <div id="teamChoices" class="choice-row tight" role="group" aria-label="Team"></div>
+                </div>
+
+                <p class="join-label small">Rundenmodus</p>
+                <div id="newRoomRound" class="choice-row" role="group" aria-label="Rundenmodus"></div>
+
+                <button
+                  id="newRoomFriendly"
+                  class="lobby-toggle small"
+                  type="button"
+                  aria-pressed="false"
+                  title="Im Teammodus: Teamkameraden nehmen Schaden"
+                >
+                  <span>Friendly Fire</span><strong id="newRoomFriendlyState">aus</strong>
+                </button>
+
+                <label class="join-label small" for="newRoomPassword">Passwort (optional)</label>
+                <input
+                  id="newRoomPassword"
+                  type="password"
+                  maxlength="32"
+                  autocomplete="new-password"
+                  placeholder="leer = offener Raum"
+                />
+
+                <button id="createRoomButton" class="lobby-primary" type="button">
+                  Raum erstellen &amp; betreten
+                </button>
+              </div>
+            </div>
+
+            <p id="joinError" class="join-error"></p>
+            <p class="hint">Max. 16 Zeichen · wird gespeichert</p>
+          </section>
         </div>
-
-        <!-- Charakter-Auswahl: Skin, Akzentfarbe, Rucksack -->
-        <div class="join-look">
-          <p class="join-label small">Dein Charakter</p>
-          <div id="skinChoices" class="choice-row" role="group" aria-label="Skin"></div>
-          <div class="choice-line">
-            <span class="choice-caption">Akzent</span>
-            <div id="accentChoices" class="swatch-row" role="group" aria-label="Akzentfarbe"></div>
-          </div>
-          <div class="choice-line">
-            <span class="choice-caption">Rucksack</span>
-            <div id="backpackChoices" class="choice-row tight" role="group" aria-label="Rucksack"></div>
-          </div>
-        </div>
-
-        <!-- Lobby: laufende Räume, automatisch aktualisiert -->
-        <div class="join-look lobby-panel">
-          <div class="lobby-head">
-            <p class="join-label small">Laufende Räume</p>
-            <button id="roomRefresh" class="lobby-refresh" type="button" title="Raumliste jetzt neu laden">
-              ↻ Aktualisieren
-            </button>
-          </div>
-          <ul id="roomList" class="room-list" aria-label="Laufende Räume"></ul>
-          <p id="roomListEmpty" class="join-note hidden">
-            Kein offener Raum - öffne unten einen neuen oder nimm den Schnellstart.
-          </p>
-          <p id="roomListError" class="join-error hidden"></p>
-        </div>
-
-        <!-- Lobby: eigenen Raum öffnen -->
-        <div class="join-look lobby-panel">
-          <button id="createRoomToggle" class="lobby-toggle" type="button" aria-expanded="false">
-            <span>＋ Neuen Raum öffnen</span><strong>▾</strong>
-          </button>
-
-          <div id="createRoomForm" class="create-room hidden">
-            <label class="join-label small" for="newRoomName">Raumname</label>
-            <input
-              id="newRoomName"
-              type="text"
-              maxlength="28"
-              autocomplete="off"
-              placeholder="z. B. Kühnes Arena"
-            />
-
-            <p class="join-label small">Rundenmodus</p>
-            <div id="newRoomRound" class="choice-row" role="group" aria-label="Rundenmodus"></div>
-
-            <button
-              id="newRoomFriendly"
-              class="lobby-toggle small"
-              type="button"
-              aria-pressed="false"
-              title="Im Teammodus: Teamkameraden nehmen Schaden"
-            >
-              <span>Friendly Fire</span><strong id="newRoomFriendlyState">aus</strong>
-            </button>
-
-            <label class="join-label small" for="newRoomPassword">Passwort (optional)</label>
-            <input
-              id="newRoomPassword"
-              type="password"
-              maxlength="32"
-              autocomplete="new-password"
-              placeholder="leer = offener Raum"
-            />
-
-            <button id="createRoomButton" class="lobby-primary" type="button">
-              Raum erstellen &amp; betreten
-            </button>
-          </div>
-        </div>
-
-        <button id="joinButton">Schnellstart</button>
-        <p id="joinError" class="join-error"></p>
-        <p class="hint">Max. 16 Zeichen · wird gespeichert</p>
       </div>
 
       <!-- Passwort-Abfrage beim Beitritt in einen geschützten Raum -->

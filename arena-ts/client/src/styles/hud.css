@@ -92,7 +92,8 @@
   align-self: end;
   gap: 6px;
   width: 100%;
-  max-width: 520px;
+  /* Nur noch eine schmale Zeile - schmaler als die alten zwei Kaesten */
+  max-width: 460px;
 }
 
 /* --- Karten und Panels --------------------------------------------------- */
@@ -172,6 +173,42 @@
 
 #fps.low {
   color: #fca5a5;
+}
+
+/* Technische Welt-Info: bewusst klein und grau, direkt unter FPS / DC */
+#worldInfo {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 0 2px;
+  font-size: 0.58rem;
+  line-height: 1.3;
+  color: #7d90ad;
+}
+
+#status {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.build-info {
+  margin: 0;
+  padding: 0 2px;
+  font-size: 0.6rem;
+  color: #6f83a3;
+  letter-spacing: 0.01em;
+  transition: color 0.12s ease;
+}
+
+.build-info strong {
+  color: #a9bbd6;
+  font-weight: 700;
+}
+
+/* Solange gebaut wird, leuchtet nur die Zeile - kein zweiter Kasten */
+.build-info.active,
+.build-info.active strong {
+  color: #7ce7a4;
 }
 
 .debug-row {
@@ -293,7 +330,7 @@
   width: 100%;
   /* Platz fuer die Meter-Zahlen ueber den Markern - sonst schneidet die
      Kompassleiste die oberste Zeile ab. */
-  padding-top: 6px;
+  padding-top: 8px;
   filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.45));
 }
 
@@ -711,13 +748,6 @@
   font-weight: 700;
 }
 
-#backpackPanel #backpackPassive {
-  margin: 2px 0 6px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 #backpackCooldown {
   display: flex;
   align-items: center;
@@ -800,13 +830,6 @@
 }
 
 #skillName {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-#skillPanel #skillDesc {
-  margin: 2px 0 6px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -975,266 +998,156 @@
   transition: width 0.1s linear;
 }
 
-.weapon-hint {
-  font-size: 0.7rem;
-  color: #7d90ad;
-}
+/* --- Bottom-Center: die eine Tasten-Zeile ------------------------------- */
 
-/* Kompakte Bau-Zeile unter dem Fadenkreuz: rechts bauen, rechts + Rad wechseln */
-.build-hint {
+/**
+ * Sechs Tasten in einer Reihe: Sprint, Liegen, Sicht, Bauen, Turbo, Hilfe.
+ *
+ * Frueher lagen hier zwei Kaesten uebereinander (Bauanleitung + dynamische
+ * Aktionsleiste). Jetzt ist es eine schmale Leiste; die Taste leuchtet nur,
+ * solange sie wirkt. Alles Weitere oeffnet [H].
+ */
+.control-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
-  gap: 4px 7px;
-  width: 100%;
-  max-width: 520px;
-  padding: 5px 11px;
-  border-radius: 10px;
-  border: 1px solid rgba(90, 130, 190, 0.24);
-  background: rgba(8, 15, 27, 0.62);
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(8, 15, 27, 0.72);
+  border: 1px solid rgba(90, 130, 190, 0.26);
   backdrop-filter: blur(6px);
-  font-size: clamp(0.72rem, 0.68rem + 0.16vw, 0.82rem);
-  color: #a9bbd6;
-  transition:
-    border-color 0.12s ease,
-    color 0.12s ease;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
 }
 
-/* Solange gebaut wird, leuchtet die Zeile mit der Vorschau mit */
-.build-hint.active {
-  border-color: rgba(74, 222, 128, 0.55);
-  color: #d7f7e2;
-}
-
-.build-hint-item {
+.control {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  white-space: nowrap;
-}
-
-.build-hint-item strong {
-  color: #eaf2ff;
-  font-weight: 700;
-}
-
-.build-hint .build-hint-sep {
-  color: #566c8c;
-}
-
-.build-hint kbd {
+  gap: 4px;
   font-family: inherit;
-  font-size: 0.68rem;
+  font-size: clamp(0.66rem, 0.62rem + 0.14vw, 0.74rem);
+  color: #a9bbd6;
+  white-space: nowrap;
+  border: 0;
+  background: none;
+  padding: 0;
+  transition: color 0.12s ease;
+}
+
+.control kbd {
+  font-family: inherit;
+  font-size: 0.62rem;
   font-weight: 700;
   letter-spacing: 0.02em;
   color: #0b1220;
   background: linear-gradient(180deg, #e7f0ff, #b6cbea);
   border-radius: 5px;
-  padding: 1px 6px;
+  padding: 1px 5px;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.55),
-    0 2px 4px rgba(0, 0, 0, 0.35);
+    0 2px 4px rgba(0, 0, 0, 0.32);
+  transition: background 0.12s ease, box-shadow 0.12s ease;
 }
 
-.weapon-slots {
-  display: grid;
-  /* Fuenf Slots in einer Reihe - Spitzhacke plus vier Waffen-Slots */
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 4px;
-  margin-top: 7px;
-}
-
-/* Bau-Slots: drei Felder mit isometrischem Icon, aktiv hervorgehoben */
-.build-slots {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.build-slot {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  padding: 4px 4px 5px;
-  border-radius: 7px;
-  border: 1px solid rgba(90, 130, 190, 0.22);
-  background: rgba(10, 17, 30, 0.55);
-  transition:
-    border-color 0.12s ease,
-    background 0.12s ease;
-}
-
-.build-slot .slot-key {
-  font-size: 0.54rem;
-  font-weight: 700;
-  color: #71859f;
-  line-height: 1;
-}
-
-.build-slot .slot-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 0.6rem;
-  color: #a9bbd6;
-  line-height: 1.25;
-}
-
-.build-slot svg {
-  display: block;
-  width: 100%;
-  max-width: 38px;
-  height: 28px;
-}
-
-.build-slot.active {
-  border-color: rgba(74, 222, 128, 0.75);
-  background: rgba(24, 48, 36, 0.72);
-  box-shadow:
-    inset 0 0 0 1px rgba(74, 222, 128, 0.45),
-    0 0 10px rgba(74, 222, 128, 0.25);
-}
-
-.build-slot.active .slot-key {
-  color: #86efac;
-}
-
-.build-slot.active .slot-name {
-  color: #eaf7ee;
-}
-
-.weapon-slot {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-  padding: 3px 5px;
-  border-radius: 6px;
-  border: 1px solid rgba(90, 130, 190, 0.22);
-  background: rgba(10, 17, 30, 0.55);
-}
-
-.weapon-slot .slot-key {
-  font-size: 0.54rem;
-  font-weight: 700;
-  color: #71859f;
-  line-height: 1;
-}
-
-.weapon-slot .slot-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 0.6rem;
-  color: #a9bbd6;
-  line-height: 1.25;
-}
-
-.weapon-slot .slot-ammo {
-  font-size: 0.6rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: #e8eefc;
-  line-height: 1.2;
-}
-
-.weapon-slot .slot-reserve {
-  font-size: 0.54rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: #7dd3fc;
-  line-height: 1.1;
-}
-
-.weapon-slot.active {
-  border-color: rgba(56, 189, 248, 0.75);
-  background: rgba(30, 58, 84, 0.7);
-  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35);
-}
-
-.weapon-slot.active .slot-name,
-.weapon-slot.active .slot-key {
-  color: #7dd3fc;
-}
-
-.weapon-slot.locked {
-  opacity: 0.34;
-}
-
-/* --- Bottom-Center: Bau-Zeile, Aktionsleiste, Status -------------------- */
-
-.action-bar {
-  width: 100%;
-  max-width: 520px;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 5px 9px;
-  padding: 7px 11px;
-  border-radius: 12px;
-  background: rgba(8, 15, 27, 0.8);
-  border: 1px solid rgba(90, 130, 190, 0.3);
-  backdrop-filter: blur(6px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-}
-
-.action {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: clamp(0.78rem, 0.72rem + 0.2vw, 0.9rem);
-  color: #c7d5ea;
-  white-space: nowrap;
-}
-
-.action kbd {
-  font-family: inherit;
-  font-size: 0.76rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  color: #0b1220;
-  background: linear-gradient(180deg, #e7f0ff, #b6cbea);
-  border-radius: 6px;
-  padding: 2px 7px;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.55),
-    0 2px 4px rgba(0, 0, 0, 0.35);
-}
-
-.action.active {
+.control.active {
   color: #eaf6ff;
 }
 
-.action.active kbd {
+.control.active kbd {
   color: #04121f;
   background: linear-gradient(180deg, #7dd3fc, #38bdf8);
   box-shadow:
-    0 0 0 1px rgba(125, 211, 252, 0.8),
-    0 0 14px rgba(56, 189, 248, 0.65);
+    0 0 0 1px rgba(125, 211, 252, 0.75),
+    0 0 12px rgba(56, 189, 248, 0.55);
 }
 
-#vitals {
+.control-sep {
+  color: #3f5472;
+  font-size: 0.7rem;
+}
+
+/* Der Hilfe-Schalter liegt im HUD (pointer-events: none) - er muss klickbar sein */
+.control-help {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.control-help:hover {
+  color: #e8eefc;
+}
+
+/* --- Hilfe (H) ---------------------------------------------------------- */
+.help-panel {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 22;
+  width: min(430px, 92vw);
+  max-height: min(78vh, 520px);
+  overflow-y: auto;
+  padding: 14px 18px 12px;
+  border-radius: 14px;
+  background: rgba(8, 15, 27, 0.94);
+  border: 1px solid rgba(90, 130, 190, 0.35);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+  pointer-events: auto;
+}
+
+.help-panel.hidden {
+  display: none;
+}
+
+.help-panel h2 {
+  margin: 0 0 8px;
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #8ea6c9;
+}
+
+.help-list {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  padding: 0 4px;
-  font-size: 0.68rem;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.help-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 0.74rem;
+  line-height: 1.35;
+}
+
+.help-row dt {
+  flex: 0 0 104px;
+  font-weight: 700;
+  color: #dbe6f7;
+  font-variant-numeric: tabular-nums;
+}
+
+.help-row dd {
+  margin: 0;
   color: #9fb2cf;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
 }
 
-#status {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.help-foot {
+  margin: 10px 0 0;
+  font-size: 0.64rem;
+  color: #6f83a3;
+  text-align: right;
 }
 
+/* Punkt fuer Verbindung und Kartenstatus (oben links, siehe #worldInfo) */
 .dot {
   flex: 0 0 auto;
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
+  margin-top: 3px;
   border-radius: 50%;
   background: #64748b;
 }

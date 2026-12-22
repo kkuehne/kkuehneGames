@@ -28,14 +28,20 @@ import {
   roomModeLabel,
   type RoomListing,
 } from '@arena/shared/lobby/RoomLobby';
-
 import type { JoinOverlay, JoinSelection } from './JoinOverlay.ts';
+import { LobbyStage } from './lobby/LobbyStage.ts';
 
 
 /**
  * JoinOverlayView - Teil von JoinOverlay (ausgelagert, gleiche Logik).
+ *
+ * Dazu gehoert die 3D-Buehne: sie wird beim ersten Oeffnen gebaut, laeuft nur,
+ * solange das Startmenue sichtbar ist, und haelt im Match an.
  */
 export class JoinOverlayView {
+  private stage: LobbyStage | null = null;
+  private pendingLook: SkinConfig | null = null;
+
   constructor(private readonly overlay: JoinOverlay) {}
 
   /** Startmenue zeigen (auch nach "Raum verlassen") und Liste nachladen. */
@@ -44,6 +50,8 @@ export class JoinOverlayView {
     this.setError('');
     this.overlay.input.focus();
     this.overlay.input.select();
+    this.ensureStage();
+    this.stage?.start();
     void this.overlay.joinOverlayRooms.refreshRoomList();
     this.overlay.joinOverlayFlow.stopRefreshTimer();
     if (this.overlay.getAvailableRooms) {
@@ -53,8 +61,38 @@ export class JoinOverlayView {
 
   public hide(): void {
     this.overlay.root.classList.add('hidden');
+    // Im Match gibt es keine Buehne: Frame-Schleife aus, kein GPU-Takt
+    this.stage?.stop();
     this.overlay.joinOverlayFlow.stopRefreshTimer();
     this.overlay.joinOverlayFlow.closePasswordDialog();
+  }
+
+  /**
+   * Look an die 3D-Buehne geben.
+   *
+   * Die Buehne entsteht erst beim ersten `show()` - bis dahin wird der Look
+   * nur gemerkt und beim Aufbau nachgeholt.
+   */
+  public setLook(look: SkinConfig): void {
+    this.pendingLook = { ...look };
+    this.stage?.setLook(look);
+  }
+
+  /** Buehne beim ersten Anzeigen bauen (WebGL darf hier nicht werfen). */
+  private ensureStage(): void {
+    if (this.stage) return;
+
+    const canvas = document.getElementById('lobbyStage');
+    if (!(canvas instanceof HTMLCanvasElement)) return;
+
+    try {
+      this.stage = new LobbyStage(canvas);
+      if (this.pendingLook) this.stage.setLook(this.pendingLook);
+    } catch (error) {
+      // Ohne WebGL bleibt das Menue voll bedienbar, nur ohne Figur
+      console.warn('3D-Buehne nicht verfuegbar:', error);
+      canvas.classList.add('hidden');
+    }
   }
 
   /** Fehler beim Verbinden anzeigen (falsches Passwort, Server weg, ...). */

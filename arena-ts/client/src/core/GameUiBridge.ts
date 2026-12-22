@@ -6,7 +6,6 @@ import { normalizeTeamId } from '@arena/shared/teams/TeamConfig';
 import { getBotDifficulty } from '@arena/shared/ai/BotDifficulty';
 
 import type { CompassMarker } from '../ui/CompassHUD.ts';
-import type { ActionHint } from '../ui/Hud.ts';
 import type { MinimapPlayer } from '../map/Minimap.ts';
 
 import type { GameApp } from './GameApp.ts';
@@ -15,7 +14,7 @@ import type { GameApp } from './GameApp.ts';
  * GameUiBridge - alles, was der Frame ins HUD schreibt.
  *
  * Punkte-Liste, Schwierigkeit, Team-Punkte, Debug-Zustand, Rucksack- und [Q]-Zeile,
- * Minimap, Kompass, Aktionsleiste, Interaktions-Hinweis und die Klick-Overlays.
+ * Minimap, Kompass, Tasten-Zeile, Interaktions-Hinweis und die Klick-Overlays.
  * Aus GameApp.update ausgelagert: gleiche Logik, gleiche Taktung (12,5 Hz ueber
  * `hudDue`). Das Waffen-HUD bleibt in GameApp, weil dort im selben Durchlauf das
  * Ego-Waffenmodell, die Nachlade-Animation und der Ton mitlaufen.
@@ -199,52 +198,24 @@ export class GameUiBridge {
   }
 
   /**
-   * Aktionsleiste unten: zeigt die Tasten, die im aktuellen Zustand gelten.
-   * Waffenmodus und Baumodus haben bewusst unterschiedliche Belegungen.
+   * Die eine Tasten-Zeile unten.
+   *
+   * Sie zeigt immer dieselben sechs Tasten und hebt nur hervor, was gerade
+   * wirkt (Sprint, Liegen, Bauen, Turbo). Die vollstaendige Belegung steht in
+   * der Hilfe hinter [H] - dort ist Platz fuer Springen, Nachladen, Truhe,
+   * Zielfernrohr und den Spezialangriff.
    */
-  public updateActionBar(): void {
+  public updateControlRow(): void {
     const network = this.app.network;
     const me = network?.state?.players.get(network.sessionId ?? '');
     if (!me) return;
 
-    const stats = this.app.currentWeaponStats();
-    const hints: ActionHint[] = [
-      { keys: ['Shift'], label: 'Sprint', active: Boolean(this.app.input?.sprinting) },
-      { keys: ['C'], label: this.app.isProne ? 'Aufstehen' : 'Hinlegen', active: this.app.isProne },
-      { keys: ['Leertaste'], label: 'Springen' },
-      { keys: ['R'], label: 'Nachladen' },
-      { keys: ['V'], label: 'Perspektive' },
-      // Reines Maus-Bauen: rechts = Vorschau + Einzelbau, Mitte = Turbo
-      { keys: ['Rechtsklick'], label: 'Bauen (loslassen)', active: this.app.buildHeld },
-      { keys: ['Mausrad'], label: 'Turbo-Bau', active: Boolean(this.app.input?.turboHeld) },
-    ];
-
-    // Ablegen gibt es nur fuer Schusswaffen - die Spitzhacke bleibt im Gepaeck
-    if (!stats.melee) hints.push({ keys: ['G'], label: 'Waffe ablegen' });
-
-    if (stats.zoomFov > 0) {
-      hints.push({ keys: ['F'], label: 'Zielfernrohr', active: this.app.weaponViewSync.scoped });
-    }
-
-    if (stats.spinUpMs > 0) {
-      hints.push({ keys: ['F'], label: 'Vorwärmen', active: this.app.localCombat.spinHeld });
-    }
-
-    // Rucksack-Faehigkeit: F wirkt zusaetzlich zum Zielfernrohr/Vorwaermen
-    const backpack = this.app.ownBackpack();
-    if (hasActiveAbility(backpack.id)) {
-      const ready = Date.now() >= (me.abilityCooldownEndsAt ?? 0);
-      hints.push({ keys: ['F'], label: backpack.ability.label, active: ready });
-    } else if (backpack.hasGlider) {
-      hints.push({ keys: ['Leertaste'], label: 'Gleitschirm im Fall', active: this.app.body.gliding });
-    }
-
-    // Spezialangriff des Charakters: Q
-    const skill = skillForPlayer(me);
-    const skillReady = Date.now() >= (me.characterSkillCooldownUntil ?? 0);
-    hints.push({ keys: ['Q'], label: skill.label, active: skillReady });
-
-    this.app.hud.setActions(hints);
+    this.app.hud.setControlState({
+      sprinting: Boolean(this.app.input?.sprinting),
+      prone: this.app.isProne,
+      building: this.app.buildHeld,
+      turbo: Boolean(this.app.input?.turboHeld),
+    });
   }
 
   /** HUD-Zeile: Rucksack, Passiv-Bonus und [F]-Countdown. */

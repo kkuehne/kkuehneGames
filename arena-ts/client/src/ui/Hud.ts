@@ -14,86 +14,68 @@ import { requireElement } from './hud/dom.ts';
 import { StatusBarsWidget } from './hud/StatusBarsWidget.ts';
 import { InventoryBarWidget } from './hud/InventoryBarWidget.ts';
 import { TopMatchWidget } from './hud/TopMatchWidget.ts';
+import { ControlRowWidget } from './hud/ControlRowWidget.ts';
+import { HelpPanelWidget } from './hud/HelpPanelWidget.ts';
+import { WorldInfoWidget } from './hud/WorldInfoWidget.ts';
 
-import type { ActionHint, BuffState, DebugState, WeaponSlotInfo } from './hud/HudTypes.ts';
-export type { ActionHint, BuffState, DebugState, WeaponSlotInfo } from './hud/HudTypes.ts';
+import type { BuffState, DebugState, WeaponSlotInfo } from './hud/HudTypes.ts';
+import type { ControlState } from './hud/ControlRowWidget.ts';
+export type { BuffState, DebugState, WeaponSlotInfo } from './hud/HudTypes.ts';
+export type { ControlState } from './hud/ControlRowWidget.ts';
 
 /**
  * Hud - Koordinator fuer alles, was als DOM ueber der 3D-Szene liegt.
  *
  * Kennt keine Three.js-Objekte, nur Zahlen und Namen. Die Anzeige selbst
  * steckt in ui/hud/: StatusBarsWidget (HP, Schild, Ruestung, Ausdauer),
- * InventoryBarWidget (Waffen, Bau-Slots, Rucksack, Spezialangriff) und
- * TopMatchWidget (Scoreboard, Kill-Feed, Debug-Schalter, FPS).
+ * InventoryBarWidget (Waffen, Bau-Slots, Rucksack, Spezialangriff),
+ * TopMatchWidget (Scoreboard, Kill-Feed, Debug-Schalter, FPS),
+ * ControlRowWidget (die eine Tasten-Zeile unten), HelpPanelWidget ([H]) und
+ * WorldInfoWidget (Welt, Verbindung, Bauteil oben links).
  */
 export class Hud {
-  private readonly statusElement: HTMLElement;
-  private readonly connectionDot: HTMLElement;
   private readonly overlay: HTMLElement;
   private readonly overlayText: HTMLElement;
   private readonly overlayHint: HTMLElement;
   private readonly deathOverlay: HTMLElement;
   private readonly respawnCountdown: HTMLElement;
-  private readonly buildHint: HTMLElement;
-  private readonly buildHintPiece: HTMLElement;
-  /** Letzte Bau-Zeile - das DOM wird nur bei echter Aenderung angefasst */
-  private lastBuildHint = '';
-  private readonly actionBar: HTMLElement;
   private readonly interactHint: HTMLElement;
   private readonly pickupToast: HTMLElement;
   private pickupTimer = 0;
   private interactVisible = false;
   private readonly hitmarker: HTMLElement;
   private hitmarkerTimer = 0;
-  private lastActionSignature = '';
+
   /**
-   * Kompakte Bau-Zeile unten: `[Rechtsklick] Bauen: Wand · [Rechtsklick +
-   * Mausrad] Teil wechseln`.
+   * Aktuelles Bauteil der Bau-Vorschau - steht jetzt oben links unter
+   * FPS / DC (siehe WorldInfoWidget).
    *
    * `active` leuchtet die Zeile auf, solange gebaut wird. Geschrieben wird nur,
    * wenn sich Teil oder Zustand wirklich geaendert haben - die Methode laeuft
    * pro Frame.
    */
   public setBuildHint(pieceName: string, active = false): void {
-    const signature = `${pieceName}|${active ? 1 : 0}`;
-    if (signature === this.lastBuildHint) return;
-    this.lastBuildHint = signature;
-
-    if (this.buildHintPiece.textContent !== pieceName) {
-      this.buildHintPiece.textContent = pieceName;
-    }
-    this.buildHint.classList.toggle('active', active);
+    this.worldInfo.setBuildPiece(pieceName, active);
   }
+
   /**
-   * Aktionsleiste unten: zeigt je nach Modus die belegten Tasten.
-   * Baut das DOM nur neu, wenn sich wirklich etwas geaendert hat.
+   * Die eine Tasten-Zeile unten hervorheben (Sprint, Liegen, Bauen, Turbo).
+   * Alles andere ist fest und steht in der Hilfe hinter [H].
    */
-  public setActions(hints: ActionHint[]): void {
-    const signature = hints
-      .map((hint) => `${hint.keys.join('+')}|${hint.label}|${hint.active ? 1 : 0}`)
-      .join(';');
-    if (signature === this.lastActionSignature) return;
-    this.lastActionSignature = signature;
+  public setControlState(state: ControlState): void {
+    this.controlRow.setState(state);
+  }
 
-    this.actionBar.replaceChildren(
-      ...hints.map((hint) => {
-        const item = document.createElement('span');
-        item.className = 'action';
-        if (hint.active) item.classList.add('active');
+  /** [H]: Hilfe auf- oder zuklappen. */
+  public toggleHelp(): void {
+    this.controlRow.setHelpOpen(this.helpPanel.toggle());
+  }
 
-        for (const key of hint.keys) {
-          const chip = document.createElement('kbd');
-          chip.textContent = key;
-          item.append(chip);
-        }
-
-        const label = document.createElement('span');
-        label.textContent = hint.label;
-        item.append(label);
-
-        return item;
-      })
-    );
+  /** Hilfe schliessen (z. B. beim Verlassen des Raums). */
+  public closeHelp(): void {
+    if (!this.helpPanel.isOpen) return;
+    this.helpPanel.setOpen(false);
+    this.controlRow.setHelpOpen(false);
   }
   /** Hinweis "[E] Loot-Kiste öffnen" ein-/ausblenden. */
   public setInteractHint(text: string | null, key = 'E'): void {
@@ -144,11 +126,10 @@ export class Hud {
     }, 150);
   }
   public setStatus(text: string): void {
-    this.statusElement.textContent = text;
+    this.worldInfo.setStatus(text);
   }
   public setConnected(connected: boolean): void {
-    this.connectionDot.classList.toggle('online', connected);
-    this.connectionDot.classList.toggle('offline', !connected);
+    this.worldInfo.setConnected(connected);
   }
   public showOverlay(text: string, hint: string): void {
     this.overlayText.textContent = text;
@@ -170,25 +151,22 @@ export class Hud {
   }
 
   constructor() {
-    this.statusElement = requireElement('status');
-    this.connectionDot = requireElement('connection');
     this.overlay = requireElement('overlay');
     this.overlayText = requireElement('overlayText');
     this.overlayHint = requireElement('overlayHint');
     this.deathOverlay = requireElement('deathOverlay');
     this.respawnCountdown = requireElement('respawnCountdown');
-    this.buildHint = requireElement('buildHint');
-    this.buildHintPiece = requireElement('buildHintPiece');
-    this.actionBar = requireElement('actionBar');
     this.interactHint = requireElement('interactHint');
     this.pickupToast = requireElement('pickupToast');
     this.hitmarker = requireElement('hitmarker');
-
   }
 
   private readonly statusBars = new StatusBarsWidget();
   private readonly inventory = new InventoryBarWidget();
   private readonly topMatch = new TopMatchWidget();
+  private readonly worldInfo = new WorldInfoWidget();
+  private readonly controlRow = new ControlRowWidget(() => this.toggleHelp());
+  private readonly helpPanel = new HelpPanelWidget();
 
   /** Delegiert an StatusBarsWidget. */
   public setHealth(hp: number, maxHp: number = PLAYER.maxHp): void {

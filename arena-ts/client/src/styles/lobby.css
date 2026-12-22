@@ -1,0 +1,222 @@
+/* --- Start-Overlay: 3-Spalten-Dashboard -------------------------------- */
+#joinOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(10px, 2vh, 24px);
+  /* Kein Seiten-Scrollen: das Dashboard passt in jede uebliche Fensterhoehe */
+  overflow: hidden;
+  /* Deckend: das HUD dahinter soll im Startmenue nicht durchscheinen */
+  background: radial-gradient(900px 600px at 50% 30%, #1a3460, #04080f);
+}
+
+#joinOverlay.hidden {
+  display: none;
+}
+
+/* Alles, was im Startmenue zugeklappt ist, ist wirklich weg */
+#joinOverlay .hidden {
+  display: none;
+}
+
+.lobby-shell {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.4vh, 14px);
+  width: min(1180px, 100%);
+  /* Hoehe kommt aus dem Inhalt - so entstehen keine grossen Leerfelder */
+  max-height: 100%;
+  padding: clamp(12px, 1.8vh, 20px) clamp(14px, 1.6vw, 24px);
+  border-radius: 18px;
+  background: rgba(9, 15, 27, 0.94);
+  border: 1px solid rgba(90, 130, 190, 0.35);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+}
+
+.lobby-title {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex: 0 0 auto;
+}
+
+.lobby-title h1 {
+  margin: 0;
+  font-size: clamp(1.15rem, 1rem + 0.7vw, 1.6rem);
+  letter-spacing: 0.02em;
+}
+
+.lobby-sub {
+  font-size: 0.7rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #6f83a3;
+}
+
+/* Drei Spalten, feste Hoehe - die Mitte traegt die Buehne */
+.lobby-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 320px) minmax(240px, 1fr) minmax(280px, 340px);
+  gap: clamp(10px, 1.2vw, 18px);
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.lobby-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.lobby-col-left,
+.lobby-col-right {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(90, 130, 190, 0.24);
+  background: rgba(7, 12, 22, 0.6);
+  overflow: hidden;
+}
+
+/* Die rechte Spalte darf innen scrollen (viele Raeume), das Menue nicht */
+.lobby-col-right {
+  overflow-y: auto;
+}
+
+#joinName {
+  width: 100%;
+  font: inherit;
+  font-size: 0.95rem;
+  padding: 8px 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(90, 130, 190, 0.45);
+  background: #0d1626;
+  color: #e8eefc;
+  margin-bottom: 4px;
+}
+
+#joinName:focus {
+  outline: 2px solid #38bdf8;
+  outline-offset: 1px;
+}
+
+/* --- Buehne in der Mitte ------------------------------------------------ */
+.lobby-col-stage {
+  gap: 6px;
+  align-items: stretch;
+}
+
+.stage-frame {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 380px;
+  border-radius: 14px;
+  border: 1px solid rgba(90, 130, 190, 0.28);
+  background:
+    radial-gradient(120% 80% at 50% 100%, rgba(56, 189, 248, 0.14), transparent 60%),
+    linear-gradient(180deg, rgba(12, 22, 38, 0.9), rgba(5, 9, 16, 0.95));
+  overflow: hidden;
+}
+
+#lobbyStage {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#lobbyStage.hidden {
+  display: none;
+}
+
+.stage-caption {
+  margin: 0;
+  text-align: center;
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #7f93b3;
+}
+
+/* --- Charakter-Info: ein Kasten, nichts gekuerzt ------------------------ */
+.char-info {
+  margin-top: auto;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(90, 130, 190, 0.22);
+  background: rgba(12, 20, 34, 0.85);
+  text-align: left;
+}
+
+/* Rucksaecke: zwei Reihen statt vier gequetschter Karten */
+#backpackChoices {
+  flex-wrap: wrap;
+}
+
+#backpackChoices .look-chip {
+  flex: 1 1 46%;
+}
+
+.char-meta {
+  margin: 0 0 4px;
+  font-size: 0.6rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #6f83a3;
+}
+
+.char-info-head {
+  margin: 0 0 3px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--accent, #38bdf8) 70%, #ffffff);
+}
+
+.char-info-text {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: #9fb2cf;
+}
+
+/* --- Rechte Spalte: Schnellstart, Raeume, eigener Raum ------------------ */
+.lobby-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.lobby-col-right .room-list {
+  max-height: none;
+  flex: 1 1 auto;
+  overflow-y: auto;
+}
+
+#joinButton {
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid #38bdf8;
+  background: linear-gradient(180deg, #1e7ea8, #155e75);
+  color: #eaf6ff;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+#joinButton:hover {
+  background: linear-gradient(180deg, #2496c6, #186b85);
+}
+
+.lobby-col-right .join-note,
+.lobby-col-right .hint,
+.lobby-col-right .join-error {
+  margin: 0;
+}

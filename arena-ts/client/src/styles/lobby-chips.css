@@ -1,0 +1,345 @@
+/* --- Lobby-Bausteine: Chips, Swatches, Raeume, eigener Raum ------------- */
+
+.join-label {
+  margin: 0 0 6px;
+  color: #b6c8e2;
+  font-size: 0.86rem;
+}
+
+.join-label.small {
+  margin: 0 0 5px;
+  font-size: 0.66rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #7f93b3;
+}
+
+.join-note {
+  margin: 6px 0 0;
+  font-size: 0.66rem;
+  line-height: 1.35;
+  color: #6f83a3;
+}
+
+.join-error {
+  min-height: 1em;
+  margin: 4px 0 0;
+  color: #fca5a5;
+  font-size: 0.76rem;
+}
+
+.hint {
+  font-size: 0.64rem;
+  color: #6f83a3;
+}
+
+/* --- Auswahl-Reihen ----------------------------------------------------- */
+.choice-row {
+  display: flex;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+.choice-row.tight {
+  margin-bottom: 0;
+}
+
+.choice-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+/* Team-Wahl ohne Teammodus: sichtbar, aber nicht anklickbar */
+.choice-line.inactive {
+  opacity: 0.45;
+}
+
+.choice-line.inactive .look-chip {
+  cursor: not-allowed;
+}
+
+.choice-caption {
+  flex: 0 0 60px;
+  font-size: 0.62rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #7f93b3;
+}
+
+.swatch-row {
+  display: flex;
+  gap: 5px;
+}
+
+/* Kompakte Karten: Name und Rolle, mehr nicht (Info-Box darunter) */
+.look-chip {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(90, 130, 190, 0.32);
+  background: rgba(17, 26, 42, 0.9);
+  color: #cfdcf0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease, transform 120ms ease;
+}
+
+.look-chip strong {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.look-chip span {
+  font-size: 0.58rem;
+  color: #7f93b3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.look-chip:hover {
+  border-color: var(--accent, #38bdf8);
+  transform: translateY(-1px);
+}
+
+.look-chip.active {
+  border-color: var(--accent, #38bdf8);
+  background: rgba(30, 48, 76, 0.95);
+  box-shadow: inset 0 0 0 1px var(--accent, #38bdf8);
+}
+
+.look-chip:disabled {
+  pointer-events: none;
+}
+
+.accent-swatch {
+  width: 19px;
+  height: 19px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: radial-gradient(circle at 35% 30%, #ffffff33, transparent 55%), var(--accent, #38bdf8);
+  cursor: pointer;
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.accent-swatch:hover {
+  transform: scale(1.1);
+}
+
+.accent-swatch.active {
+  box-shadow: 0 0 0 2px #0b1220, 0 0 0 3px var(--accent, #38bdf8);
+}
+
+/* --- Raumliste ---------------------------------------------------------- */
+.lobby-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lobby-head .join-label.small {
+  margin: 0;
+}
+
+.lobby-refresh {
+  padding: 2px 7px;
+  border-radius: 7px;
+  border: 1px solid rgba(90, 130, 190, 0.35);
+  background: rgba(17, 26, 42, 0.9);
+  color: #b6c8e2;
+  font: inherit;
+  font-size: 0.68rem;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease;
+}
+
+.lobby-refresh:hover {
+  border-color: #38bdf8;
+  color: #e8eefc;
+}
+
+.lobby-refresh.busy {
+  opacity: 0.55;
+}
+
+.room-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 32px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+
+.room-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  border: 1px solid rgba(90, 130, 190, 0.28);
+  background: rgba(17, 26, 42, 0.9);
+}
+
+.room-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  text-align: left;
+}
+
+.room-name {
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.room-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.58rem;
+  color: #8ea6c9;
+}
+
+.room-badge {
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 0.54rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1px solid currentColor;
+}
+
+.room-badge.team {
+  color: #60a5fa;
+  background: rgba(59, 130, 246, 0.12);
+}
+
+.room-badge.ffa {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.1);
+}
+
+.room-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.room-lock {
+  font-size: 0.62rem;
+}
+
+.room-join {
+  flex: 0 0 auto;
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid #38bdf8;
+  background: linear-gradient(180deg, #1e7ea8, #155e75);
+  color: #eaf6ff;
+  font: inherit;
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.room-join:hover {
+  background: linear-gradient(180deg, #2496c6, #186b85);
+}
+
+/* --- Eigenen Raum oeffnen ----------------------------------------------- */
+.lobby-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(90, 130, 190, 0.32);
+  background: rgba(17, 26, 42, 0.9);
+  color: #cfdcf0;
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.lobby-toggle:hover {
+  border-color: #38bdf8;
+}
+
+.lobby-toggle.on {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.lobby-toggle.small {
+  margin-top: 2px;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.create-room {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(90, 130, 190, 0.22);
+  text-align: left;
+}
+
+.create-room input {
+  width: 100%;
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 5px 9px;
+  margin-bottom: 4px;
+  border-radius: 8px;
+  border: 1px solid rgba(90, 130, 190, 0.45);
+  background: #0d1626;
+  color: #e8eefc;
+}
+
+.create-room input:focus {
+  outline: 2px solid #38bdf8;
+  outline-offset: 1px;
+}
+
+.lobby-primary {
+  width: 100%;
+  padding: 8px 12px;
+  margin-top: 4px;
+  border-radius: 9px;
+  border: 1px solid #38bdf8;
+  background: linear-gradient(180deg, #1e7ea8, #155e75);
+  color: #eaf6ff;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lobby-primary:hover {
+  background: linear-gradient(180deg, #2496c6, #186b85);
+}

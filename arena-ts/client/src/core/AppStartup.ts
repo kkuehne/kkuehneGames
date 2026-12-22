@@ -41,6 +41,7 @@ export async function startApp(app: GameApp): Promise<void> {
     onToggleEndless: app.matchControls.toggleEndless,
     onAbility: app.inputActions.useAbility,
     onSkill: app.inputActions.useCharacterSkill,
+    onToggleHelp: () => app.hud.toggleHelp(),
   });
   app.input.setPitchLimits(CAMERA.firstPerson.pitchMin, CAMERA.firstPerson.pitchMax);
   app.hud.onOverlayClick(() => app.input?.requestLock());

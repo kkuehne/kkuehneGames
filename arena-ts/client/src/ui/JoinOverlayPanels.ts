@@ -55,17 +55,12 @@ export class JoinOverlayPanels {
       const role = document.createElement('span');
       role.textContent = skin.role;
 
-      // Spezialangriff auf der Karte: Name + ein Satz Wirkung (Q)
+      // Kompakt: nur Name und Rolle. Der Spezialangriff steht ungekuerzt in
+      // der Info-Box darunter - eine Quelle, kein abgeschnittener Fliesstext.
       const skill = SKILLS[skin.skill];
-      const skillLine = document.createElement('em');
-      skillLine.className = 'look-skill';
-      skillLine.textContent = `${skill.key} · ${skill.label}`;
-      const skillNote = document.createElement('span');
-      skillNote.className = 'look-skill-note';
-      skillNote.textContent = skill.description;
-      button.title = `${skin.tagline}\n${skill.label} (${skill.key}): ${skill.description}`;
+      button.title = `${skin.tagline}\n${skill.label} (${skill.key})`;
 
-      button.append(name, role, skillLine, skillNote);
+      button.append(name, role);
       button.addEventListener('click', () => {
         this.overlay.skinId = id;
         this.overlay.joinOverlayFlow.refresh();
@@ -124,6 +119,44 @@ export class JoinOverlayPanels {
       this.overlay.backpackButtons.set(id, button);
       this.overlay.backpackRow.append(button);
     }
+  }
+
+  /**
+   * Die eine Info-Box links: Rolle, Spezialangriff und seine Wirkung.
+   *
+   * Alles in einem Kasten und **ohne** Kuerzung - frueher stand die Wirkung
+   * zwei-zeilig abgeschnitten auf jeder Skin-Karte. Nebenbei geht der Look an
+   * die 3D-Buehne, die daraufhin ihre Figur neu baut.
+   */
+  public updateCharacterInfo(): void {
+    const skin = SKINS[this.overlay.skinId];
+    const skill = SKILLS[skin.skill];
+    const backpack = BACKPACKS[this.overlay.backpackId];
+    const seconds = Math.round(skill.cooldownMs / 1000);
+
+    const meta = document.getElementById('charMeta');
+    const head = document.getElementById('charInfoHead');
+    const text = document.getElementById('charInfoText');
+    const caption = document.getElementById('stageCaption');
+
+    if (meta) {
+      meta.textContent = `${skin.name} · ${skin.tagline} · ${backpack.name}: ${backpack.hint}`;
+    }
+    if (head) {
+      head.textContent = `${skill.key} · ${skill.label} · ${seconds} s Abklingzeit`;
+    }
+    if (text) {
+      text.textContent = skill.description;
+    }
+    if (caption) {
+      caption.textContent = `${skin.name} · ${skin.role}`;
+    }
+
+    this.overlay.joinOverlayView.setLook({
+      skinId: this.overlay.skinId,
+      accentColor: this.overlay.accentColor,
+      backpackId: this.overlay.backpackId,
+    });
   }
 
   /**

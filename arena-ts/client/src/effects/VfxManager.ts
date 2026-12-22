@@ -7,6 +7,8 @@ import { ExplosionVfx } from './ExplosionVfx.ts';
 import { SkillVfx } from './SkillVfx.ts';
 import { UltimateVfx } from './UltimateVfx.ts';
 import { TeamVfx } from './TeamVfx.ts';
+import { DecalBatch, MAX_DECALS } from './DecalBatch.ts';
+import { ParticleBatch } from './ParticleBatch.ts';
 
 /**
  * VfxManager - wuchtige 3D-Effekte fuer Einschlaege und Explosionen.
@@ -15,41 +17,13 @@ import { TeamVfx } from './TeamVfx.ts';
  * - 3D-Truemmer (rotierende Quader in der Farbe des Materials) plus Staubwolke
  * - Raketenexplosion: Lichtblitz, Feuerball, Schockwellen-Ring, dunkle Rauchsaeulen
  *
+ * Die kurzlebigen Teilchen (Truemmer, Funken, Staub, Rauch, Huelsen) und die
+ * Einschusslöcher laufen ueber `ParticleBatch` und `DecalBatch`: ein
+ * InstancedMesh je Art statt eines Meshes je Teilchen. Das ist der groesste
+ * Einzelposten der Draw-Calls im Gefecht.
+ *
  * Alles laeuft in einer Update-Schleife; keine Texturen, keine externen Assets.
  */
-
-export interface Decal {
-  group: THREE.Group;
-  age: number;
-  position: THREE.Vector3;
-}
-
-export interface Debris {
-  mesh: THREE.Mesh;
-  velocity: THREE.Vector3;
-  spin: THREE.Vector3;
-  life: number;
-  maxLife: number;
-}
-
-/** Eine leere Patronenhuelse (Maschinengewehr) mit Flug und Drall. */
-export interface Casing {
-  mesh: THREE.Mesh;
-  velocity: THREE.Vector3;
-  spin: THREE.Vector3;
-  life: number;
-  maxLife: number;
-}
-
-export interface Puff {
-  mesh: THREE.Mesh;
-  material: THREE.MeshBasicMaterial;
-  velocity: THREE.Vector3;
-  life: number;
-  maxLife: number;
-  grow: number;
-  baseOpacity: number;
-}
 
 export interface Blast {
   fireball: THREE.Mesh;
@@ -84,8 +58,7 @@ export interface FlashLight {
   peak: number;
 }
 
-export const DECAL_LIFETIME = 10;
-export const MAX_DECALS = 60;
+export { DECAL_LIFETIME, MAX_DECALS } from './DecalBatch.ts';
 export const FLASH_LIGHT_COUNT = 4;
 /** Gleichzeitig fliegende Huelsen (Dauerfeuer!) */
 export const MAX_CASINGS = 48;
@@ -108,10 +81,10 @@ export interface TimedEffect {
 }
 
 export class VfxManager {
-  public readonly decals: Decal[] = [];
-  public readonly debris: Debris[] = [];
-  public readonly casings: Casing[] = [];
-  public readonly puffs: Puff[] = [];
+  /** Einschussloecher: zwei InstancedMesh fuer alle Loecher */
+  public readonly decals: DecalBatch;
+  /** Truemmer, Funken, Staub, Rauch und Huelsen: ein InstancedMesh je Art */
+  public readonly particles: ParticleBatch;
   public readonly blasts: Blast[] = [];
   public readonly beams = new Set<RibbonTrail>();
   public readonly flashLights: FlashLight[] = [];
@@ -119,9 +92,6 @@ export class VfxManager {
   /** Laufende Spezialangriff-Effekte (Markierung, Raketen, Strahl, Schockwelle) */
   public readonly timed: TimedEffect[] = [];
   public packTime = 0;
-  /** Geometrie und Material der Huelsen werden geteilt, nicht je Schuss neu */
-  public casingGeometry: THREE.CylinderGeometry | null = null;
-  public casingMaterial: THREE.MeshStandardMaterial | null = null;
 
   public readonly weaponVfx = new WeaponVfx(this);
   public readonly explosionVfx = new ExplosionVfx(this);
@@ -226,6 +196,9 @@ export class VfxManager {
     public readonly scene: THREE.Scene,
     public readonly camera: THREE.Camera
   ) {
+    this.decals = new DecalBatch(scene, MAX_DECALS);
+    this.particles = new ParticleBatch(scene);
+
     for (let index = 0; index < FLASH_LIGHT_COUNT; index += 1) {
       const light = new THREE.PointLight(0xffffff, 0, 10, 2);
       light.castShadow = false;
@@ -235,10 +208,8 @@ export class VfxManager {
   }
 
   public update(delta: number): void {
-    this.explosionVfx.updateDecals(delta);
-    this.explosionVfx.updateDebris(delta);
-    this.weaponVfx.updateCasings(delta);
-    this.explosionVfx.updatePuffs(delta);
+    this.decals.update(delta);
+    this.particles.update(delta);
     this.explosionVfx.updateBlasts(delta);
     this.weaponVfx.updateFlashLights(delta);
     this.updateTimed(delta);
@@ -276,10 +247,8 @@ export class VfxManager {
   }
 
   public dispose(): void {
-    for (const decal of this.decals) this.disposeGroup(decal.group);
-    for (const piece of this.debris) this.disposeMesh(piece.mesh);
-    for (const casing of this.casings) this.scene.remove(casing.mesh);
-    for (const puff of this.puffs) this.disposeMesh(puff.mesh);
+    this.decals.dispose();
+    this.particles.dispose();
     for (const blast of this.blasts) {
       this.disposeMesh(blast.fireball);
       this.disposeMesh(blast.ring);
@@ -289,15 +258,7 @@ export class VfxManager {
     for (const effect of this.timed) this.disposeGroup(effect.group);
     this.timed.length = 0;
 
-    this.decals.length = 0;
-    this.debris.length = 0;
-    this.casings.length = 0;
-    this.puffs.length = 0;
     this.blasts.length = 0;
-    this.casingGeometry?.dispose();
-    this.casingMaterial?.dispose();
-    this.casingGeometry = null;
-    this.casingMaterial = null;
     for (const beam of this.beams) beam.dispose();
     this.beams.clear();
   }

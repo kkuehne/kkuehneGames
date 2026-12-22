@@ -1,6 +1,8 @@
 import { GameApp } from './core/GameApp.ts';
 import './style.css';
 import './styles/hud.css';
+import './styles/lobby.css';
+import './styles/lobby-chips.css';
 
 /**
  * Einstiegspunkt des Clients.

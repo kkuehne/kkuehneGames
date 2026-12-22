@@ -132,12 +132,12 @@ export const SKILLS: Record<SkillId, SkillDefinition> = {
   neon_shuriken_fan: {
     id: 'neon_shuriken_fan',
     key: 'Q',
-    label: 'Neon-Shuriken-Faecher',
+    label: 'Neon-Shuriken-Fächer',
     short: 'Shuriken',
     icon: '✳',
     role: 'Ninja',
     description:
-      'Ninja-Ausfallschritt und drei rasende Neon-Wurfsterne im engen Faecher: je 30 Schaden, durchschlagen eine Holzwand.',
+      'Ninja-Ausfallschritt und drei rasende Neon-Wurfsterne im engen Fächer: je 30 Schaden, durchschlagen eine Holzwand.',
     cooldownMs: 16_000,
     range: 46,
     radius: 0,

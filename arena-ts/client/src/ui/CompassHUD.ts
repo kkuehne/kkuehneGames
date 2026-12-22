@@ -165,7 +165,7 @@ export class CompassHUD {
     const available = host?.clientWidth ?? 0;
     const fallback = Math.min(560, Math.max(300, window.innerWidth * 0.46));
     const cssWidth = Math.max(260, Math.min(560, available > 0 ? available - 2 : fallback));
-    const cssHeight = 62;
+    const cssHeight = 72; // 72 statt 62: Labels sassen sonst ausserhalb des Canvas
 
     this.canvas.style.width = `${cssWidth}px`;
     this.canvas.style.height = `${cssHeight}px`;
