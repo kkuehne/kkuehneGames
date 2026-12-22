@@ -73,6 +73,13 @@ arena-ts/
 │       ├── core/GameLoop.ts    Frame-Takt, Delta-Klemme, FPS, HUD-Drosselung
 │       ├── core/GameNetworkBridge.ts  Server-Ereignis -> Handler
 │       ├── core/GameUiBridge.ts       HUD-Takt: Punkte, Karten, Overlays
+│       ├── core/InputActions.ts      Tastatur/Maus: Bauen, Abzug, Slots, Q/F
+│       ├── core/MatchControls.ts     Schwierigkeit, Bots, Endlos, FF, Respawn
+│       ├── core/CameraSync.ts        Kamera pro Frame (Scope-Schwanken, Ego-Modell)
+│       ├── core/RoomFlow.ts          Startmenue, Beitritt, Raum verlassen
+│       ├── core/StartupOptions.ts    URL-Optionen (?name=, ?bots=, ?seed= ...)
+│       ├── core/DebugHooks.ts        window.__arena fuer Browser-Pruefungen
+│       ├── core/weaponSlots.ts       Slot-Liste aus dem Schema lesen
 │       ├── core/network/       CombatEvents, MatchEvents, LootEvents,
 │       │                       SkillEvents, NetworkMessages (Ereignis-Typen)
 │       ├── core/CameraController.ts  Kamera, Trauma-Shake, FOV-Punch

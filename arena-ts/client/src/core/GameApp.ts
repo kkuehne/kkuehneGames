@@ -56,6 +56,7 @@ import { WeaponViewSync } from './WeaponViewSync.ts';
 import { InputController } from './InputController.ts';
 import { RoomFlow } from './RoomFlow.ts';
 import { CameraSync } from './CameraSync.ts';
+import { installDebugHooks } from './DebugHooks.ts';
 import { InputActions } from './InputActions.ts';
 import { MatchControls } from './MatchControls.ts';
 import { ProjectileSync } from '../entities/ProjectileSync.ts';
@@ -312,91 +313,7 @@ export class GameApp {
     this.buildPreview = new BuildPreview(this.scene);
 
     // Nur-Lese-Haken fuer automatisierte Pruefungen im Browser
-    (window as unknown as Record<string, unknown>).__arena = {
-      /** Das Ego-Waffenmodell - nur fuer optische Pruefungen (Winkel/Framing). */
-      viewWeapon: this.viewWeapon.group,
-      /** Szene und Kamera fuer Bildpruefungen (nur lesen). */
-      scene: this.scene,
-      camera: this.camera,
-      /** Sehr leichter Zustand fuer hochfrequente Pruefungen (keine Allokationen) */
-      metrics: () => ({
-        fov: this.camera.fov,
-        yaw: this.input?.yaw ?? 0,
-        pitch: this.input?.pitch ?? 0,
-        x: this.position.x,
-        y: this.position.y,
-        z: this.position.z,
-        grounded: this.grounded,
-        velocityY: this.velocityY,
-        gliding: this.gliding,
-      }),
-      snapshot: () => {
-        const physicsPosition = this.physics && this.character
-          ? this.physics.getCharacterPosition(this.character)
-          : null;
-
-        return {
-          x: this.position.x,
-          y: this.position.y,
-          z: this.position.z,
-          grounded: this.grounded,
-          mapSeed: this.worldSeed,
-          mapSize: this.map ? this.map.halfSize * 2 : 0,
-          round: this.network?.state?.round ?? 0,
-          roundEndsAt: this.network?.state?.roundEndsAt ?? 0,
-          roomId: this.network?.roomId ?? null,
-          building: this.buildHeld,
-          buildPiece: this.buildController.pieceType,
-          firstPerson: this.firstPerson,
-          hasCharacter: this.character !== null,
-          hasPhysics: this.physics !== null,
-          physicsY: physicsPosition?.feetY ?? null,
-          colliders: this.physics?.colliderCount ?? 0,
-          velocityY: this.velocityY,
-          fov: this.camera.fov,
-          yaw: this.input?.yaw ?? 0,
-          selfId: this.network?.sessionId ?? null,
-          shield: this.network?.state?.players.get(this.network.sessionId ?? '')?.shield ?? 0,
-          weaponMask:
-            this.network?.state?.players.get(this.network.sessionId ?? '')?.weaponMask ?? 0,
-          currentWeapon:
-            this.network?.state?.players.get(this.network.sessionId ?? '')?.currentWeaponId ?? '',
-          chests: this.network?.state?.chests
-            ? [...this.network.state.chests.values()].map((chest) => ({
-                id: chest.id,
-                x: chest.x,
-                y: chest.y,
-                z: chest.z,
-                opened: chest.isOpened,
-              }))
-            : [],
-          loot: this.network?.state?.loot
-            ? [...this.network.state.loot.values()].map((item) => ({
-                id: item.id,
-                kind: item.kind,
-                weaponId: item.weaponId,
-                x: item.x,
-                y: item.y,
-                z: item.z,
-              }))
-            : [],
-          // Nur fuer automatisierte Pruefungen (Zielen, Positionen)
-          players:
-            this.network?.state?.players
-              ? [...this.network.state.players.values()].map((player) => ({
-                  id: player.id,
-                  name: player.name,
-                  x: player.x,
-                  y: player.y,
-                  z: player.z,
-                  hp: player.hp,
-                  alive: player.alive,
-                  isBot: player.isBot,
-                }))
-              : [],
-        };
-      },
-    };
+    installDebugHooks(this);
   }
 
   public async start(): Promise<void> {
