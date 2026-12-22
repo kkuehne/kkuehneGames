@@ -20,14 +20,14 @@ export class CameraSync {
 
     const network = this.app.network;
     const me = network?.state?.players.get(network?.sessionId ?? '');
-    const supported = this.app.isProne || this.app.weaponMounted;
+    const supported = this.app.isProne || this.app.weaponViewSync.weaponMounted;
     const exhausted = isExhausted(me?.endurance ?? 100);
     const heavy = isHeavyWeapon(this.app.currentWeaponId());
 
     // Scope-Schwanken: freihaendige Sniper zittert im Zoom, ausgepowerte
     // schwere Waffen im Stehen deutlich staerker. Aufgelegt ist es weg.
     let scopeSway = 0;
-    if (this.app.scoped && !supported) {
+    if (this.app.weaponViewSync.scoped && !supported) {
       if (this.app.currentWeaponId() === 'sniper') {
         scopeSway = exhausted ? 2.2 : 1;
       } else if (heavy && exhausted) {
@@ -44,7 +44,7 @@ export class CameraSync {
       pitch: input.pitch,
       baseFov: this.app.firstPerson ? CAMERA.firstPerson.fov : CAMERA.fov,
       zoomFov: this.app.currentWeaponStats().zoomFov,
-      scoped: this.app.scoped,
+      scoped: this.app.weaponViewSync.scoped,
       eyeHeight: this.app.isProne ? MOVEMENT.prone.eyeHeight : CAMERA.firstPerson.eyeHeight,
       targetHeight: this.app.isProne ? 0.75 : CAMERA.targetHeight,
       scopeSway,

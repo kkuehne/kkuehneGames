@@ -22,6 +22,21 @@ import type { GameApp } from './GameApp.ts';
  * Eingabe und Spielverhalten, nicht Darstellung.
  */
 export class WeaponViewSync {
+  /** Zielfernrohr aktiv (nur Sniper, Egoperspektive und Shift) */
+  public scoped = false;
+
+  /** Stuetzt die aktuelle Waffe gerade auf? (Client-Messung fuer HUD/Optik) */
+  public weaponMounted = false;
+
+  /** Zuletzt gesehene Waffe - ein Wechsel bricht die Nachlade-Animation ab */
+  public lastWeaponId: WeaponId | null = null;
+
+  public wasReloading = false;
+  public wasOverheated = false;
+
+  /** 0 = steht, 1 = laeuft - fuer das Wippen der Waffe */
+  public moveSpeedRatio = 0;
+
   constructor(private readonly app: GameApp) {}
 
   /**
@@ -77,13 +92,13 @@ export class WeaponViewSync {
     const ammoRatio =
       stats.magazineSize > 0 ? Math.max(0, Math.min(1, me.ammo / stats.magazineSize)) : 0;
     this.app.viewWeapon.setAmmoRatio(ammoRatio);
-    this.app.viewWeapon.setMotion(this.app.moveSpeedRatio);
+    this.app.viewWeapon.setMotion(this.moveSpeedRatio);
     this.app.localEntity?.weapon.setAmmoRatio(ammoRatio);
-    this.app.localEntity?.weapon.setMotion(this.app.moveSpeedRatio);
+    this.app.localEntity?.weapon.setMotion(this.moveSpeedRatio);
 
     // Waffenwechsel bricht eine laufende Nachlade-Animation ab
-    if (this.app.lastWeaponId !== weaponId) {
-      this.app.lastWeaponId = weaponId;
+    if (this.lastWeaponId !== weaponId) {
+      this.lastWeaponId = weaponId;
       this.app.juice.cancelReload();
     }
 
@@ -97,22 +112,22 @@ export class WeaponViewSync {
     if (writeHud) this.app.hud.setShield(me.shield ?? 0, me.maxShield ?? 100);
 
     // Raketenwerfer: Sprengkopf nur mit geladener Patrone in der Muendung
-    if (this.app.wasReloading && !me.isReloading) {
+    if (this.wasReloading && !me.isReloading) {
       this.app.viewWeapon.reloadFinished();
       this.app.localEntity?.weapon.reloadFinished();
     }
-    if (!this.app.wasReloading && me.isReloading) {
+    if (!this.wasReloading && me.isReloading) {
       this.app.juice.startReload(stats.reloadTimeMs / 1000);
       this.app.audio.reload(weaponId);
     }
-    this.app.wasReloading = me.isReloading;
+    this.wasReloading = me.isReloading;
 
     const chambered = me.ammo > 0 && !me.isReloading;
     this.app.viewWeapon.setChambered(chambered);
     this.app.localEntity?.weapon.setChambered(chambered);
 
-    if (overheated && !this.app.wasOverheated) this.app.audio.hiss();
-    this.app.wasOverheated = overheated;
+    if (overheated && !this.wasOverheated) this.app.audio.hiss();
+    this.wasOverheated = overheated;
   }
 
   /** Zielfernrohr nur mit Sniper, in der Egoperspektive und auf Shift. */
@@ -125,9 +140,9 @@ export class WeaponViewSync {
 
     // Auch in der Aussenansicht, damit die Aktionsleiste nicht luegt
     const scoped = Boolean(me?.alive) && stats.zoomFov > 0 && aiming;
-    if (scoped === this.app.scoped) return;
+    if (scoped === this.scoped) return;
 
-    this.app.scoped = scoped;
+    this.scoped = scoped;
     this.app.hud.setScope(scoped);
     this.app.input?.setSensitivityScale(scoped ? 0.45 : 1);
   }
@@ -147,8 +162,8 @@ export class WeaponViewSync {
     let mounted = false;
     if (me?.alive) {
       if (this.app.isProne) {
-        mounted = isWeaponMounted({ weaponId, prone: true, zoomed: this.app.scoped });
-      } else if (this.app.scoped) {
+        mounted = isWeaponMounted({ weaponId, prone: true, zoomed: this.scoped });
+      } else if (this.scoped) {
         mounted = isWeaponMounted({
           weaponId,
           prone: false,
@@ -158,7 +173,7 @@ export class WeaponViewSync {
       }
     }
 
-    this.app.weaponMounted = mounted;
+    this.weaponMounted = mounted;
     this.app.hud.setWeaponMounted(mounted);
   }
 

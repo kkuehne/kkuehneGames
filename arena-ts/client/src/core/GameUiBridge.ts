@@ -223,11 +223,11 @@ export class GameUiBridge {
     if (!stats.melee) hints.push({ keys: ['G'], label: 'Waffe ablegen' });
 
     if (stats.zoomFov > 0) {
-      hints.push({ keys: ['F'], label: 'Zielfernrohr', active: this.app.scoped });
+      hints.push({ keys: ['F'], label: 'Zielfernrohr', active: this.app.weaponViewSync.scoped });
     }
 
     if (stats.spinUpMs > 0) {
-      hints.push({ keys: ['F'], label: 'Vorwärmen', active: this.app.spinHeld });
+      hints.push({ keys: ['F'], label: 'Vorwärmen', active: this.app.localCombat.spinHeld });
     }
 
     // Rucksack-Faehigkeit: F wirkt zusaetzlich zum Zielfernrohr/Vorwaermen

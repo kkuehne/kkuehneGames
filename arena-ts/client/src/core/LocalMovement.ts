@@ -106,7 +106,7 @@ export class LocalMovement {
 
       // Wippen der Waffe: weich zwischen Stehen und Laufen ueberblenden
       const moveTarget = length > 0 && this.app.grounded ? 1 : 0;
-      this.app.moveSpeedRatio += (moveTarget - this.app.moveSpeedRatio) * Math.min(1, delta * 8);
+      this.app.weaponViewSync.moveSpeedRatio += (moveTarget - this.app.weaponViewSync.moveSpeedRatio) * Math.min(1, delta * 8);
 
       // Leertaste im Liegen steht auf (und springt nicht sofort).
       if (this.app.isProne && input.jumpRequested) this.app.inputActions.setProne(false);

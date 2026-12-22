@@ -25,6 +25,16 @@ import type { GameApp } from '../core/GameApp.ts';
  * Aus GameApp ausgelagert: gleiche Logik, gleicher Aufruf pro Frame.
  */
 export class LocalCombat {
+  /** Letzter Schuss je Waffe - sonst blockiert die Sniper den Raketenstart */
+  public readonly lastShotAt = new Map<WeaponId, number>();
+
+  /** Shift waermt das Laufbuendel vor (Minigun) */
+  public spinHeld = false;
+
+  /** Drehwinkel und -tempo des Minigun-Laufbuendels */
+  public spinAngle = 0;
+  public spinSpeed = 0;
+
   constructor(private readonly app: GameApp) {}
 
   public shoot = (): void => {
@@ -43,9 +53,9 @@ export class LocalCombat {
     const stats = getWeaponStats(weaponId);
 
     const now = performance.now();
-    const lastShot = this.app.lastShotAt.get(weaponId) ?? 0;
+    const lastShot = this.lastShotAt.get(weaponId) ?? 0;
     if (now - lastShot < stats.fireRateMs) return;
-    this.app.lastShotAt.set(weaponId, now);
+    this.lastShotAt.set(weaponId, now);
 
     const cameraDirection = new THREE.Vector3();
     this.app.camera.getWorldDirection(cameraDirection);
@@ -62,7 +72,7 @@ export class LocalCombat {
       !stats.infiniteAmmo && me.ammo <= 0;
 
     // Der Server entscheidet, ob die Sniper mit Hüftschuss-Streuung fliegt
-    network.sendShoot(origin, direction, this.app.scoped);
+    network.sendShoot(origin, direction, this.app.weaponViewSync.scoped);
 
     // Leeres Magazin: Der Server startet das Nachladen oder meldet einen
     // Trockenklick - kein Schussgeräusch, kein Mündungsfeuer.
@@ -82,7 +92,7 @@ export class LocalCombat {
    * (-65 %). Ausgepowerte schwere Waffen schlagen dagegen staerker zurueck.
    */
   public recoilMultiplier(weaponId: WeaponId): number {
-    const supported = this.app.isProne || this.app.weaponMounted;
+    const supported = this.app.isProne || this.app.weaponViewSync.weaponMounted;
     const me = this.app.network?.state?.players.get(this.app.network?.sessionId ?? '');
     if (weaponId === 'lmg' && supported) return WEAPON_MOUNT.recoilMultiplier;
     if (isHeavyWeapon(weaponId) && !supported && isExhausted(me?.endurance ?? 100)) {
@@ -136,8 +146,8 @@ export class LocalCombat {
     const network = this.app.network;
     const me = network?.state?.players.get(network.sessionId ?? '');
     if (!me || !me.alive) {
-      if (this.app.spinHeld) {
-        this.app.spinHeld = false;
+      if (this.spinHeld) {
+        this.spinHeld = false;
         network?.sendSpin(false);
       }
       return;
@@ -150,8 +160,8 @@ export class LocalCombat {
     // Shift waermt die Minigun vor (Rechtsklick baut jetzt immer)
     const preSpin = stats.spinUpMs > 0 && Boolean(this.app.input?.aiming);
 
-    if (preSpin !== this.app.spinHeld) {
-      this.app.spinHeld = preSpin;
+    if (preSpin !== this.spinHeld) {
+      this.spinHeld = preSpin;
       network?.sendSpin(preSpin);
     }
 
@@ -159,19 +169,19 @@ export class LocalCombat {
 
     if (stats.spinUpMs > 0) {
       const targetSpeed = spinning ? 30 : 0;
-      this.app.spinSpeed += (targetSpeed - this.app.spinSpeed) * Math.min(1, delta * 9);
+      this.spinSpeed += (targetSpeed - this.spinSpeed) * Math.min(1, delta * 9);
     } else {
-      this.app.spinSpeed *= Math.exp(-10 * delta);
-      if (this.app.spinSpeed < 0.2) this.app.spinSpeed = 0;
+      this.spinSpeed *= Math.exp(-10 * delta);
+      if (this.spinSpeed < 0.2) this.spinSpeed = 0;
     }
 
-    this.app.spinAngle += this.app.spinSpeed * delta;
-    this.app.viewWeapon.setSpin(this.app.spinAngle);
+    this.spinAngle += this.spinSpeed * delta;
+    this.app.viewWeapon.setSpin(this.spinAngle);
 
     // Motordrehzahl: proportional zur Spin-Geschwindigkeit
     const motorActive =
       this.app.currentWeaponId() === 'minigun' && (trigger || preSpin) && !me.isOverheated;
-    this.app.audio.setMotor(Math.min(1, this.app.spinSpeed / 30), motorActive);
+    this.app.audio.setMotor(Math.min(1, this.spinSpeed / 30), motorActive);
 
     if (!trigger || !stats.automatic) return;
     this.shoot();

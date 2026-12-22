@@ -155,9 +155,6 @@ export class GameApp {
   /** Naechste Pruefung "stecke ich in einem Bauteil?" - performance.now() */
   public rescueCheckAt = 0;
 
-  /** Shift waermt das Laufbuendel vor (Minigun) */
-  public spinHeld = false;
-
   public network: NetworkManager | null = null;
 
   /** Startmenue mit Name, Charakter und Lobby-Browser */
@@ -178,26 +175,15 @@ export class GameApp {
   public readonly camera3d: CameraController;
   /** Physische Wucht des Waffenmodells in der Hand */
   public readonly juice: WeaponJuice;
-  /** Drehwinkel und -tempo des Minigun-Laufbuendels */
-  public spinAngle = 0;
-  public spinSpeed = 0;
-  public scoped = false;
   /** Liege-Stellung (Taste C) - der Server spiegelt sie ins Schema */
   public isProne = false;
-  /** Stuetzt die aktuelle Waffe gerade auf? (Client-Messung fuer HUD/Optik) */
-  public weaponMounted = false;
   /** Nach dem Aufstehen kurz gesperrt, damit Leertaste nicht sofort springt */
   public jumpBlockedUntil = 0;
   /** Leertaste war beim Aufstehen noch gehalten - erst loslassen, dann springen */
   public jumpLocked = false;
   public readonly audio = new AudioManager();
-  public wasOverheated = false;
-  public wasReloading = false;
-  public lastWeaponId: WeaponId | null = null;
   public lastYaw = 0;
   public lastPitch = 0;
-  /** 0 = steht, 1 = laeuft - fuer das Wippen der Waffe */
-  public moveSpeedRatio = 0;
 
   public localEntity: PlayerEntity | null = null;
 
@@ -237,8 +223,6 @@ export class GameApp {
   public glideRearmAt = 0;
   /** Hoechster Punkt seit dem Verlassen des Bodens (fuer die 3,5-m-Regel) */
   public airbornePeakY = 0;
-  /** Letzter Schuss je Waffe - sonst blockiert die Sniper den Raketenstart */
-  public readonly lastShotAt = new Map<WeaponId, number>();
   public sendAccumulator = 0;
   public wasLocked = false;
 
@@ -500,7 +484,7 @@ export class GameApp {
       this.lastYaw = input.yaw;
       this.lastPitch = input.pitch;
     }
-    this.juice.setMovement(this.moveSpeedRatio);
+    this.juice.setMovement(this.weaponViewSync.moveSpeedRatio);
     this.juice.update(delta);
     this.buildSync.updateBuilding(state, delta);
     this.buildSync.updateTurboBuild();

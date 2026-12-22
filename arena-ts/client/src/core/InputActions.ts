@@ -289,7 +289,7 @@ export class InputActions {
         input.sprinting &&
         !this.app.isProne &&
         canSprint(this.app.network?.state?.players.get(this.app.network.sessionId)?.endurance ?? 100),
-      zoom: this.app.scoped,
+      zoom: this.app.weaponViewSync.scoped,
     });
   }
 }

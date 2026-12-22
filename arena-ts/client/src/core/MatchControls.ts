@@ -73,7 +73,7 @@ export class MatchControls {
   /** Perspektive wechseln (Taste V). */
   public toggleView = (): void => {
     this.app.firstPerson = !this.app.firstPerson;
-    this.app.scoped = false;
+    this.app.weaponViewSync.scoped = false;
     this.app.hud.setScope(false);
     this.app.input?.setSensitivityScale(1);
     this.app.camera3d.reset();
