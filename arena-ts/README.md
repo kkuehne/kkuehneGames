@@ -146,6 +146,9 @@ Geometrie liegt bei den Buildern:
 | `entities/CharacterRigParts.ts` | Koerperteile (Becken, Torso, Schultern, Kopf, Rucksack, Beine, Arme) |
 | `entities/ProjectileEntity.ts` | Projektil-Optik: Spur, Flamme, Rauch, Lebenszyklus |
 | `entities/ProjectileMeshes.ts` | Meshes je Geschossart (Kugel, Leuchtspur, Shuriken, Plasma, Rakete) |
+| `graphics/FoliageBuilder.ts` | Aufbau der Pflanzen, Update, Dispose |
+| `graphics/FoliageGeometries.ts` | Geometrien und Material (Grasbuegel, Palmstamm, Wedel) |
+| `graphics/FoliageInstances.ts` | InstancedMesh-Aufbau je Pflanzengruppe |
 
 ## Dokumentation
 

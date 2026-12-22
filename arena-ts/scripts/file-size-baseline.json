@@ -14,7 +14,6 @@
     "shared/physics/PhysicsWorld.ts": 703,
     "shared/terrain/TerrainGenerator.ts": 679,
     "shared/customization/SkinConfig.ts": 545,
-    "client/src/graphics/FoliageBuilder.ts": 493,
     "server/src/weapons/WeaponInventory.ts": 485,
     "server/src/loot/LootManager.ts": 475,
     "server/src/building/BuildingSystem.ts": 459,

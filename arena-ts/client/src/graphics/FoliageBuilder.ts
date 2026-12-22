@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 
+import { FoliageGeometries } from './FoliageGeometries.ts';
+import { FoliageInstances } from './FoliageInstances.ts';
 import type { ArenaMap } from '@arena/shared/map/MapTemplates';
 import type { TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
 import { hashSeed, SeededRandom } from '@arena/shared/map/MapGenerator';
@@ -12,7 +14,7 @@ import { TALL_GRASS, type TallGrassZone } from '@arena/shared/world/WorldGenerat
 
 import { TextureFactory } from './TextureFactory.ts';
 
-const UP = new THREE.Vector3(0, 1, 0);
+export const UP = new THREE.Vector3(0, 1, 0);
 
 /**
  * FoliageBuilder - Baeume, Felsen und Grasbueschel der Landschaft.
@@ -30,13 +32,13 @@ const UP = new THREE.Vector3(0, 1, 0);
  * damit Schuesse und Bot-Wege zur Darstellung passen.
  */
 export class FoliageBuilder {
-  private readonly root = new THREE.Group();
-  private readonly geometries: THREE.BufferGeometry[] = [];
-  private readonly materials: THREE.Material[] = [];
-  private readonly meshes: THREE.InstancedMesh[] = [];
-  private colliderCount = 0;
+  public readonly root = new THREE.Group();
+  public readonly geometries: THREE.BufferGeometry[] = [];
+  public readonly materials: THREE.Material[] = [];
+  public readonly meshes: THREE.InstancedMesh[] = [];
+  public colliderCount = 0;
   /** Gemeinsame Wind-Zeit aller Gras-Materialien (Sekunden) */
-  private readonly windTime = { value: 0 };
+  public readonly windTime = { value: 0 };
 
   constructor(private readonly scene: THREE.Scene) {}
 
@@ -74,21 +76,21 @@ export class FoliageBuilder {
 
     const trunkGeometry = this.keep(new THREE.CylinderGeometry(0.5, 0.62, 1, 7, 1));
     const canopyGeometry = this.keep(new THREE.IcosahedronGeometry(0.5, 0));
-    const palmTrunkGeometry = this.palmTrunkGeometry();
-    const frondGeometry = this.frondGeometry();
+    const palmTrunkGeometry = this.foliageGeometries.palmTrunkGeometry();
+    const frondGeometry = this.foliageGeometries.frondGeometry();
     const rockGeometry = this.keep(new THREE.IcosahedronGeometry(0.5, 1));
     const grassGeometry = this.keep(new THREE.ConeGeometry(0.5, 1, 5, 1));
     const stemGeometry = this.keep(new THREE.CylinderGeometry(0.035, 0.05, 1, 4, 1));
     const bloomGeometry = this.keep(new THREE.IcosahedronGeometry(0.105, 0));
 
-    this.buildInstances('foliage-trunk', trunkGeometry, bark, groups.trunk, terrain, 'trunk');
-    this.buildInstances('foliage-canopy', canopyGeometry, leaf, groups.canopy, terrain, 'canopy');
-    this.buildInstances('foliage-palm-trunk', palmTrunkGeometry, bark, groups.palmTrunk, terrain, 'palmTrunk');
-    this.buildInstances('foliage-palm-frond', frondGeometry, frondMaterial, groups.palmFrond, terrain, 'frond');
-    this.buildInstances('foliage-rock', rockGeometry, rock, groups.rock, terrain, 'rock');
-    this.buildInstances('foliage-grass', grassGeometry, grass, groups.grass, terrain, 'grass');
-    this.buildInstances('foliage-flower-stem', stemGeometry, stem, groups.flowerStem, terrain, 'flowerStem');
-    this.buildInstances('foliage-flower-bloom', bloomGeometry, bloom, groups.flowerBloom, terrain, 'flowerBloom');
+    this.foliageInstances.buildInstances('foliage-trunk', trunkGeometry, bark, groups.trunk, terrain, 'trunk');
+    this.foliageInstances.buildInstances('foliage-canopy', canopyGeometry, leaf, groups.canopy, terrain, 'canopy');
+    this.foliageInstances.buildInstances('foliage-palm-trunk', palmTrunkGeometry, bark, groups.palmTrunk, terrain, 'palmTrunk');
+    this.foliageInstances.buildInstances('foliage-palm-frond', frondGeometry, frondMaterial, groups.palmFrond, terrain, 'frond');
+    this.foliageInstances.buildInstances('foliage-rock', rockGeometry, rock, groups.rock, terrain, 'rock');
+    this.foliageInstances.buildInstances('foliage-grass', grassGeometry, grass, groups.grass, terrain, 'grass');
+    this.foliageInstances.buildInstances('foliage-flower-stem', stemGeometry, stem, groups.flowerStem, terrain, 'flowerStem');
+    this.foliageInstances.buildInstances('foliage-flower-bloom', bloomGeometry, bloom, groups.flowerBloom, terrain, 'flowerBloom');
 
     for (const mesh of this.meshes) mesh.instanceMatrix.needsUpdate = true;
 
@@ -154,8 +156,8 @@ export class FoliageBuilder {
     if (items.length === 0) return;
 
     const mesh = new THREE.InstancedMesh(
-      this.crossedBladeGeometry(),
-      this.tallGrassMaterial(),
+      this.foliageGeometries.crossedBladeGeometry(),
+      this.foliageGeometries.tallGrassMaterial(),
       items.length
     );
     mesh.name = 'foliage-tall-grass';
@@ -203,276 +205,13 @@ export class FoliageBuilder {
     return this.meshes.reduce((sum, mesh) => sum + mesh.count, 0);
   }
 
-  // --- Intern ------------------------------------------------------------
-
-  /**
-   * Zwei gekreuzte Ebenen als ein Bueschel.
-   *
-   * Der Ursprung liegt am Boden (y = 0), die Spitze bei y = 1 - so skaliert
-   * die Instanz nur noch mit der gewuenschten Hoehe. Die Normalen zeigen nach
-   * oben, damit das Gras wie die Wiese darunter von der Sonne beleuchtet wird
-   * und nicht als dunkle Wand im Gegenlicht steht.
-   */
-  private crossedBladeGeometry(): THREE.BufferGeometry {
-    const geometry = new THREE.BufferGeometry();
-    const positions: number[] = [];
-    const uvs: number[] = [];
-    const normals: number[] = [];
-    const indices: number[] = [];
-    const half = 0.5;
-
-    for (const angle of [0, Math.PI / 2]) {
-      const cos = Math.cos(angle);
-      const sin = Math.sin(angle);
-      const base = positions.length / 3;
-
-      const corners: Array<[number, number]> = [
-        [-half, 0],
-        [half, 0],
-        [half, 1],
-        [-half, 1],
-      ];
-
-      for (const [x, y] of corners) {
-        positions.push(x * cos, y, x * sin);
-        normals.push(0, 1, 0);
-      }
-
-      uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
-      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-    }
-
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    geometry.setIndex(indices);
-
-    return this.keep(geometry);
-  }
-
-  /**
-   * Material der Grasbueschel mit Wind im Vertex-Shader.
-   *
-   * `onBeforeCompile` haengt nur ein paar Zeilen in den Standard-Shader: die
-   * Spitze (`position.y`) schwingt mit zwei ueberlagerten Sinuswellen, deren
-   * Phase aus der Instanzposition kommt. Dadurch bewegt sich jede Wiese
-   * leicht versetzt, ohne dass pro Frame eine Matrix angefasst wird. Die
-   * Uniform `uWindTime` ist ein geteiltes Objekt und wird in `update()`
-   * weitergedreht.
-   */
-  private tallGrassMaterial(): THREE.MeshStandardMaterial {
-    const material = new THREE.MeshStandardMaterial({
-      map: TextureFactory.tallGrassMap(),
-      alphaTest: 0.42,
-      side: THREE.DoubleSide,
-      roughness: 0.92,
-      metalness: 0,
-      // Gras soll im Schatten der Baeume nicht schwarz werden
-      emissive: new THREE.Color(0x0d2410),
-      emissiveIntensity: 0.35,
-    });
-
-    material.onBeforeCompile = (shader) => {
-      shader.uniforms.uWindTime = this.windTime;
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform float uWindTime;')
-        .replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
-          #ifdef USE_INSTANCING
-            vec2 windRoot = vec2(instanceMatrix[3].x, instanceMatrix[3].z);
-          #else
-            vec2 windRoot = vec2(0.0);
-          #endif
-          float windHeight = clamp(position.y, 0.0, 1.0);
-          float windPhase = uWindTime * 1.35 + windRoot.x * 0.32 + windRoot.y * 0.24;
-          float windSway = sin(windPhase) * 0.55 + sin(windPhase * 1.73 + 1.1) * 0.22;
-          transformed.x += windSway * 0.16 * windHeight * windHeight;
-          transformed.z += cos(windPhase * 0.77) * 0.11 * windHeight * windHeight;`
-        );
-    };
-    material.customProgramCacheKey = () => 'arena-tall-grass-wind';
-
-    this.materials.push(material);
-    return material;
-  }
-
-  /**
-   * Gebogener Palmenstamm.
-   *
-   * Die Roehre folgt einer Kurve von der Wurzel bis zur Krone; die Biegung
-   * liegt in +X und wird pro Instanz mit der Drehung mitgedreht. Eine
-   * Geometrie fuer alle Palmen, keine Skelette, keine Animation.
-   */
-  private palmTrunkGeometry(): THREE.BufferGeometry {
-    const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(0.03, 0.34, 0),
-      new THREE.Vector3(0.18, 0.7, 0),
-      new THREE.Vector3(0.45, 1, 0),
-    ]);
-    return this.keep(new THREE.TubeGeometry(curve, 10, 0.12, 6, false));
-  }
-
-  /** Gekruemmter, sich verjuengender Palmwedel (entlang +Z). */
-  private frondGeometry(): THREE.BufferGeometry {
-    const geometry = new THREE.PlaneGeometry(0.62, 2, 1, 6);
-    geometry.rotateX(-Math.PI / 2);
-    geometry.translate(0, 0, 1);
-
-    const position = geometry.getAttribute('position') as THREE.BufferAttribute;
-    for (let index = 0; index < position.count; index += 1) {
-      const z = position.getZ(index);
-      const t = THREE.MathUtils.clamp(z / 2, 0, 1);
-      position.setY(index, -0.42 * t * t);
-      position.setX(index, position.getX(index) * (1 - 0.55 * t));
-    }
-    position.needsUpdate = true;
-    geometry.computeVertexNormals();
-
-    return this.keep(geometry);
-  }
-
-  private buildInstances(
-    name: string,
-    geometry: THREE.BufferGeometry,
-    material: THREE.Material,
-    items: readonly FoliageInstance[],
-    terrain: TerrainGenerator,
-    part:
-      | 'trunk'
-      | 'canopy'
-      | 'palmTrunk'
-      | 'frond'
-      | 'rock'
-      | 'grass'
-      | 'flowerStem'
-      | 'flowerBloom'
-  ): void {
-    if (items.length === 0) return;
-
-    const mesh = new THREE.InstancedMesh(geometry, material, items.length);
-    mesh.name = name;
-    const floral = part === 'flowerStem' || part === 'flowerBloom';
-    mesh.castShadow = part !== 'grass' && !floral;
-    mesh.receiveShadow = part !== 'grass' && !floral;
-
-    const matrix = new THREE.Matrix4();
-    const quaternion = new THREE.Quaternion();
-    const position = new THREE.Vector3();
-    const scale = new THREE.Vector3();
-
-    let index = 0;
-    let canopyToggle = 0;
-    let frondToggle = 0;
-    let bloomToggle = 0;
-    const euler = new THREE.Euler();
-
-    for (const item of items) {
-      // `item.y` ist die absolute Standhoehe. Bei Gelaende-Pflanzen kommt sie
-      // aus `generateFoliage()`, bei Plateau-Pflanzen direkt aus der Arena -
-      // ein zweites Nachrechnen wuerde Palmen auf 12 m in den Boden setzen.
-      const ground = item.y;
-      quaternion.setFromAxisAngle(UP, THREE.MathUtils.degToRad(item.rotY));
-
-      switch (part) {
-        case 'trunk': {
-          position.set(item.x, ground + item.sy / 2, item.z);
-          scale.set(item.sx, item.sy, item.sz);
-          break;
-        }
-        case 'canopy': {
-          // Zwei Kronen je Baum: die untere breit, die obere schmaler.
-          const lower = canopyToggle % 2 === 0;
-          canopyToggle += 1;
-          const spread = lower ? 4.2 : 3.0;
-          const thickness = lower ? 0.34 : 0.26;
-          const lift = lower ? 0.66 : 0.92;
-          position.set(item.x, ground + item.sy * lift, item.z);
-          scale.set(item.sx * spread, item.sy * thickness, item.sz * spread);
-          break;
-        }
-        case 'palmTrunk': {
-          // Gebogener Stamm: die Geometrie waechst von y=0 nach oben und
-          // kippt dabei zur Seite. Die Standhoehe ist deshalb der Fuss.
-          position.set(item.x, ground, item.z);
-          scale.set(item.sx / 0.55, item.sy, item.sz / 0.55);
-          break;
-        }
-        case 'frond': {
-          const frond = frondToggle % 8;
-          frondToggle += 1;
-          const angle = THREE.MathUtils.degToRad(item.rotY) + (frond / 8) * Math.PI * 2;
-          const bend = 0.45 * (item.sx / 0.55);
-          const topX = item.x + Math.cos(THREE.MathUtils.degToRad(item.rotY)) * bend;
-          const topZ = item.z - Math.sin(THREE.MathUtils.degToRad(item.rotY)) * bend;
-          position.set(topX, ground + item.sy, topZ);
-          // Y dann X: erst um den Stamm drehen, dann die Wedel nach unten kippen
-          euler.set(-0.34 + (frond % 3) * 0.05, angle, 0, 'YXZ');
-          quaternion.setFromEuler(euler);
-          scale.set(1, 1, 1);
-          break;
-        }
-        case 'rock': {
-          // leicht eingesetzt: der Fels liegt auf, statt auf der Kuppe zu balancieren
-          position.set(item.x, ground + item.sy * 0.3, item.z);
-          scale.set(item.sx, item.sy, item.sz);
-          break;
-        }
-        case 'flowerStem': {
-          position.set(item.x, ground + item.sy / 2, item.z);
-          scale.set(item.sx * 1.4, item.sy, item.sz * 1.4);
-          break;
-        }
-        case 'flowerBloom': {
-          const bloom = bloomToggle % 5;
-          bloomToggle += 1;
-          const angle = THREE.MathUtils.degToRad(item.rotY) + (bloom / 5) * Math.PI * 2;
-          position.set(
-            item.x + Math.sin(angle) * (0.12 + (bloom % 2) * 0.1) * item.sx,
-            ground + item.sy * (0.82 + (bloom % 3) * 0.09),
-            item.z + Math.cos(angle) * (0.12 + (bloom % 2) * 0.1) * item.sz
-          );
-          scale.set(item.sx * 1.2, item.sx * 1.2, item.sz * 1.2);
-          if (item.color !== undefined) {
-            mesh.setColorAt(index, new THREE.Color(item.color));
-          }
-          break;
-        }
-        case 'grass': {
-          position.set(item.x, ground + item.sy / 2, item.z);
-          scale.set(item.sx, item.sy, item.sx);
-          break;
-        }
-        default: {
-          position.set(item.x, ground, item.z);
-          scale.set(1, 1, 1);
-          break;
-        }
-      }
-
-      matrix.compose(position, quaternion, scale);
-      mesh.setMatrixAt(index, matrix);
-      index += 1;
-    }
-
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-
-    mesh.count = index;
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.computeBoundingSphere();
-
-    this.root.add(mesh);
-    this.meshes.push(mesh);
-  }
-
-  private material(color: number, roughness: number, metalness: number): THREE.MeshStandardMaterial {
+  public material(color: number, roughness: number, metalness: number): THREE.MeshStandardMaterial {
     const material = new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading: true });
     this.materials.push(material);
     return material;
   }
 
-  private keep<T extends THREE.BufferGeometry>(geometry: T): T {
+  public keep<T extends THREE.BufferGeometry>(geometry: T): T {
     this.geometries.push(geometry);
     return geometry;
   }
@@ -490,4 +229,9 @@ export class FoliageBuilder {
     this.materials.length = 0;
     this.colliderCount = 0;
   }
+
+  private readonly foliageGeometries = new FoliageGeometries(this);
+  private readonly foliageInstances = new FoliageInstances(this);
+
+
 }
