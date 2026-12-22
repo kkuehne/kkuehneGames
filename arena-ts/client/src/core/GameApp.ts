@@ -1,8 +1,6 @@
 import * as THREE from 'three';
 
-import { PLAYER } from '@arena/shared/config/GameConfig';
 import { PhysicsWorld, type CharacterHandle } from '@arena/shared/physics/PhysicsWorld';
-import { explosionImpulseAt, EXPLOSION_FEEL } from '@arena/shared/physics/ExplosionImpulse';
 import type { Player } from '@arena/shared/schema/GameState';
 import { WorldSetup } from '../world/WorldSetup.ts';
 import { CompassHUD } from '../ui/CompassHUD.ts';
@@ -35,6 +33,7 @@ import { GameLoop } from './GameLoop.ts';
 import { GameNetworkBridge } from './GameNetworkBridge.ts';
 import { GameUiBridge } from './GameUiBridge.ts';
 import { LocalMovement } from './LocalMovement.ts';
+import { LocalPlayerSync } from './LocalPlayerSync.ts';
 import { WeaponViewSync } from './WeaponViewSync.ts';
 import { InputController } from './InputController.ts';
 import { RoomFlow } from './RoomFlow.ts';
@@ -264,7 +263,7 @@ export class GameApp {
       }
 
       if (entity.isLocal) {
-        this.syncLocalPlayer(entity, player);
+        this.localPlayerSync.sync(entity, player);
         // eigenes Namensschild in der Egoansicht ausblenden
         entity.setNameplateVisible(!this.firstPerson);
       } else {
@@ -359,67 +358,6 @@ export class GameApp {
     this.inputActions.sendState(delta);
   }
 
-  public syncLocalPlayer(entity: PlayerEntity, player: Player): void {
-    const wasAlive = entity.alive;
-
-    entity.setHealth(player.hp);
-    entity.setAlive(player.alive);
-    this.hud.setHealth(player.hp);
-
-    // In der Egoperspektive sieht man den eigenen Koerper nicht
-    entity.group.visible = player.alive && !this.firstPerson;
-    // Haltung kommt aus der lokalen Vorhersage, nicht aus dem Server-Echo
-    entity.setProne(this.isProne);
-
-    if (!wasAlive && player.alive) {
-      this.matchControls.applyRespawn(player.x, player.z, player.y);
-      // Respawn steht immer auf - der Server setzt die Haltung zurueck.
-      this.inputActions.setProne(false);
-    }
-    if (!player.alive && this.isProne) this.inputActions.setProne(false);
-
-    if (player.alive) {
-      this.hud.hideDeath();
-    } else {
-      const secondsLeft = Math.max(0, (player.respawnAt - Date.now()) / 1000);
-      this.hud.showDeath(secondsLeft);
-    }
-  }
-
-  /**
-   * Druckwelle auf die eigene Figur.
-   *
-   * Der Server meldet nur Ort und Radius; die Bewegung rechnet der Client -
-   * wie seine uebrige Bewegung - selbst. Dadurch fuehlt sich ein Rocket-Jump
-   * sofort an und nicht erst nach einem Netzwerk-Roundtrip.
-   */
-  public applyExplosionImpulse(
-    x: number,
-    y: number,
-    z: number,
-    radius: number,
-    power: number = EXPLOSION_FEEL.rocketPlayer
-  ): void {
-    const me = this.network?.state?.players.get(this.network.sessionId ?? '');
-    if (!me || !me.alive) return;
-
-    const impulse = explosionImpulseAt(
-      { x, y, z },
-      { x: this.position.x, y: this.position.y + PLAYER.eyeHeight * 0.5, z: this.position.z },
-      radius,
-      power,
-      { upBias: 0.85, minimumUp: 0.6 }
-    );
-
-    if (impulse.magnitude < 0.4) return;
-
-    this.velocityY += impulse.y;
-    this.knockX += impulse.x;
-    this.knockZ += impulse.z;
-    this.knockTime = Math.max(this.knockTime, 0.6);
-    this.grounded = false;
-  }
-
   public currentWeaponId(): WeaponId {
     const network = this.network;
     const me = network?.state?.players.get(network.sessionId ?? '');
@@ -454,6 +392,8 @@ export class GameApp {
   public readonly weaponViewSync = new WeaponViewSync(this);
 
   public readonly localMovement = new LocalMovement(this);
+
+  public readonly localPlayerSync = new LocalPlayerSync(this);
 
   public readonly buildSync = new BuildSync(this);
 

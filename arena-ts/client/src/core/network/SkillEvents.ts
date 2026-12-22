@@ -46,7 +46,7 @@ export class SkillEvents {
         const strength = Math.max(0, 1 - distance / 30);
         this.app.camera3d.addShake(0.5 + strength * 0.55);
         this.app.camera3d.quakeCamera(0.2 + strength * 0.5, 0.32);
-        this.app.applyExplosionImpulse(message.x, message.y, message.z, message.radius + 1.5);
+        this.app.localMovement.applyExplosionImpulse(message.x, message.y, message.z, message.radius + 1.5);
         return;
       }
 
@@ -63,7 +63,7 @@ export class SkillEvents {
 
         // Wer in der Welle steht, fliegt - der Werfer selbst nicht.
         if (message.byId !== this.app.network?.sessionId) {
-          this.app.applyExplosionImpulse(
+          this.app.localMovement.applyExplosionImpulse(
             to.x,
             to.y,
             to.z,

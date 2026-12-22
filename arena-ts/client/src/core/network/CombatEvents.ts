@@ -100,7 +100,7 @@ export class CombatEvents {
     this.app.minimap.addPing(message.x, message.z, true);
 
     // Eigener Wegstoss: Rakete vor die Fuesse = Rocket-Jump.
-    this.app.applyExplosionImpulse(message.x, message.y, message.z, message.radius);
+    this.app.localMovement.applyExplosionImpulse(message.x, message.y, message.z, message.radius);
   }
 
   public onProjectileImpact(message: ProjectileImpactMessage): void {

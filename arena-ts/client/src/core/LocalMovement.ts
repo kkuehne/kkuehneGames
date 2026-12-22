@@ -1,5 +1,6 @@
 import { PLAYER, WORLD } from '@arena/shared/config/GameConfig';
 import { clampToArena } from '@arena/shared/utils/ArenaMath';
+import { explosionImpulseAt, EXPLOSION_FEEL } from '@arena/shared/physics/ExplosionImpulse';
 import {
   MOVEMENT,
   isInWater,
@@ -24,6 +25,44 @@ import type { GameApp } from './GameApp.ts';
  */
 export class LocalMovement {
   constructor(private readonly app: GameApp) {}
+
+  /**
+   * Druckwelle auf die eigene Figur.
+   *
+   * Der Server meldet nur Ort und Radius; die Bewegung rechnet der Client -
+   * wie seine uebrige Bewegung - selbst. Dadurch fuehlt sich ein Rocket-Jump
+   * sofort an und nicht erst nach einem Netzwerk-Roundtrip.
+   */
+  public applyExplosionImpulse(
+    x: number,
+    y: number,
+    z: number,
+    radius: number,
+    power: number = EXPLOSION_FEEL.rocketPlayer
+  ): void {
+    const me = this.app.network?.state?.players.get(this.app.network.sessionId ?? '');
+    if (!me || !me.alive) return;
+
+    const impulse = explosionImpulseAt(
+      { x, y, z },
+      {
+        x: this.app.position.x,
+        y: this.app.position.y + PLAYER.eyeHeight * 0.5,
+        z: this.app.position.z,
+      },
+      radius,
+      power,
+      { upBias: 0.85, minimumUp: 0.6 }
+    );
+
+    if (impulse.magnitude < 0.4) return;
+
+    this.app.velocityY += impulse.y;
+    this.app.knockX += impulse.x;
+    this.app.knockZ += impulse.z;
+    this.app.knockTime = Math.max(this.app.knockTime, 0.6);
+    this.app.grounded = false;
+  }
 
   public update(delta: number): void {
     const entity = this.app.localEntity;
