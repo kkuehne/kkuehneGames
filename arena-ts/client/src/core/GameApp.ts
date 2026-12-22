@@ -1,4 +1,4 @@
-﻿import * as THREE from 'three';
+import * as THREE from 'three';
 
 import { CAMERA, NETWORK, PLAYER, WORLD } from '@arena/shared/config/GameConfig';
 import {
@@ -116,6 +116,7 @@ import {
 } from '@arena/shared/teams/TeamConfig';
 import { CameraController } from './CameraController.ts';
 import { GameLoop } from './GameLoop.ts';
+import { GameNetworkBridge } from './GameNetworkBridge.ts';
 import { InputController } from './InputController.ts';
 import { NetworkManager } from './NetworkManager.ts';
 
@@ -140,18 +141,7 @@ const FOG_FAR = 240;
  */
 const SHADOW_FOCUS_STEP = 40;
 
-/** Klartext fuer die Ablehnungsgruende des Servers (Statuszeile). */
-const BUILD_REJECTION_LABELS: Readonly<Record<string, string>> = {
-  'kein-halt': 'kein Halt - erst Boden, Gelaende oder Bauteil darunter',
-  'kein-platz': 'kein Platz - hier steht eine Figur',
-  belegt: 'Feld belegt',
-  ausserhalb: 'ausserhalb der Arena',
-  limit: 'Bauteil-Limit erreicht',
-  cooldown: 'zu schnell',
-  'runde-beendet': 'Runde beendet',
-  ungueltig: 'ungueltiges Feld',
-  'unbekannter-typ': 'unbekanntes Bauteil',
-};
+/** Klartext fuer die Ablehnungsgruende des Servers steht in `network/MatchEvents.ts`. */
 
 /**
  * GameApp - Orchestrierung.
@@ -163,7 +153,7 @@ const BUILD_REJECTION_LABELS: Readonly<Record<string, string>> = {
 export class GameApp {
   public readonly hud = new Hud();
   /** Siegerpodest zwischen zwei Runden (Top 3, 10 s) */
-  private readonly matchOverlay = new MatchEndOverlay();
+  public readonly matchOverlay = new MatchEndOverlay();
   /** Kompass-Leiste oben: Himmelsrichtungen, Mitspieler, Festungen */
   private readonly compass = new CompassHUD();
   public readonly scene = new THREE.Scene();
@@ -188,7 +178,7 @@ export class GameApp {
   /** Karte, aus der Welt, Physik, Minimap und Loot-Positionen kommen */
   private map: ArenaMap | null = null;
   private worldSeed = -1;
-  private readonly minimap = new Minimap();
+  public readonly minimap = new Minimap();
   /** Mittelpunkt des aktuellen Schattenfensters (x, z) - NaN = noch nie gesetzt */
   private readonly shadowFocus = new THREE.Vector2(Number.NaN, Number.NaN);
   /** true = die statische Schattenkarte muss im naechsten Frame neu gebacken werden */
@@ -209,16 +199,16 @@ export class GameApp {
   /** Shift waermt das Laufbuendel vor (Minigun) */
   private spinHeld = false;
 
-  private network: NetworkManager | null = null;
+  public network: NetworkManager | null = null;
   /** Startmenue mit Name, Charakter und Lobby-Browser */
   private joinOverlay: JoinOverlay | null = null;
   /** Wird aufgeloest, wenn der aktuelle Raum endet ("Raum verlassen", Abbruch) */
-  private endSession: (() => void) | null = null;
+  public endSession: (() => void) | null = null;
   /** `?name=` springt nur beim ersten Durchlauf direkt in einen Raum */
   private urlQuickStartUsed = false;
   private input: InputController | null = null;
 
-  private readonly entities = new Map<string, PlayerEntity>();
+  public readonly entities = new Map<string, PlayerEntity>();
   private readonly projectiles = new Map<string, ProjectileEntity>();
   /** Schusszaehler je Schuetze fuer den hellen MG-Tracer (jeder 3. Schuss) */
   private readonly lmgShotCounters = new Map<string, number>();
@@ -232,9 +222,9 @@ export class GameApp {
   private nearestWeaponLootId: string | null = null;
   /** 3D-Baender (Tracer, Kondensstreifen) - leben nach dem Projektil weiter */
   private readonly ribbons = new Set<RibbonTrail>();
-  private readonly vfx: VfxManager;
+  public readonly vfx: VfxManager;
   /** Rueckstoss, Druckwellen-Wackeln, FOV-Punch */
-  private readonly camera3d: CameraController;
+  public readonly camera3d: CameraController;
   /** Physische Wucht des Waffenmodells in der Hand */
   private readonly juice: WeaponJuice;
   /** Drehwinkel und -tempo des Minigun-Laufbuendels */
@@ -249,7 +239,7 @@ export class GameApp {
   private jumpBlockedUntil = 0;
   /** Leertaste war beim Aufstehen noch gehalten - erst loslassen, dann springen */
   private jumpLocked = false;
-  private readonly audio = new AudioManager();
+  public readonly audio = new AudioManager();
   private wasOverheated = false;
   private wasReloading = false;
   private lastWeaponId: WeaponId | null = null;
@@ -269,7 +259,7 @@ export class GameApp {
    */
   private joinChoice: { gameMode: GameModeId; team: TeamChoice } | null = null;
   private joinNoticeShown = false;
-  private readonly position = new THREE.Vector3();
+  public readonly position = new THREE.Vector3();
 
   private physics: PhysicsWorld | null = null;
   private character: CharacterHandle | null = null;
@@ -685,443 +675,19 @@ export class GameApp {
   }
 
   /**
+   * Zuordnung Server-Ereignis -> Handler (Combat/Match/Loot/Skill).
+   */
+  private readonly networkBridge = new GameNetworkBridge(this);
+
+  /**
    * Alle Server-Nachrichten anhaengen.
    *
    * Laeuft nach jedem Beitritt erneut: die Handler haengen am Raum-Objekt im
-   * `NetworkManager`, und nach "Raum verlassen" ist das ein neues.
+   * `NetworkManager`, und nach "Raum verlassen" ist das ein neues. Die Handler
+   * selbst liegen nach Domaene getrennt in `core/network/`.
    */
   private hookRoom(): void {
-    const network = this.network;
-    if (!network) return;
-
-    network.onHit((message) => {
-      const ownId = this.network?.sessionId;
-
-      // Hitmarker: nur wenn der Treffer von uns kommt
-      if (message.byId === ownId && message.id !== ownId) {
-        this.hud.showHitmarker(false);
-        this.audio.hit(false);
-      }
-
-      if (message.id !== ownId) return;
-      this.hud.setHealth(message.hp);
-      if (typeof message.shield === 'number') this.hud.setShield(message.shield);
-      this.hud.flashDamage();
-      // Bei einer Ursache (Sturz, Fass) steht der Klartext ohne "von"
-      const hitByPlayer =
-        message.byId.length > 0 && message.byId !== message.id;
-      this.hud.setStatus(
-        hitByPlayer ? `getroffen von ${message.byName}` : message.byName
-      );
-
-      // Treffer-Zucken an der Figur (in der Egoansicht unsichtbar, aber fuer
-      // Mitspieler und die Aussenansicht wichtig)
-      this.entities.get(message.id)?.flinch();
-    });
-
-    network.onEliminated((message) => {
-      // Nie "Unbekannt": fehlt der Name (alter Server), steht die Ursache da
-      const killer =
-        message.byName && message.byName.trim().length > 0 && message.byName !== 'Unbekannt'
-          ? message.byName
-          : 'Umweltschaden';
-      const byBot = killer.startsWith('[BOT]');
-      this.hud.pushKill(killer, message.name, byBot || message.name.startsWith('[BOT]'));
-
-      // Eigener Abschuss: roter Hitmarker
-      if (message.byId === this.network?.sessionId && message.id !== this.network?.sessionId) {
-        this.hud.showHitmarker(true);
-        this.audio.hit(true);
-      }
-
-      if (message.id === this.network?.sessionId) {
-        // Bei einer Umwelt-Ursache steht dort "Fallschaden" statt "von Fallschaden"
-        const killedByPlayer =
-          message.byId.length > 0 && message.byId !== message.id;
-        this.hud.setStatus(
-          killedByPlayer ? `eliminiert von ${killer}` : killer
-        );
-        this.hud.showDeath(message.respawnIn);
-      } else {
-        this.hud.setStatus(`${message.name} wurde von ${killer} eliminiert`);
-      }
-    });
-
-    network.onRespawned((message) => {
-      if (message.id !== this.network?.sessionId) return;
-      this.applyRespawn(message.x, message.z, message.y);
-      this.hud.setStatus('wieder im Spiel');
-    });
-
-    // Siegerehrung: Podest mit Top 3 und Countdown bis zur neuen Welt
-    network.onMatchEnded((message) => {
-      this.matchOverlay.show(message);
-      this.hud.setStatus(
-        `${message.winnerTitle || `${message.winner.name} gewinnt`} · ${message.winner.kills}/${
-          message.target
-        } - neue Welt in ${Math.round(message.durationMs / 1000)} s`
-      );
-    });
-
-    // Nach dem Reset: neue Welt, Punkte und HP zurueck
-    network.onMatchStarted((message) => {
-      this.matchOverlay.hide();
-      this.hud.hideDeath();
-      this.hud.setStatus(`Neue Welt wird geladen · Runde ${message.round}`);
-    });
-
-    network.onLeave(() => {
-      this.hud.setConnected(false);
-      this.hud.setStatus('Verbindung getrennt');
-      // Zurueck ins Startmenue: `playLoop` baut nach dieser Meldung den
-      // Lobby-Browser auf. Der Raum hat uns verlassen ("Raum verlassen",
-      // Server zu, Kick) - in allen Faellen derselbe Weg.
-      this.endSession?.();
-    });
-
-    network.onBuildRejected((message) => {
-      const label = BUILD_REJECTION_LABELS[message.reason] ?? message.reason;
-      this.hud.setStatus(`Bauen abgelehnt: ${label}`);
-    });
-
-    network.onExplosion((message) => {
-      const distance = Math.hypot(
-        message.x - this.position.x,
-        message.y - (this.position.y + PLAYER.eyeHeight),
-        message.z - this.position.z
-      );
-
-      this.camera3d.onExplosion(distance);
-      this.vfx.explosion(new THREE.Vector3(message.x, message.y, message.z), message.radius);
-      // Explosionen sind auf der Minimap ein dicker Ring
-      this.minimap.addPing(message.x, message.z, true);
-
-      // Eigener Wegstoss: Rakete vor die Fuesse = Rocket-Jump.
-      this.applyExplosionImpulse(message.x, message.y, message.z, message.radius);
-    });
-
-    network.onProjectileImpact((message) => {
-      const point = new THREE.Vector3(message.x, message.y, message.z);
-
-      // Decals, Truemmer und Staub an Bauteilen, Kisten und Boden
-      this.vfx.impact(
-        point,
-        new THREE.Vector3(message.nx ?? 0, message.ny ?? 0, message.nz ?? 0).normalize(),
-        message.kind
-      );
-
-      // Sniper: Strahl vom Lauf bis zum Einschlag
-      if (message.weaponId === 'sniper') {
-        const shooter = this.network?.state?.players.get(message.byId);
-        if (shooter) {
-          this.vfx.beam(
-            new THREE.Vector3(shooter.x, shooter.y + PLAYER.eyeHeight, shooter.z),
-            point
-          );
-        }
-      }
-    });
-
-    network.onDifficultyChanged((message) => {
-      this.hud.setDifficulty(message.name);
-      this.hud.setStatus(`KI-Schwierigkeit: ${message.name}`);
-    });
-
-    network.onBotsChanged((message) => {
-      this.hud.setStatus(`${message.count} Bots im Spiel`);
-    });
-
-    network.onRoundModeChanged((message) => {
-      this.hud.setStatus(
-        message.endless ? 'Endlosmodus: kein Zeitlimit' : 'Rundentimer läuft wieder'
-      );
-    });
-
-    network.onFriendlyFireChanged((message) => {
-      this.hud.setStatus(
-        message.friendlyFire
-          ? 'Friendly Fire an - Teamkameraden nehmen Schaden'
-          : 'Friendly Fire aus - Freundschutz aktiv'
-      );
-    });
-
-    network.onDryFire((message) => {
-      this.audio.dryFire();
-      this.hud.showNoAmmo();
-      this.hud.setStatus(`${getWeaponStats(message.weaponId).name}: KEINE MUNITION!`);
-    });
-
-    network.onWeaponAutoSwitched((message) => {
-      this.hud.setStatus(`Keine Munition - gewechselt zu ${getWeaponStats(message.weaponId).name}`);
-    });
-
-    // Neue Runde: die Welt baut sich im naechsten Frame ueber den neuen Seed neu auf
-    network.onRoundStarted((message) => {
-      this.matchOverlay.hide();
-      this.hud.hideDeath();
-      this.hud.setStatus(`Neue Karte · Runde ${message.round}`);
-    });
-
-    // Mechanik der Mitspieler: Schlitten, Pumpe, Muendungsfeuer
-    network.onWeaponFired((message) => {
-      // Schuss-Ping auf der Minimap - fuer alle, auch fuer den eigenen Schuss
-      const shooter = this.network?.state?.players.get(message.id);
-      if (shooter) this.minimap.addPing(shooter.x, shooter.z);
-
-      if (message.id === this.network?.sessionId) return;
-
-      const entity = this.entities.get(message.id);
-      if (!entity) return;
-
-      entity.weapon.onShot();
-      if (getWeaponStats(message.weaponId).melee) return;
-      const point = entity.weapon.muzzleWorldPosition(new THREE.Vector3());
-
-      if (message.weaponId === 'lmg') {
-        const direction = new THREE.Vector3(0, 0, -1).applyQuaternion(entity.group.quaternion);
-        this.vfx.lmgMuzzleBlast(point, direction);
-        return;
-      }
-
-      this.vfx.muzzleFlash(
-        point,
-        muzzleFlashColor(message.weaponId),
-        muzzleLightPeak(message.weaponId)
-      );
-    });
-
-    // Loot aufgehoben: Benachrichtigung und Ton
-    network.onLootPicked((message) => {
-      const style = rarityStyle((message.rarity as LootRarity) ?? 'common');
-      this.audio.pickup((message.rarity as LootRarity) ?? 'common');
-
-      if (message.playerId === this.network?.sessionId) {
-        this.hud.showPickup(message.label, style.css);
-        this.hud.setStatus(`${message.label} aufgenommen`);
-      }
-    });
-
-    network.onChestOpened(() => {
-      this.audio.chestOpen();
-    });
-
-    network.onWeaponLocked((message) => {
-      this.hud.setStatus(
-        `${getWeaponStats(message.weaponId).name}: nicht freigeschaltet - Loot-Kiste öffnen`
-      );
-    });
-
-    // [G] Waffe ablegen: Bestaetigung und Ton
-    network.onWeaponDropped((message) => {
-      this.audio.pickup('common');
-      this.hud.showPickup(
-        `${getWeaponStats(message.weaponId).name} abgelegt`,
-        '#9ca3af'
-      );
-      this.hud.setStatus(`Waffe abgelegt (${message.ammo} Schuss im Magazin)`);
-    });
-
-    network.onWeaponDropDenied(() => {
-      this.hud.setStatus('Die Spitzhacke bleibt im Gepäck');
-    });
-
-    // [E] an einer Waffe mit vollen Slots: getauscht
-    network.onWeaponSwapped((message) => {
-      this.audio.pickup('rare');
-      this.hud.showPickup(
-        `${getWeaponStats(message.weaponId).name} getauscht`,
-        '#38bdf8'
-      );
-    });
-
-    // --- Rucksack: Heilung, Fallschaden, Team-Pakete --------------------
-    network.onHeal((message) => {
-      const ownId = this.network?.sessionId;
-      // Die passive Sani-Heilung tickt dreimal pro Sekunde - dafuer kein
-      // Dauerfeuer an Ringen und Toasts, nur die echte Heilung zeigt VFX.
-      const entity = message.passive ? undefined : this.entities.get(message.id);
-
-      if (entity) {
-        this.vfx.healPulse(
-          new THREE.Vector3(entity.group.position.x, entity.group.position.y + 1, entity.group.position.z)
-        );
-      }
-
-      if (message.id !== ownId) return;
-
-      this.hud.setHealth(message.hp);
-      // Die langsame Selbstheilung des Sanis laeuft sonst als Dauer-Toast
-      if (!message.passive) {
-        this.hud.showPickup(`+${Math.round(message.amount)} HP`, '#5dffa8');
-      }
-    });
-
-    network.onFallDamage((message) => {
-      if (message.id !== this.network?.sessionId) return;
-
-      this.hud.setStatus(
-        `Sturz aus ${message.fallDistance.toFixed(1)} m: ${message.damage} Schaden`
-      );
-      this.hud.flashDamage();
-      this.camera3d.onExplosion(1.5);
-    });
-
-    network.onFallLanded((message) => {
-      if (message.id !== this.network?.sessionId) return;
-      if (message.exempt === 'glider') this.hud.setStatus('Sanft gelandet - Gleitschirm');
-    });
-
-    network.onMedicHeal((message) => {
-      const from = this.network?.state?.players.get(message.fromId);
-      const to = this.network?.state?.players.get(message.toId);
-      if (!from || !to) return;
-
-      this.vfx.medicBeam(
-        new THREE.Vector3(from.x, from.y + 1.2, from.z),
-        new THREE.Vector3(to.x, to.y + 1, to.z)
-      );
-      this.vfx.healPulse(new THREE.Vector3(to.x, to.y + 1, to.z));
-    });
-
-    network.onTeamPackPicked((message) => {
-      if (message.playerId !== this.network?.sessionId) return;
-      this.hud.showPickup(message.label, message.kind === 'ammo' ? '#ffb347' : '#7dff9a');
-      this.hud.setStatus(`${message.label} aufgenommen`);
-    });
-
-    network.onAbilityUsed((message) => {
-      if (message.id !== this.network?.sessionId) return;
-      this.hud.setStatus(`${message.label} eingesetzt`);
-    });
-
-    network.onAbilityDenied((message) => {
-      if (message.reason === 'cooldown') {
-        const seconds = Math.ceil((message.remainingMs ?? 0) / 1000);
-        this.hud.setStatus(`Rucksack-Faehigkeit bereit in ${seconds} s`);
-      } else {
-        this.hud.setStatus(`${message.label ?? 'Dieser Rucksack'}: nur passiv - Leertaste im Fall`);
-      }
-    });
-
-    // --- Spezialangriff (Q) ------------------------------------------------
-    // Ein Ereignis traegt Markierung, Einschlag, Strahl und Treffer. VFX,
-    // Kamera-Shake und Audio haengen allein daran.
-    network.onCharacterSkill((message) => {
-      const from = new THREE.Vector3(message.x, message.y, message.z);
-      const to = new THREE.Vector3(message.tx, message.ty, message.tz);
-      // Wirkung am Ziel und Laerm am Werfer sind zwei verschiedene Distanzen
-      const distance = this.camera.position.distanceTo(to);
-      const sourceDistance = this.camera.position.distanceTo(from);
-
-      switch (message.type) {
-        case 'tactical_air_strike': {
-          if (message.stage === 'warn') {
-            const warning = Math.max(0.25, (message.warningMs || 800) / 1000);
-            this.vfx.airStrikeWarning(to, message.radius, warning);
-            this.audio.skillWarning(sourceDistance);
-            this.minimap.addPing(to.x, to.z, true);
-            return;
-          }
-          if (message.stage !== 'impact') return;
-
-          const index = message.impactIndex ?? 1;
-          this.vfx.airStrikeImpact(to, message.radius, index);
-          this.audio.skillAirStrike(distance, index);
-          this.minimap.addPing(to.x, to.z, true);
-
-          // Abgestufter Shake: je naeher am Einschlag, desto mehr Wucht
-          const strength = Math.max(0, 1 - distance / 30);
-          this.camera3d.addShake(0.5 + strength * 0.55);
-          this.camera3d.quakeCamera(0.2 + strength * 0.5, 0.32);
-          this.applyExplosionImpulse(message.x, message.y, message.z, message.radius + 1.5);
-          return;
-        }
-
-        case 'seismic_slam': {
-          this.vfx.seismicSlam(to, message.radius);
-          this.audio.skillSlam(distance);
-          this.minimap.addPing(to.x, to.z, true);
-
-          const strength = Math.max(0, 1 - distance / (message.radius * 2.2));
-          if (strength > 0) {
-            this.camera3d.addShake(0.55 * strength);
-            this.camera3d.quakeCamera(0.35 + strength * 0.65, 0.9);
-          }
-
-          // Wer in der Welle steht, fliegt - der Werfer selbst nicht.
-          if (message.byId !== this.network?.sessionId) {
-            this.applyExplosionImpulse(
-              to.x,
-              to.y,
-              to.z,
-              message.radius,
-              EXPLOSION_FEEL.rocketPlayer * 1.6
-            );
-          }
-          return;
-        }
-
-        case 'neon_shuriken_fan': {
-          if (message.stage === 'cast') {
-            const rays =
-              message.rays ??
-              (typeof message.dx === 'number'
-                ? [{ x: message.dx, y: message.dy ?? 0, z: message.dz ?? 0 }]
-                : []);
-            this.vfx.shurikenCast(from, rays);
-            this.audio.skillShuriken(sourceDistance);
-            this.camera3d.addShake(0.12);
-            return;
-          }
-          if (message.stage !== 'hit') return;
-          this.vfx.shurikenHit(from);
-          this.audio.skillShurikenHit(distance);
-          return;
-        }
-
-        case 'emp_laser': {
-          this.vfx.empBeam(from, to);
-          this.audio.skillEmp(sourceDistance);
-          this.camera3d.addShake(0.18);
-
-          // Leuchtende Marker: nur das eigene Team sieht die getroffenen Gegner
-          const me = this.network?.state?.players.get(this.network?.sessionId ?? '');
-          const myTeam = normalizeTeamId(me?.team);
-          const teamWide = message.team !== 'none';
-          if (teamWide && myTeam !== message.team) return;
-
-          for (const hit of message.hits ?? []) {
-            if (!hit.markedUntil) continue;
-            const seconds = Math.max(0.2, (hit.markedUntil - Date.now()) / 1000);
-            // Das Ziel bewegt sich weiter - der Marker laeuft mit
-            const target = this.network?.state?.players.get(hit.id);
-            this.vfx.revealMarker(
-              new THREE.Vector3(hit.x, hit.y, hit.z),
-              seconds,
-              target
-                ? () =>
-                    target.alive
-                      ? new THREE.Vector3(target.x, target.y, target.z)
-                      : null
-                : undefined
-            );
-          }
-          return;
-        }
-
-        default:
-          return;
-      }
-    });
-
-    network.onCharacterSkillDenied((message) => {
-      if (message.reason === 'cooldown') {
-        const seconds = Math.ceil((message.remainingMs ?? 0) / 1000);
-        this.hud.setStatus(`${message.label ?? 'Spezialangriff'} bereit in ${seconds} s`);
-      } else if (message.reason === 'ended') {
-        this.hud.setStatus('Spezialangriff erst in der naechsten Runde');
-      }
-    });
+    this.networkBridge.hookRoom();
   }
 
   // --- Hauptschleife ------------------------------------------------------
@@ -1844,7 +1410,7 @@ export class GameApp {
    * wie seine uebrige Bewegung - selbst. Dadurch fuehlt sich ein Rocket-Jump
    * sofort an und nicht erst nach einem Netzwerk-Roundtrip.
    */
-  private applyExplosionImpulse(
+  public applyExplosionImpulse(
     x: number,
     y: number,
     z: number,
@@ -3291,7 +2857,7 @@ export class GameApp {
     this.camera.updateProjectionMatrix();
   };
 
-  private applyRespawn(x: number, z: number, y?: number): void {
+  public applyRespawn(x: number, z: number, y?: number): void {
     // Plateau-Spawns tragen ihre Deckhoehe im Punkt. Ohne diesen Wert wuerde
     // die Kapsel auf der Gelaendehoehe unter dem Deck stehen und im Solid
     // feststecken - genau der "nach Respawn bewegt sich nichts"-Fehler.
