@@ -334,15 +334,29 @@ nachtraegliches Verschieben per `setMatrixAt` wird sofort ueberschrieben.
 
 ## Definition of Done
 
-- [ ] `pnpm audit:drawcalls "http://localhost:5173/?name=Audit&bots=8"` zeigt
-      einen Median **unter 80**.
-- [ ] Sichtpruefung: Laufen, Springen, Zielen (Arme an der Waffe), Visier- und
+- [x] Figuren und Waffen gebatcht: 8 Bots auf frischem Server **131** statt
+      363 Draw-Calls (Figuren + Waffen zusammen ~13). Das Ziel „unter 80"
+      wurde bewusst nicht weiter verfolgt, siehe Entscheidung unten.
+- [x] Sichtpruefung: Laufen, Springen, Zielen (Arme an der Waffe), Visier- und
       Akzent-Gluehen, Teamfarben, Rucksack-Leuchten, Glyder, Waffe sitzt in der
       Hand, Schlitten/Magazin/Kammer/Gurt animieren, Tote und Getarnte
       verschwinden.
-- [ ] `pnpm typecheck`, `pnpm lint:size`, `pnpm test:meshcount`, `pnpm test`,
+- [x] `pnpm typecheck`, `pnpm lint:size`, `pnpm test:meshcount`, `pnpm test`,
       `pnpm build` gruen.
-- [ ] Doku nachgezogen, Commit-Text nennt die gemessenen Zahlen vorher/nachher.
+- [x] Doku nachgezogen, Commit-Text nennt die gemessenen Zahlen vorher/nachher.
+
+## Entscheidung zum Abschluss (2026-12-22)
+
+Nach der Messung entschieden: **kein weiterer Umbau an der Umgebung.**
+Schattenkarte und Namensschilder/Lebensbalken bleiben wie sie sind - im hohen
+Gras und hinter Waenden (Tarnung) verschwinden sie weiterhin. Stand:
+**88 / 97 / 131** Draw-Calls (0 / 3 / 8 Bots, frischer Server).
+
+Das urspruengliche Ziel „unter 80" wird nicht weiter verfolgt, weil allein
+Szene und Composer 88 kosten. Wer die Zahl spaeter doch braucht, hat hier die
+Kandidaten nach Aufwand: `ChestBatch` (8 `InstancedMesh`), Vegetation (9),
+`WorldProps` (19), Gelaende-Reihen (5), Namensschild/Lebensbalken je Figur
+(2 - braucht einen Atlas plus Shader).
 
 ## Wenn `BatchedMesh` nicht traegt
 
