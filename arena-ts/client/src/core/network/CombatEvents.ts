@@ -83,7 +83,7 @@ export class CombatEvents {
 
   public onRespawned(message: RespawnedMessage): void {
     if (message.id !== this.app.network?.sessionId) return;
-    this.app.applyRespawn(message.x, message.z, message.y);
+    this.app.matchControls.applyRespawn(message.x, message.z, message.y);
     this.app.hud.setStatus('wieder im Spiel');
   }
 

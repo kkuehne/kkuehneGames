@@ -3,7 +3,7 @@
   "updated": "2026-12-22",
   "files": {
     "shared/map/ArenaLayout.ts": 1541,
-    "client/src/core/GameApp.ts": 1233,
+    "client/src/core/GameApp.ts": 1022,
     "shared/world/WorldGenerator.ts": 875,
     "shared/building/BuildSnapping.ts": 779,
     "client/src/core/NetworkManager.ts": 778,

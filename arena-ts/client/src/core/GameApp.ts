@@ -6,7 +6,7 @@ import { explosionImpulseAt, EXPLOSION_FEEL } from '@arena/shared/physics/Explos
 import type { Player } from '@arena/shared/schema/GameState';
 import type { ArenaMap } from '@arena/shared/map/MapTemplates';
 import { TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
-import { canSprint, isExhausted, isHeavyWeapon } from '@arena/shared/movement/Endurance';
+import { canSprint } from '@arena/shared/movement/Endurance';
 import { MOVEMENT } from '@arena/shared/movement/MovementConfig';
 
 import type { OpenWorld } from '@arena/shared/world/WorldGenerator';
@@ -19,16 +19,9 @@ import {
   DEFAULT_WEAPON_ID,
   getWeaponStats,
   isWeaponId,
-  isProjectileKind,
   type WeaponId,
   type WeaponStats,
 } from '@arena/shared/weapons/WeaponTypes';
-import {
-  DEFAULT_DIFFICULTY,
-  isBotDifficultyId,
-  nextDifficultyId,
-  type BotDifficultyId,
-} from '@arena/shared/ai/BotDifficulty';
 
 import { PlayerEntity } from '../entities/PlayerEntity.ts';
 import { ProjectileEntity } from '../entities/ProjectileEntity.ts';
@@ -48,7 +41,6 @@ import { BuildSync } from '../building/BuildSync.ts';
 import { BuildPreview } from '../building/BuildPreview.ts';
 import { BuildingView } from '../building/BuildingView.ts';
 import { WeaponAttachment } from '../weapons/WeaponAttachment.ts';
-import { muzzleFlashColor, muzzleLightPeak } from '../weapons/WeaponMeshFactory.ts';
 import { WeaponJuice } from '../weapons/WeaponJuice.ts';
 import { skillForPlayer } from '@arena/shared/customization/SkinConfig';
 import {
@@ -66,6 +58,9 @@ import { LocalMovement } from './LocalMovement.ts';
 import { WeaponViewSync } from './WeaponViewSync.ts';
 import { InputController } from './InputController.ts';
 import { RoomFlow } from './RoomFlow.ts';
+import { CameraSync } from './CameraSync.ts';
+import { MatchControls } from './MatchControls.ts';
+import { ProjectileSync } from '../entities/ProjectileSync.ts';
 import { LootSync } from '../loot/LootSync.ts';
 import { LocalCombat } from '../weapons/LocalCombat.ts';
 import type { ChestEntity } from '../entities/ChestEntity.ts';
@@ -292,7 +287,7 @@ export class GameApp {
     const { sunDirection } = this.environment.build();
     this.sunDirection = sunDirection;
 
-    window.addEventListener('resize', this.handleResize);
+    window.addEventListener('resize', this.matchControls.handleResize);
 
     // Kamera in die Szene, damit die View-Waffe als Kind mitgerendert wird
     this.camera.fov = CAMERA.firstPerson.fov;
@@ -417,7 +412,7 @@ export class GameApp {
       onSlot: this.selectSlot,
       onCycle: this.cycleWeapon,
       onToggleProne: this.toggleProne,
-      onCycleDifficulty: this.cycleDifficulty,
+      onCycleDifficulty: this.matchControls.cycleDifficulty,
       onBuildStart: this.buildStart,
       onBuildEnd: this.buildEnd,
       onBuildCancel: this.buildCancel,
@@ -425,20 +420,20 @@ export class GameApp {
       onTurboStart: this.turboStart,
       onTurboEnd: this.turboEnd,
       onTurboCancel: this.turboCancel,
-      onToggleView: this.toggleView,
+      onToggleView: this.matchControls.toggleView,
       onInteract: this.lootSync.interact,
       onDropWeapon: this.lootSync.dropWeapon,
-      onBotCount: this.changeBotCount,
-      onToggleEndless: this.toggleEndless,
+      onBotCount: this.matchControls.changeBotCount,
+      onToggleEndless: this.matchControls.toggleEndless,
       onAbility: this.useAbility,
       onSkill: this.useCharacterSkill,
     });
     this.input.setPitchLimits(CAMERA.firstPerson.pitchMin, CAMERA.firstPerson.pitchMax);
     this.hud.onOverlayClick(() => this.input?.requestLock());
     this.hud.onDebug({
-      onBotDelta: this.changeBotCount,
-      onToggleEndless: this.toggleEndless,
-      onToggleFriendlyFire: this.toggleFriendlyFire,
+      onBotDelta: this.matchControls.changeBotCount,
+      onToggleEndless: this.matchControls.toggleEndless,
+      onToggleFriendlyFire: this.matchControls.toggleFriendlyFire,
       // "Raum verlassen": Verbindung trennen, danach steht wieder das Startmenue
       onLeaveRoom: () => this.roomFlow.leaveCurrentRoom(),
     });
@@ -625,12 +620,12 @@ export class GameApp {
     this.environment.update(delta, this.camera);
     // Faesser: Schema -> Darstellung und lokale Kollisionskoerper
     this.barrelsView?.update(state, delta);
-    this.updateProjectiles(delta);
-    this.updateRibbons(delta);
+    this.projectileSync.updateProjectiles(delta);
+    this.matchControls.updateRibbons(delta);
     this.vfx.update(delta);
     // Team-Pakete: Schema -> leuchtende Kisten (nur Optik, Server ist autoritativ)
     if (state.teamPacks) this.vfx.syncTeamPacks(state.teamPacks.values(), delta);
-    this.updateCamera(delta);
+    this.cameraSync.updateCamera(delta);
     this.world?.update(performance.now() / 1000);
     // Schattenfenster nachziehen (selten) und die statische Karte neu backen
     this.worldSetup.updateShadowFocus();
@@ -652,7 +647,7 @@ export class GameApp {
     entity.setProne(this.isProne);
 
     if (!wasAlive && player.alive) {
-      this.applyRespawn(player.x, player.z, player.y);
+      this.matchControls.applyRespawn(player.x, player.z, player.y);
       // Respawn steht immer auf - der Server setzt die Haltung zurueck.
       this.setProne(false);
     }
@@ -698,96 +693,6 @@ export class GameApp {
     this.knockZ += impulse.z;
     this.knockTime = Math.max(this.knockTime, 0.6);
     this.grounded = false;
-  }
-
-  public updateCamera(delta: number): void {
-    const input = this.input;
-    if (!input) return;
-
-    const network = this.network;
-    const me = network?.state?.players.get(network?.sessionId ?? '');
-    const supported = this.isProne || this.weaponMounted;
-    const exhausted = isExhausted(me?.endurance ?? 100);
-    const heavy = isHeavyWeapon(this.currentWeaponId());
-
-    // Scope-Schwanken: freihaendige Sniper zittert im Zoom, ausgepowerte
-    // schwere Waffen im Stehen deutlich staerker. Aufgelegt ist es weg.
-    let scopeSway = 0;
-    if (this.scoped && !supported) {
-      if (this.currentWeaponId() === 'sniper') {
-        scopeSway = exhausted ? 2.2 : 1;
-      } else if (heavy && exhausted) {
-        scopeSway = 1.6;
-      }
-    }
-
-    this.camera3d.update(delta, {
-      firstPerson: this.firstPerson,
-      x: this.position.x,
-      y: this.position.y,
-      z: this.position.z,
-      yaw: input.yaw,
-      pitch: input.pitch,
-      baseFov: this.firstPerson ? CAMERA.firstPerson.fov : CAMERA.fov,
-      zoomFov: this.currentWeaponStats().zoomFov,
-      scoped: this.scoped,
-      eyeHeight: this.isProne ? MOVEMENT.prone.eyeHeight : CAMERA.firstPerson.eyeHeight,
-      targetHeight: this.isProne ? 0.75 : CAMERA.targetHeight,
-      scopeSway,
-    });
-  }
-
-  public updateProjectiles(delta: number): void {
-    const state = this.network?.state;
-    if (!state || !state.projectiles) return;
-
-    const seen = new Set<string>();
-
-    state.projectiles.forEach((projectile, key) => {
-      seen.add(key);
-
-      let entity = this.projectiles.get(key);
-      if (!entity) {
-        const kind = isProjectileKind(projectile.kind) ? projectile.kind : 'bullet';
-        // MG-Geschosse bekommen eine gold-orange Leuchtspur; jeder dritte
-        // Schuss eines Schuetzen ist besonders hell.
-        const lmg = projectile.weaponId === 'lmg';
-        let bright = false;
-        if (lmg) {
-          const count = (this.lmgShotCounters.get(projectile.ownerId) ?? 0) + 1;
-          this.lmgShotCounters.set(projectile.ownerId, count);
-          bright = count % 3 === 0;
-        }
-        entity = new ProjectileEntity(
-          this.scene,
-          kind,
-          projectile.color,
-          this.camera,
-          this.ribbons,
-          { lmg, bright }
-        );
-        // Ohne diesen Schritt haengt die Gruppe in keiner Szene und nur die
-        // Leuchtbaender waeren zu sehen (Kugeln/Tracer blieben unsichtbar).
-        this.scene.add(entity.group);
-        this.projectiles.set(key, entity);
-      }
-
-      entity.update(
-        delta,
-        projectile.x,
-        projectile.y,
-        projectile.z,
-        projectile.vx,
-        projectile.vy,
-        projectile.vz
-      );
-    });
-
-    for (const [key, entity] of this.projectiles) {
-      if (seen.has(key)) continue;
-      entity.dispose();
-      this.projectiles.delete(key);
-    }
   }
 
   public sendState(delta: number): void {
@@ -1084,131 +989,10 @@ export class GameApp {
     };
   }
 
-  /** Schwierigkeit der KI durchschalten (Taste N). */
-  public cycleDifficulty = (): void => {
-    const next = nextDifficultyId(this.currentDifficulty());
-    this.network?.sendSetDifficulty(next);
-  };
-
-  /**
-   * Bot-Zahl live aendern (-/+).
-   *
-   * Der Server legt Bots nach oder nimmt sie heraus; die Zahl steht im
-   * Zustand, damit auch Mitspieler sie sehen.
-   */
-  public changeBotCount = (delta: number): void => {
-    const current = this.network?.state?.bots ?? 0;
-    const next = Math.max(0, Math.min(24, current + delta));
-    if (next === current) return;
-
-    this.network?.sendSetBots(next);
-    this.hud.setStatus(`Bots: ${next}`);
-  };
-
-  /** Endlosmodus umschalten (Taste T): kein Rundentimer, Karte bleibt stehen. */
-  public toggleEndless = (): void => {
-    const current = Boolean(this.network?.state?.endless);
-    this.network?.sendSetEndless(!current);
-    this.hud.setStatus(!current ? 'Endlosmodus an - kein Zeitlimit' : 'Rundentimer an');
-  };
-
-  /**
-   * Freundschutz im Teammodus umschalten.
-   *
-   * Im FFA gibt es keine Teams - dort bleibt der Schalter gesperrt. Der
-   * Server entscheidet, der Client schickt nur den Wunsch.
-   */
-  public toggleFriendlyFire = (): void => {
-    if (this.network?.state?.gameMode !== 'team') return;
-    const current = Boolean(this.network.state.friendlyFire);
-    this.network.sendSetFriendlyFire(!current);
-    this.hud.setStatus(
-      !current
-        ? 'Friendly Fire an - Teamkameraden nehmen Schaden'
-        : 'Friendly Fire aus - Freundschutz aktiv'
-    );
-  };
-
-  public currentDifficulty(): BotDifficultyId {
-    const value = this.network?.state?.difficulty;
-    return isBotDifficultyId(value) ? value : DEFAULT_DIFFICULTY;
-  }
-
-  /** Perspektive wechseln (Taste V). */
-  public toggleView = (): void => {
-    this.firstPerson = !this.firstPerson;
-    this.scoped = false;
-    this.hud.setScope(false);
-    this.input?.setSensitivityScale(1);
-    this.camera3d.reset();
-    this.juice.reset();
-
-    if (this.firstPerson) {
-      this.input?.setPitchLimits(CAMERA.firstPerson.pitchMin, CAMERA.firstPerson.pitchMax);
-      this.camera.fov = CAMERA.firstPerson.fov;
-      this.hud.setStatus('First Person');
-    } else {
-      this.input?.setPitchLimits(CAMERA.pitchMin, CAMERA.pitchMax);
-      this.camera.fov = CAMERA.fov;
-      this.hud.setStatus('Third Person');
-    }
-
-    this.camera.updateProjectionMatrix();
-  };
-
-  public applyRespawn(x: number, z: number, y?: number): void {
-    // Plateau-Spawns tragen ihre Deckhoehe im Punkt. Ohne diesen Wert wuerde
-    // die Kapsel auf der Gelaendehoehe unter dem Deck stehen und im Solid
-    // feststecken - genau der "nach Respawn bewegt sich nichts"-Fehler.
-    const groundY =
-      typeof y === 'number' && Number.isFinite(y)
-        ? y
-        : this.terrain
-          ? this.terrain.getHeightAt(x, z)
-          : 0;
-    this.position.set(x, groundY, z);
-    this.velocityY = 0;
-    this.grounded = true;
-    this.swimming = false;
-    this.launchTime = 0;
-    this.launchX = 0;
-    this.launchZ = 0;
-    this.gliding = false;
-    this.glideRearmAt = 0;
-    this.padFlightUntil = 0;
-    this.airbornePeakY = groundY;
-
-    if (this.physics && this.character) {
-      this.physics.setCharacterPosition(this.character, x, groundY + 0.05, z);
-    }
-
-    this.localEntity?.setLocalTransform(x, groundY, z, this.input?.yaw ?? 0);
-    this.hud.hideDeath();
-    this.hud.setHealth(PLAYER.maxHp);
-  }
-
-  /** Fertige Baender entsorgen (sie leben laenger als ihr Projektil). */
-  public updateRibbons(delta: number): void {
-    for (const ribbon of [...this.ribbons]) {
-      if (ribbon.update(delta)) continue;
-      this.ribbons.delete(ribbon);
-      ribbon.dispose();
-    }
-  }
-
-  public handleResize = (): void => {
-    this.camera.aspect = window.innerWidth / window.innerHeight;
-    this.camera.updateProjectionMatrix();
-    this.graphics.resize(window.innerWidth, window.innerHeight);
-    this.compass.resize();
-  };
-
   /** Winkel auf -PI..PI normieren (yaw springt sonst beim Uebergang). */
   public static wrapAngle(angle: number): number {
     return Math.atan2(Math.sin(angle), Math.cos(angle));
   }
-
-  /** Botzahl aus der URL (?bots=0 fuer Tests ohne KI). */
 
   /**
    * Alles, was der Frame ins HUD schreibt (Punkte, Karten, Overlays).
@@ -1227,7 +1011,12 @@ export class GameApp {
 
   public readonly worldSetup = new WorldSetup(this);
 
-  private readonly roomFlow = new RoomFlow(this);
-  private readonly localCombat = new LocalCombat(this);
+  public readonly roomFlow = new RoomFlow(this);
+
+  public readonly localCombat = new LocalCombat(this);
+
+  private readonly projectileSync = new ProjectileSync(this);
+  private readonly cameraSync = new CameraSync(this);
+  public readonly matchControls = new MatchControls(this);
 
 }

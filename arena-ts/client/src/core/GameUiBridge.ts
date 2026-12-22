@@ -33,7 +33,7 @@ export class GameUiBridge {
     if (!hudDue) return;
 
     this.app.hud.setScoreboard(players, ownId);
-    this.app.hud.setDifficulty(getBotDifficulty(this.app.currentDifficulty()).name);
+    this.app.hud.setDifficulty(getBotDifficulty(this.app.matchControls.currentDifficulty()).name);
     this.app.hud.setTeamScore(
       state.gameMode === 'team' ? 'team' : 'ffa',
       state.blueScore ?? 0,
