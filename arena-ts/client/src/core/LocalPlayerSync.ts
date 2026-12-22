@@ -22,8 +22,12 @@ export class LocalPlayerSync {
     entity.setAlive(player.alive);
     this.app.hud.setHealth(player.hp);
 
-    // In der Egoperspektive sieht man den eigenen Koerper nicht
-    entity.setBodyVisible(player.alive && !this.app.firstPerson);
+    // In der Egoperspektive sieht man den eigenen Koerper nicht - und die
+    // Drittperson-Waffe erst recht nicht (sonst ueberlagert sie die View-Waffe).
+    const showBody = player.alive && !this.app.firstPerson;
+    entity.firstPersonHidden = this.app.firstPerson;
+    entity.setBodyVisible(showBody);
+    entity.setWeaponVisible(showBody);
     // Haltung kommt aus der lokalen Vorhersage, nicht aus dem Server-Echo
     entity.setProne(this.app.isProne);
 

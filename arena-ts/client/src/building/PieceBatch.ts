@@ -54,18 +54,24 @@ interface Pool {
 /** Wie viele Teile ein Pott ohne Neuaufbau fasst. */
 const INITIAL_CAPACITY = 32;
 
+/** Bodenplatten 5 cm über dem Terrain und 5 cm dünner (Oberkante bleibt). */
+const FLOOR_LIFT = 0.05;
+
 /** Lokale Lage des Meshes in der Bauteil-Gruppe (wie `pieceMesh.ts`). */
 function localMatrix(type: BuildPieceType): THREE.Matrix4 {
   const matrix = new THREE.Matrix4();
   if (type === 'ramp') matrix.makeRotationX(Math.PI / 4);
-  matrix.setPosition(0, getPieceConfig(type).height / 2, 0);
+  const height = getPieceConfig(type).height - (type === 'floor' ? FLOOR_LIFT : 0);
+  matrix.setPosition(0, height / 2, 0);
   return matrix;
 }
 
 function geometryFor(type: BuildPieceType): THREE.BufferGeometry {
   const config = getPieceConfig(type);
   if (type === 'wall') return new THREE.BoxGeometry(config.width, config.height, config.depth);
-  if (type === 'floor') return new THREE.BoxGeometry(GRID_SIZE, config.height, GRID_SIZE);
+  if (type === 'floor') {
+    return new THREE.BoxGeometry(GRID_SIZE, config.height - FLOOR_LIFT, GRID_SIZE);
+  }
   // Rampe: duenne Platte, um 45 Grad gekippt - steigt zur -Z-Kante an
   return new THREE.BoxGeometry(GRID_SIZE, 0.3, GRID_SIZE * Math.SQRT2);
 }
@@ -127,7 +133,13 @@ export class PieceBatch {
     const piece: Piece = {
       type,
       stage,
-      position: new THREE.Vector3(gridCenter(gridX), gridBase(gridY) + baseY, gridCenter(gridZ)),
+      // Bodenplatten 5 cm über die Geländekante heben: sonst z-fighten sie
+      // mit dem Terrain und flimmern aus der Distanz.
+      position: new THREE.Vector3(
+        gridCenter(gridX),
+        gridBase(gridY) + baseY + (type === 'floor' ? FLOOR_LIFT : 0),
+        gridCenter(gridZ)
+      ),
       rotationY: (normalizeRotation(rotationY) * Math.PI) / 180,
       scale: 0.82,
       spawnedAt: now,
@@ -197,6 +209,7 @@ export class PieceBatch {
     pool.mesh.setMatrixAt(index, this.matrix);
     pool.mesh.count = pool.count;
     pool.mesh.instanceMatrix.needsUpdate = true;
+    pool.mesh.computeBoundingSphere();
   }
 
   /** Platz freigeben: das letzte Teil rueckt nach (Plaetze bleiben dicht). */
@@ -223,6 +236,7 @@ export class PieceBatch {
     pool.count = last;
     pool.mesh.count = pool.count;
     pool.mesh.instanceMatrix.needsUpdate = true;
+    pool.mesh.computeBoundingSphere();
     this.slots.delete(id);
   }
 
@@ -248,6 +262,9 @@ export class PieceBatch {
     const mesh = new THREE.InstancedMesh(geometry, this.materialFor(type, stage), capacity);
     mesh.name = `build-${type}-${stage}`;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    // Instanzen liegen ueber die ganze 480-m-Welt verteilt. Three culled sie
+    // sonst gegen eine Kugel am Ursprung und schneidet ferne Bauteile weg.
+    mesh.frustumCulled = false;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.count = 0;
@@ -272,6 +289,8 @@ export class PieceBatch {
       color,
       roughness: 0.6,
       metalness: 0.25,
+      // Duenne Bodenplatten und Waende sollen auch von unten/innen sichtbar sein
+      side: THREE.DoubleSide,
       emissive: color,
       emissiveIntensity: 0.08,
     });
@@ -305,6 +324,7 @@ export class PieceBatch {
 
     mesh.count = pool.count;
     mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
 
     old.removeFromParent();
     old.dispose();

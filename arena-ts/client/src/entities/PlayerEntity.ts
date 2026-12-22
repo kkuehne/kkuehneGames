@@ -64,6 +64,7 @@ export class PlayerEntity {
   public concealed = false;
   /** Liege-Stellung aus dem Serverzustand */
   public isProne = false;
+  public firstPersonHidden = false;
   /** Kleine Flammen und Loeschdampf aus dem Brand-Zeitstempel */
   public readonly burn = new BurnFlames();
   /** Aktuell dargestellter Look */
@@ -245,7 +246,7 @@ export class PlayerEntity {
   /** Sichtbarkeit der Figur: tot oder liegend-getarnt = weg. */
   private applyVisibility(): void {
     const hiddenByGrass = this.concealed && this.isProne && !this.isLocal;
-    this.setBodyVisible(this.alive && !hiddenByGrass);
+    this.setBodyVisible(this.alive && !hiddenByGrass && !this.firstPersonHidden);
   }
 
   /**
@@ -257,6 +258,21 @@ export class PlayerEntity {
   public setBodyVisible(visible: boolean): void {
     this.group.visible = visible;
     this.rig.setVisible(visible);
+    // Waffe getrennt ausblenden: ihre Teile liegen im WeaponBatch und folgen
+    // dem Rig nicht. Scale 0 kollabiert auch die gebatchten Instanzen.
+    this.setWeaponVisible(visible);
+  }
+
+  /**
+   * Drittperson-Waffe ein-/ausblenden.
+   *
+   * In der Egoansicht muss sie zu 100 % weg sein - sonst überlagert sie das
+   * Kameramodell und flackert beim Laufen. `scale 0` ist der sichere Weg,
+   * weil der `WeaponBatch` die MatrixWorld der Teile schreibt.
+   */
+  public setWeaponVisible(visible: boolean): void {
+    this.weapon.group.visible = visible;
+    this.weapon.group.scale.setScalar(visible ? 1 : 0);
   }
 
   /** Namensschild und Lebensbalken nach allen Regeln zusammenschalten. */

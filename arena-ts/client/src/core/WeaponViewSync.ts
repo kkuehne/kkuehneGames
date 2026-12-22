@@ -52,6 +52,12 @@ export class WeaponViewSync {
     const me = network?.state?.players.get(network.sessionId);
     if (!me) return;
 
+    // Die Ego-Waffe haengt direkt an der Kamera. Sie wird nie aus
+    // Serverkoordinaten nachgezogen - nur Sway/Bobbing bewegt sie.
+    if (this.app.viewWeapon.group.parent !== this.app.camera) {
+      this.app.camera.add(this.app.viewWeapon.group);
+    }
+
     // Alle Waffen abgelegt: HUD zeigt "Keine Waffe", die Slots bleiben sichtbar
     const emptyHand = !isWeaponId(me.currentWeaponId);
     const weaponId: WeaponId = isWeaponId(me.currentWeaponId) ? me.currentWeaponId : DEFAULT_WEAPON_ID;

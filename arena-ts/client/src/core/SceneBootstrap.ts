@@ -89,7 +89,7 @@ export function bootstrapScene(): BootstrappedScene {
   camera.updateProjectionMatrix();
   scene.add(camera);
 
-  const viewWeapon = new WeaponAttachment(0x38bdf8, weaponBatch);
+  const viewWeapon = new WeaponAttachment(0x38bdf8);
   viewWeapon.group.position.set(0.3, -0.28, -0.7);
   viewWeapon.group.rotation.set(0.02, 0.06, 0);
   viewWeapon.group.scale.setScalar(0.85);

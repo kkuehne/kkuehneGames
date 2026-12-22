@@ -280,7 +280,6 @@ export class GameApp {
 
     // Gelenke sind jetzt fertig animiert: Matrizen der Figuren in die Batches
     this.boot.rigBatch.writeMatrices();
-    this.boot.weaponBatch.writeMatrices();
 
     // Alles, was DOM oder 2D-Canvas kostet, laeuft mit 12,5 Hz statt pro Frame
     const hudDue = this.loop.hudDue(delta);
@@ -312,6 +311,7 @@ export class GameApp {
     }
     this.juice.setMovement(this.weaponViewSync.moveSpeedRatio);
     this.juice.update(delta);
+    this.boot.weaponBatch.writeMatrices();
     this.buildSync.updateBuilding(state, delta);
     this.buildSync.updateTurboBuild();
     this.lootSync.updateLoot(state, delta);

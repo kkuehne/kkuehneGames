@@ -25,15 +25,22 @@ export function createPieceGroup(
   const config = getPieceConfig(type);
   const group = new THREE.Group();
 
-  group.position.set(gridCenter(gridX), gridBase(gridY) + baseY, gridCenter(gridZ));
+  group.position.set(
+    gridCenter(gridX),
+    gridBase(gridY) + baseY + (type === 'floor' ? 0.05 : 0),
+    gridCenter(gridZ)
+  );
   group.rotation.y = (normalizeRotation(rotationY) * Math.PI) / 180;
 
   let geometry: THREE.BufferGeometry;
+  // Bodenplatten liegen 5 cm hoeher und sind 5 cm duenner - die Oberkante
+  // bleibt auf der Kollision, die Unterseite z-fightet nicht mit dem Terrain.
+  const height = config.height - (type === 'floor' ? 0.05 : 0);
 
   if (type === 'wall') {
     geometry = new THREE.BoxGeometry(config.width, config.height, config.depth);
   } else if (type === 'floor') {
-    geometry = new THREE.BoxGeometry(GRID_SIZE, config.height, GRID_SIZE);
+    geometry = new THREE.BoxGeometry(GRID_SIZE, height, GRID_SIZE);
   } else {
     // Rampe: duenne Platte, um 45 Grad gekippt - steigt zur -Z-Kante an
     geometry = new THREE.BoxGeometry(GRID_SIZE, 0.3, GRID_SIZE * Math.SQRT2);
@@ -44,7 +51,7 @@ export function createPieceGroup(
   if (type === 'wall') {
     mesh.position.y = config.height / 2;
   } else if (type === 'floor') {
-    mesh.position.y = config.height / 2;
+    mesh.position.y = height / 2;
   } else {
     mesh.position.y = config.height / 2;
     mesh.rotation.x = Math.PI / 4;

@@ -52,6 +52,7 @@ check('kein Pott fuer unbenutzte Arten', countOf(batch.root, 'build-ramp-healthy
 const pool = batch.root.children.find(
   (child) => (child as THREE.InstancedMesh).name === 'build-wall-healthy'
 ) as THREE.InstancedMesh;
+check('Instanzen werden nicht gefrustumt', pool.frustumCulled === false);
 check('frisch platziert startet kleiner', scaleOf(pool, 0) < 0.9, scaleOf(pool, 0).toFixed(2));
 batch.update(now + BUILD_PIECE_SNAP_MS + 1);
 check('nach 80 ms ist es voll gross', Math.abs(scaleOf(pool, 0) - 1) < 1e-3, scaleOf(pool, 0).toFixed(3));
@@ -88,6 +89,22 @@ for (let index = 0; index < 3; index += 1) {
 const floors = batch.root.children.find(
   (child) => (child as THREE.InstancedMesh).name === 'build-floor-healthy'
 ) as THREE.InstancedMesh;
+// Einrast-Animation abschliessen: erst bei Scale 1 sitzt die Platte exakt.
+batch.update(now + BUILD_PIECE_SNAP_MS + 1);
+check('Boden wird nicht gefrustumt', floors.frustumCulled === false);
+check(
+  'dünne Platte ist beidseitig sichtbar',
+  (floors.material as THREE.MeshStandardMaterial).side === THREE.DoubleSide
+);
+const floorMatrix = new THREE.Matrix4();
+floors.getMatrixAt(0, floorMatrix);
+const floorPosition = new THREE.Vector3().setFromMatrixPosition(floorMatrix);
+const floorTop = floorPosition.y + (getPieceConfig('floor').height - 0.05) / 2;
+check(
+  'Bodenoberkante bleibt auf der Kollision',
+  Math.abs(floorTop - getPieceConfig('floor').height) < 1e-4,
+  floorTop.toFixed(3)
+);
 batch.remove('b0');
 check('Luecke in der Mitte wird geschlossen', floors.count === 2, floors.count);
 const shifted = new THREE.Matrix4();
