@@ -1,17 +1,33 @@
-import type { BuildPieceType } from '@arena/shared/building/BuildingConfig';
-import { PLAYER, WORLD, type Vec3Like } from '@arena/shared/config/GameConfig';
-import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
-import { isFriendly, type TeamId } from '@arena/shared/teams/TeamConfig';
-
-import type { Player } from '../schema/GameState.ts';
+import type {
+  BuildPieceType,
+} from '@arena/shared/building/BuildingConfig';
 import {
-  createArchitektFortress,
-  createTurtleBox,
+  WORLD,
+  type Vec3Like,
+} from '@arena/shared/config/GameConfig';
+import type {
+  WeaponId,
+} from '@arena/shared/weapons/WeaponTypes';
+import {
+  isFriendly,
+  type TeamId,
+} from '@arena/shared/teams/TeamConfig';
+import type {
+  Player,
+} from '../schema/GameState.ts';
+import {
   type BuildBlueprint,
 } from './BuildBlueprints.ts';
-import type { NavGrid } from './NavGrid.ts';
-import { findPath } from './Pathfinder.ts';
-import { BotPerception, type SightReport } from './BotPerception.ts';
+import type {
+  NavGrid,
+} from './NavGrid.ts';
+import {
+  BotPerception,
+  type SightReport,
+} from './BotPerception.ts';
+import { BotBrainBuild } from './BotBrainBuild.ts';
+import { BotBrainAssault } from './BotBrainAssault.ts';
+import { BotBrainMovement } from './BotBrainMovement.ts';
 
 export type BotState = 'PATROL' | 'FLANK' | 'ENGAGE' | 'BREACH' | 'TURTLE' | 'FORTIFY';
 
@@ -55,23 +71,23 @@ export interface BrainContext {
 }
 
 /** Ab dieser Entfernung ist die Waffe zu kurz - dann Schrotflinte */
-const SHOTGUN_RANGE = 8;
-const IDEAL_MIN = 10;
-const IDEAL_MAX = 15;
-const BREACH_TIMEOUT_MS = 6000;
-const FLANK_TIMEOUT_MS = 3500;
+export const SHOTGUN_RANGE = 8;
+export const IDEAL_MIN = 10;
+export const IDEAL_MAX = 15;
+export const BREACH_TIMEOUT_MS = 6000;
+export const FLANK_TIMEOUT_MS = 3500;
 
 /** Unter dieser HP baut jeder Bot die geschlossene Schutzbox. */
-const TURTLE_HP_THRESHOLD = 45;
+export const TURTLE_HP_THRESHOLD = 45;
 /** Nach einem Kasten bleibt es ruhig, bevor wieder gebaut werden darf. */
-const TURTLE_COOLDOWN_MS = 6000;
+export const TURTLE_COOLDOWN_MS = 6000;
 /** So lange bleibt der Bot nach dem Dach in der Box stehen. */
-const TURTLE_HOLD_MS = 1400;
+export const TURTLE_HOLD_MS = 1400;
 
 /** Der Architekt baut nur, wenn kein Gegner naeher ist als das. */
-const FORTIFY_CALM_RANGE = 14;
+export const FORTIFY_CALM_RANGE = 14;
 /** ... und er seit dieser Zeit keinen Treffer kassiert hat. */
-const FORTIFY_CALM_MS = 3000;
+export const FORTIFY_CALM_MS = 3000;
 /**
  * Pause zwischen zwei Festungen.
  *
@@ -79,9 +95,9 @@ const FORTIFY_CALM_MS = 3000;
  * verpulvern (drei Tuerme auf denselben Fleck, danach war Ruhe). 45 s verteilen
  * die Bauwerke ueber die ganze Runde.
  */
-const FORTIFY_COOLDOWN_MS = 45000;
+export const FORTIFY_COOLDOWN_MS = 45000;
 /** Nach dem letzten Bauteil laeuft er hoechstens so lange auf die Plattform. */
-const FORTIFY_SETTLE_MS = 2500;
+export const FORTIFY_SETTLE_MS = 2500;
 
 /**
  * Bau-Budget je Bot und Karte.
@@ -99,16 +115,16 @@ const FORTIFY_SETTLE_MS = 2500;
  * Cooldowns (`TURTLE_COOLDOWN_MS`, `FORTIFY_COOLDOWN_MS`). Das Budget deckelt
  * jetzt nur noch, wie viel ein Bot ueberhaupt in die Welt setzen darf.
  */
-const MAX_OWNED_PIECES = 40;
+export const MAX_OWNED_PIECES = 40;
 
 /** Pfad gilt 1,5 s, danach neu rechnen (Welt kann sich geaendert haben). */
-const PATH_TTL_MS = 1500;
+export const PATH_TTL_MS = 1500;
 /** Bei erfolgloser Suche hoechstens alle 300 ms neu rechnen. */
-const PATH_RETRY_MS = 300;
+export const PATH_RETRY_MS = 300;
 /** Patrol-Ziel bleibt ein paar Sekunden stehen, damit kein Pfad-Flattern entsteht. */
-const PATROL_GOAL_MS = 4500;
+export const PATROL_GOAL_MS = 4500;
 /** So lange ohne echte Bewegung gilt ein Bot als festgesteckt. */
-const STUCK_TIMEOUT_MS = 450;
+export const STUCK_TIMEOUT_MS = 450;
 
 /**
  * Grenze fuer Bot-Ziele.
@@ -117,7 +133,7 @@ const STUCK_TIMEOUT_MS = 450;
  * Flank- und Patrol-Ziele ins Zentrum geklebt - ein Bot am Kartenrand haette
  * 150 m weit laufen "wollen" und dabei nur an der naechsten Wand gestanden.
  */
-const GOAL_LIMIT = WORLD.halfSize - 12;
+export const GOAL_LIMIT = WORLD.halfSize - 12;
 
 /**
  * BotBrain - Zustandsautomat der KI.
@@ -135,41 +151,39 @@ const GOAL_LIMIT = WORLD.halfSize - 12;
  */
 export class BotBrain {
   public state: BotState = 'PATROL';
-
-  private stateSince = 0;
-  private lastDefendAt = 0;
-  private lastFortifyAt = 0;
-  private lastDamageAt = 0;
-  private flankSide = 1;
-  private flankPoint: Vec3Like | null = null;
-  private nextJumpAt = 0;
-
-  private patrolGoal: Vec3Like | null = null;
-  private patrolGoalAt = 0;
-
+  public stateSince = 0;
+  public lastDefendAt = 0;
+  public lastFortifyAt = 0;
+  public lastDamageAt = 0;
+  public flankSide = 1;
+  public flankPoint: Vec3Like | null = null;
+  public nextJumpAt = 0;
+  public patrolGoal: Vec3Like | null = null;
+  public patrolGoalAt = 0;
   /** Kurzer Seitenschritt, um aus einer Mauerecke herauszukommen */
-  private sidestepUntil = 0;
-  private sidestep = { x: 0, z: 0 };
-
-  private path: Vec3Like[] | null = null;
-  private pathGoal: Vec3Like | null = null;
-  private pathAt = 0;
+  public sidestepUntil = 0;
+  public sidestep = { x: 0, z: 0 };
+  public path: Vec3Like[] | null = null;
+  public pathGoal: Vec3Like | null = null;
+  public pathAt = 0;
   /** -Infinity: die erste Suche ist sofort faellig, auch bei now = 0 */
-  private pathTriedAt = Number.NEGATIVE_INFINITY;
-
-  private blueprint: BuildBlueprint | null = null;
+  public pathTriedAt = Number.NEGATIVE_INFINITY;
+  public blueprint: BuildBlueprint | null = null;
   /** Wohin der Architekt nach dem Bau noch steigt */
-  private focus: Vec3Like | null = null;
-  private climbIndex = 0;
+  public focus: Vec3Like | null = null;
+  public climbIndex = 0;
   /** Fortschritt auf der Hochlauf-Route (fuer den Sprung aus einer Ecke) */
-  private climbDistance = Number.POSITIVE_INFINITY;
-  private climbStuckSince = -1;
-  private holdUntil = 0;
-  private settleUntil = 0;
+  public climbDistance = Number.POSITIVE_INFINITY;
+  public climbStuckSince = -1;
+  public holdUntil = 0;
+  public settleUntil = 0;
+  public lastPos: { x: number; z: number } | null = null;
+  public stuckSince = -1;
+  public unstickCount = 0;
 
-  private lastPos: { x: number; z: number } | null = null;
-  private stuckSince = -1;
-  private unstickCount = 0;
+  public readonly botBrainBuild = new BotBrainBuild(this);
+  public readonly botBrainAssault = new BotBrainAssault(this);
+  public readonly botBrainMovement = new BotBrainMovement(this);
 
   /** Wie lange der aktuelle Zustand schon laeuft (ms). */
   public stateAge(now: number): number {
@@ -221,27 +235,27 @@ export class BotBrain {
 
     switch (this.state) {
       case 'BREACH':
-        intent = this.thinkBreach(context, report);
+        intent = this.botBrainAssault.thinkBreach(context, report);
         break;
       case 'TURTLE':
-        intent = this.thinkTurtle(context);
+        intent = this.botBrainAssault.thinkTurtle(context);
         break;
       case 'FORTIFY':
-        intent = this.thinkFortify(context);
+        intent = this.botBrainBuild.thinkFortify(context);
         break;
       case 'FLANK':
-        intent = this.thinkFlank(context, report);
+        intent = this.botBrainAssault.thinkFlank(context, report);
         break;
       case 'ENGAGE':
-        intent = this.thinkEngage(context, report);
+        intent = this.botBrainAssault.thinkEngage(context, report);
         break;
       case 'PATROL':
       default:
-        intent = this.thinkPatrol(context);
+        intent = this.botBrainAssault.thinkPatrol(context);
         break;
     }
 
-    this.applyStuckDetection(context, intent);
+    this.botBrainMovement.applyStuckDetection(context, intent);
 
     // Seitenschritt: laeuft ein paar Zehntel quer, damit die Figur nicht in
     // einer Mauerecke klemmt (Rapier schiebt nur entlang der Wand, nicht aus
@@ -256,7 +270,7 @@ export class BotBrain {
   }
 
   // --- Zustandswahl ------------------------------------------------------
-  private chooseState(context: BrainContext, report: SightReport | null, now: number): BotState {
+  public chooseState(context: BrainContext, report: SightReport | null, now: number): BotState {
     const { bot, target } = context;
 
     // Laufenden Bau nicht mitten in der Sequenz abbrechen - ausser der
@@ -326,443 +340,27 @@ export class BotBrain {
    * `report.pieceId` ist die ID des getroffenen Bauteils; der Raum liefert
    * ueber `teamOf` das Team seines Besitzers.
    */
-  private isFriendlyCover(context: BrainContext, report: SightReport): boolean {
+  public isFriendlyCover(context: BrainContext, report: SightReport): boolean {
     if (!report.pieceId || !context.teamOf) return false;
     return isFriendly(context.bot.team, context.teamOf(report.pieceId));
   }
 
-  private isArchitect(context: BrainContext): boolean {
+  public isArchitect(context: BrainContext): boolean {
     return /architekt/i.test(context.bot.name);
   }
 
   /** Ruhig = kein naher Gegner in Sicht und seit ein paar Sekunden kein Treffer. */
-  private isCalm(context: BrainContext, report: SightReport | null, now: number): boolean {
+  public isCalm(context: BrainContext, report: SightReport | null, now: number): boolean {
     if (this.lastDamageAt > 0 && now - this.lastDamageAt < FORTIFY_CALM_MS) return false;
     if (!context.target) return true;
     if (!report) return true;
     return !report.visible || report.distance > FORTIFY_CALM_RANGE;
   }
-
-  // --- Zustaende ---------------------------------------------------------
-  private thinkPatrol(context: BrainContext): BotIntent {
-    const { bot, now } = context;
-
-    const reached =
-      this.patrolGoal !== null &&
-      Math.hypot(this.patrolGoal.x - bot.x, this.patrolGoal.z - bot.z) < 1.5;
-    const expired = now - this.patrolGoalAt > PATROL_GOAL_MS;
-
-    if (!this.patrolGoal || reached || expired) {
-      this.patrolGoal = pickPatrolGoal(bot);
-      this.patrolGoalAt = now;
-    }
-
-    const goal = this.patrolGoal;
-    const path = this.planPath(context, goal);
-    const direction = pathDirection(path, bot, goal);
-
-    return {
-      moveX: direction.x,
-      moveZ: direction.z,
-      jump: false,
-      aimAt: null,
-      shoot: false,
-      weaponId: 'pistol',
-      path,
-    };
-  }
-
-  private thinkEngage(context: BrainContext, report: SightReport | null): BotIntent {
-    const { bot, target, now, deltaSeconds } = context;
-    if (!target) return this.thinkPatrol(context);
-
-    const distance = report?.distance ?? Math.hypot(target.x - bot.x, target.z - bot.z);
-    const toTarget = normalize2(target.x - bot.x, target.z - bot.z);
-
-    // ideale Distanz halten, seitlich laufen
-    const approach = distance > IDEAL_MAX ? 1 : distance < IDEAL_MIN ? -1 : 0;
-    const strafeSign = Math.sin(now / 700 + bot.x * 0.5) >= 0 ? 1 : -1;
-    const strafe = 0.85;
-
-    const move = normalize2(
-      toTarget.x * approach + -toTarget.z * strafe * strafeSign,
-      toTarget.z * approach + toTarget.x * strafe * strafeSign
-    );
-
-    // gelegentlich springen, damit man schwerer zu treffen ist
-    let jump = false;
-    if (now >= this.nextJumpAt && distance < IDEAL_MAX + 6) {
-      jump = true;
-      this.nextJumpAt = now + 1600 + Math.random() * 1800;
-    }
-    void deltaSeconds;
-
-    return {
-      moveX: move.x,
-      moveZ: move.z,
-      jump,
-      aimAt: { x: target.x, y: target.y + PLAYER.eyeHeight, z: target.z },
-      shoot: true,
-      weaponId: this.weaponFor(distance),
-      path: null,
-    };
-  }
-
-  private thinkBreach(context: BrainContext, report: SightReport | null): BotIntent {
-    const { bot, target } = context;
-    if (!target || !report || report.visible) return this.thinkEngage(context, report);
-
-    const piecePoint = report.hitPoint;
-
-    if (report.block !== 'build' || !piecePoint) {
-      return this.thinkFlank(context, report);
-    }
-
-    // Freundliche Deckung: nicht draufschiessen, sondern umlaufen
-    if (this.isFriendlyCover(context, report)) return this.thinkFlank(context, report);
-
-    // naeher heran, damit die Schuesse sicher treffen, aber gezielt auf das Bauteil
-    const toPoint = normalize2(piecePoint.x - bot.x, piecePoint.z - bot.z);
-    const distance = Math.hypot(piecePoint.x - bot.x, piecePoint.z - bot.z);
-    const approach = distance > 6 ? 1 : 0;
-
-    return {
-      moveX: toPoint.x * approach,
-      moveZ: toPoint.z * approach,
-      jump: false,
-      aimAt: piecePoint,
-      shoot: true,
-      weaponId: distance < SHOTGUN_RANGE ? 'shotgun' : 'blaster',
-      path: null,
-    };
-  }
-
-  private thinkFlank(context: BrainContext, report: SightReport | null): BotIntent {
-    const { bot, target, now } = context;
-    if (!target) return this.thinkPatrol(context);
-
-    // Flankenpunkt einmal waehlen, dann beharrlich anlaufen
-    if (!this.flankPoint || now - this.stateSince > FLANK_TIMEOUT_MS) {
-      this.flankPoint = this.findFlankPoint(context, target);
-      this.stateSince = now;
-      this.invalidatePath();
-    }
-
-    // wenn inzwischen freie Sicht besteht, direkt angreifen
-    if (report?.visible) return this.thinkEngage(context, report);
-
-    const point = this.flankPoint ?? target;
-    const path = this.planPath(context, point);
-    const direction = pathDirection(path, bot, point);
-
-    return {
-      moveX: direction.x,
-      moveZ: direction.z,
-      jump: false,
-      aimAt: { x: target.x, y: target.y + PLAYER.eyeHeight, z: target.z },
-      shoot: false,
-      weaponId: this.weaponFor(report?.distance ?? 12),
-      path,
-    };
-  }
-
-  /** Sucht seitlich versetzt einen Punkt mit freier Sicht auf das Ziel. */
-  private findFlankPoint(context: BrainContext, target: Player): Vec3Like {
-    const { bot, perception } = context;
-    const toTarget = normalize2(target.x - bot.x, target.z - bot.z);
-    const distance = Math.min(10, Math.hypot(target.x - bot.x, target.z - bot.z));
-
-    for (const spread of [1.1, 0.7, 1.6]) {
-      for (const side of [this.flankSide, -this.flankSide]) {
-        const candidate = {
-          x: bot.x + (-toTarget.z * side * spread + toTarget.x * 0.4) * distance,
-          y: bot.y,
-          z: bot.z + (toTarget.x * side * spread + toTarget.z * 0.4) * distance,
-        };
-
-        const clamped = {
-          x: Math.max(-GOAL_LIMIT, Math.min(GOAL_LIMIT, candidate.x)),
-          y: candidate.y,
-          z: Math.max(-GOAL_LIMIT, Math.min(GOAL_LIMIT, candidate.z)),
-        };
-
-        if (perception.hasClearLine(
-          { x: clamped.x, y: clamped.y + PLAYER.eyeHeight, z: clamped.z },
-          { x: target.x, y: target.y + PLAYER.eyeHeight, z: target.z },
-          bot.id
-        )) {
-          return clamped;
-        }
-      }
-    }
-
-    return target;
-  }
-
-  /**
-   * TURTLE: geschlossene Box um die eigene Zelle.
-   *
-   * Der Bot steht still, damit die vier Waende ringsum passen, und haelt das
-   * Feuer an - die eigenen Waende waeren im Weg. Nach dem Dach wartet er kurz
-   * ab; danach uebernimmt wieder der normale Zustandsautomat (und schiesst
-   * sich notfalls durch die eigene Wand frei).
-   */
-  private thinkTurtle(context: BrainContext): BotIntent {
-    const { bot, target, now } = context;
-
-    if (!this.blueprint) {
-      this.blueprint = createTurtleBox(bot);
-      this.holdUntil = 0;
-    }
-
-    const step = this.blueprint.nextStep(now, bot);
-    if (step) {
-      context.requestBuild(step.type, step.gridX, step.gridY, step.gridZ, step.rotationY);
-    }
-
-    if (this.blueprint.done) {
-      if (this.holdUntil === 0) {
-        this.holdUntil = now + TURTLE_HOLD_MS;
-        // Cooldown startet mit dem Dach, nicht erst beim Verlassen der Box -
-        // sonst wuerde der Bot sie sofort wieder aufbauen.
-        this.lastDefendAt = now;
-      }
-      if (now >= this.holdUntil) {
-        this.blueprint = null;
-        this.holdUntil = 0;
-      }
-    }
-
-    const distance = target
-      ? Math.hypot(target.x - bot.x, target.z - bot.z)
-      : Number.POSITIVE_INFINITY;
-
-    return {
-      moveX: 0,
-      moveZ: 0,
-      jump: false,
-      aimAt: target ? { x: target.x, y: target.y + PLAYER.eyeHeight, z: target.z } : null,
-      shoot: false,
-      weaponId: this.weaponFor(distance),
-      path: null,
-    };
-  }
-
-  /**
-   * FORTIFY: der Architekt baut seine zweistoeckige Festung.
-   *
-   * Nach drei Stuetzwanden und der Rampe laeuft er die Route zum Rampenfuss
-   * und hinauf; das Tor im Blueprint gibt die obere Etage erst ab y > 2 frei.
-   * Danach steigt er noch auf die Plattform und uebernimmt wieder Kampf/Patrol.
-   */
-  private thinkFortify(context: BrainContext): BotIntent {
-    const { bot, target, now } = context;
-
-    if (!this.blueprint) {
-      const toward = target
-        ? normalize2(target.x - bot.x, target.z - bot.z)
-        : { x: 0, y: 0, z: -1 };
-
-      this.blueprint = createArchitektFortress(bot, toward);
-      this.focus = this.blueprint.focus;
-      this.climbIndex = 0;
-      this.climbDistance = Number.POSITIVE_INFINITY;
-      this.climbStuckSince = -1;
-      this.holdUntil = 0;
-      this.settleUntil = 0;
-    }
-
-    const blueprint = this.blueprint;
-
-    // nextStep wertet auch das Tor aus; waehrend des Wartens wird nicht gebaut
-    const step = blueprint.nextStep(now, bot);
-    if (step) {
-      context.requestBuild(step.type, step.gridX, step.gridY, step.gridZ, step.rotationY);
-    }
-
-    if (blueprint.waiting) {
-      return this.thinkClimb(context, blueprint);
-    }
-
-    if (blueprint.done) {
-      if (this.settleUntil === 0) this.settleUntil = now + FORTIFY_SETTLE_MS;
-
-      const arrived = bot.y > 3.2;
-      if (this.focus && !arrived && now <= this.settleUntil) {
-        const direction = normalize2(this.focus.x - bot.x, this.focus.z - bot.z);
-
-        return {
-          moveX: direction.x,
-          moveZ: direction.z,
-          jump: false,
-          aimAt: null,
-          shoot: false,
-          weaponId: this.weaponFor(12),
-          path: null,
-        };
-      }
-
-      this.lastFortifyAt = now;
-      this.blueprint = null;
-      this.focus = null;
-    }
-
-    const distance = target
-      ? Math.hypot(target.x - bot.x, target.z - bot.z)
-      : Number.POSITIVE_INFINITY;
-
-    // Beim Bauen stillstehen - sonst landet kein Bauteil um die eigene Zelle.
-    return {
-      moveX: 0,
-      moveZ: 0,
-      jump: false,
-      aimAt: null,
-      shoot: false,
-      weaponId: this.weaponFor(distance),
-      path: null,
-    };
-  }
-
-  /** Route zum Rampenfuss und hinauf (Punkte kommen aus dem Blueprint). */
-  private thinkClimb(context: BrainContext, blueprint: BuildBlueprint): BotIntent {
-    const { bot, now } = context;
-    const route = blueprint.climbRoute;
-
-    if (!route || route.length === 0) {
-      const hint = blueprint.gate?.hint;
-      const direction = hint ? normalize2(hint.x - bot.x, hint.z - bot.z) : { x: 0, y: 0, z: 0 };
-      return {
-        moveX: direction.x,
-        moveZ: direction.z,
-        jump: false,
-        aimAt: null,
-        shoot: false,
-        weaponId: this.weaponFor(12),
-        path: null,
-      };
-    }
-
-    let waypoint = route[Math.min(this.climbIndex, route.length - 1)]!;
-
-    while (
-      this.climbIndex < route.length - 1 &&
-      Math.hypot(waypoint.x - bot.x, waypoint.z - bot.z) < 0.9
-    ) {
-      this.climbIndex += 1;
-      waypoint = route[this.climbIndex]!;
-      this.climbDistance = Number.POSITIVE_INFINITY;
-      this.climbStuckSince = -1;
-    }
-
-    // Kommt der Bot nicht naeher (z. B. Truhe im Weg), springt er einmal -
-    // die Feldtruhen sind nur 0,9 m hoch.
-    const remaining = Math.hypot(waypoint.x - bot.x, waypoint.z - bot.z);
-    if (remaining < this.climbDistance - 0.05) {
-      this.climbDistance = remaining;
-      this.climbStuckSince = -1;
-    } else if (this.climbStuckSince < 0) {
-      this.climbStuckSince = now;
-    }
-    const jump = this.climbStuckSince >= 0 && now - this.climbStuckSince > 400;
-
-    const direction = normalize2(waypoint.x - bot.x, waypoint.z - bot.z);
-
-    return {
-      moveX: direction.x,
-      moveZ: direction.z,
-      jump,
-      aimAt: null,
-      shoot: false,
-      weaponId: this.weaponFor(12),
-      path: null,
-    };
-  }
-
-  /**
-   * Feststecken: will der Bot laufen, kommt aber 450 ms nicht vom Fleck, wird
-   * der Pfad verworfen und er springt einmal.
-   *
-   * Ohne Pfad (Ziel unerreichbar) waehlt er zusaetzlich ein neues Patrol- bzw.
-   * Flankenziel. Sonst liefe er endlos gegen dieselbe Mauer - in der offenen
-   * Welt mit Festungsmauern und Rampen kommt das sonst staendig vor.
-   */
-  private applyStuckDetection(context: BrainContext, intent: BotIntent): void {
-    const { now, bot } = context;
-    const previous = this.lastPos;
-    this.lastPos = { x: bot.x, z: bot.z };
-
-    // Wer stehen bleiben will (Zielen, Bauen, TURTLE), steckt nicht fest.
-    const wantsToMove = Math.hypot(intent.moveX, intent.moveZ) > 0.15;
-    if (!wantsToMove) {
-      this.stuckSince = -1;
-      return;
-    }
-
-    if (!previous) return;
-
-    const moved = Math.hypot(bot.x - previous.x, bot.z - previous.z);
-    if (moved >= 0.03) {
-      this.stuckSince = -1;
-      return;
-    }
-
-    if (this.stuckSince < 0) this.stuckSince = now;
-    if (now - this.stuckSince < STUCK_TIMEOUT_MS) return;
-
-    this.stuckSince = -1;
-    this.unstickCount += 1;
-    this.invalidatePath();
-
-    // Quer zur gewuenschten Richtung ausweichen, Seite abwechselnd
-    const side = this.unstickCount % 2 === 0 ? 1 : -1;
-    this.sidestep = { x: -intent.moveZ * side, z: intent.moveX * side };
-    this.sidestepUntil = now + 700;
-
-    // Kein Pfad heisst: der direkte Weg ist zu. Neues Ziel, neue Richtung.
-    if (!intent.path || intent.path.length === 0) {
-      this.patrolGoal = null;
-      this.flankPoint = null;
-      this.patrolGoalAt = 0;
-    }
-
-    intent.path = null;
-    intent.jump = true;
-  }
-
-  /**
-   * Pfad zum Ziel besorgen - mit Cache.
-   *
-   * Neu gerechnet wird, wenn kein Pfad da ist, er aelter als 1,5 s ist oder das
-   * Ziel mehr als 1 m gewandert ist. Erfolglose Suchen werden 300 ms gesperrt,
-   * damit ein unerreichbares Ziel nicht jeden Tick A* ausloest.
-   */
-  private planPath(context: BrainContext, goal: Vec3Like): Vec3Like[] | null {
-    const { nav, bot, now } = context;
-    if (!nav) return null;
-
-    const goalMoved =
-      !this.pathGoal || Math.hypot(goal.x - this.pathGoal.x, goal.z - this.pathGoal.z) > 1;
-
-    if (this.path && !goalMoved && now - this.pathAt < PATH_TTL_MS) return this.path;
-    if (now - this.pathTriedAt < PATH_RETRY_MS) return this.path;
-
-    this.pathTriedAt = now;
-    this.pathAt = now;
-    this.pathGoal = { x: goal.x, y: goal.y, z: goal.z };
-    this.path = findPath(nav, bot, goal);
-
-    return this.path;
-  }
-
-  private weaponFor(distance: number): WeaponId {
-    if (!Number.isFinite(distance)) return 'pistol';
-    return distance < SHOTGUN_RANGE ? 'shotgun' : 'blaster';
-  }
 }
 
 // --- Hilfen --------------------------------------------------------------
 /** Zufaelliges Patrol-Ziel rund um den Bot (bleibt ein paar Sekunden stehen). */
-function pickPatrolGoal(bot: Player): Vec3Like {
+export function pickPatrolGoal(bot: Player): Vec3Like {
   const angle = Math.random() * Math.PI * 2;
   const radius = 6 + Math.random() * 16;
 
@@ -774,12 +372,12 @@ function pickPatrolGoal(bot: Player): Vec3Like {
 }
 
 /** Richtung zum naechsten Wegpunkt - oder direkt zum Ziel, wenn es keinen Pfad gibt. */
-function pathDirection(path: Vec3Like[] | null, bot: Player, goal: Vec3Like): Vec3Like {
+export function pathDirection(path: Vec3Like[] | null, bot: Player, goal: Vec3Like): Vec3Like {
   const waypoint = path && path.length > 0 ? path[0]! : goal;
   return normalize2(waypoint.x - bot.x, waypoint.z - bot.z);
 }
 
-function normalize2(x: number, z: number): Vec3Like {
+export function normalize2(x: number, z: number): Vec3Like {
   const length = Math.hypot(x, z) || 1;
   return { x: x / length, y: 0, z: z / length };
 }

@@ -1,25 +1,57 @@
-import type { BuildPieceType } from '@arena/shared/building/BuildingConfig';
-import { PLAYER, WORLD, type Vec3Like } from '@arena/shared/config/GameConfig';
+import type {
+  BuildPieceType,
+} from '@arena/shared/building/BuildingConfig';
+import {
+  PLAYER,
+  type Vec3Like,
+} from '@arena/shared/config/GameConfig';
 import {
   BOT_DIFFICULTIES,
   DEFAULT_DIFFICULTY,
   type BotDifficultyId,
   type BotDifficultyPreset,
 } from '@arena/shared/ai/BotDifficulty';
-import type { CharacterHandle, PhysicsWorld } from '@arena/shared/physics/PhysicsWorld';
-import { explosionImpulseAt } from '@arena/shared/physics/ExplosionImpulse';
-import { WEAPONS, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
-import type { SkinConfig } from '@arena/shared/customization/SkinConfig';
-import type { TeamId } from '@arena/shared/teams/TeamConfig';
-
-import { Player } from '../schema/GameState.ts';
-import type { ShotSpec } from '../weapons/BaseWeapon.ts';
-import { WeaponInventory } from '../weapons/WeaponInventory.ts';
-import { writeWeaponSlots } from '../weapons/weaponSchema.ts';
-import { backpackDefinition } from '@arena/shared/customization/BackpackConfig';
-import { BotBrain, type BotIntent } from './BotBrain.ts';
-import { BotPerception, canSpot } from './BotPerception.ts';
-import type { NavGrid } from './NavGrid.ts';
+import type {
+  CharacterHandle,
+  PhysicsWorld,
+} from '@arena/shared/physics/PhysicsWorld';
+import {
+  explosionImpulseAt,
+} from '@arena/shared/physics/ExplosionImpulse';
+import {
+  WEAPONS,
+  type WeaponId,
+} from '@arena/shared/weapons/WeaponTypes';
+import type {
+  SkinConfig,
+} from '@arena/shared/customization/SkinConfig';
+import type {
+  TeamId,
+} from '@arena/shared/teams/TeamConfig';
+import {
+  Player,
+} from '../schema/GameState.ts';
+import type {
+  ShotSpec,
+} from '../weapons/BaseWeapon.ts';
+import {
+  WeaponInventory,
+} from '../weapons/WeaponInventory.ts';
+import {
+  backpackDefinition,
+} from '@arena/shared/customization/BackpackConfig';
+import {
+  BotBrain,
+} from './BotBrain.ts';
+import {
+  BotPerception,
+  canSpot,
+} from './BotPerception.ts';
+import type {
+  NavGrid,
+} from './NavGrid.ts';
+import { BotMotion } from './BotMotion.ts';
+import { BotWeapons } from './BotWeapons.ts';
 
 /** Was ein Bot von der Welt wissen muss. */
 export interface BotWorld {
@@ -55,13 +87,13 @@ export interface BotOptions {
   team?: TeamId;
 }
 
-const TELEPORT_THRESHOLD = 3;
+export const TELEPORT_THRESHOLD = 3;
 /** Fairness: nach dem Wechsel auf die Schrotflinte wartet der Bot kurz. */
-const SHOTGUN_READY_DELAY_MS = 350;
+export const SHOTGUN_READY_DELAY_MS = 350;
 /** Ab hier gilt ein Wegpunkt als erreicht (m) */
-const WAYPOINT_REACHED = 0.8;
+export const WAYPOINT_REACHED = 0.8;
 /** Hoehenunterschied, ab dem ein Wegpunkt noch nicht erreicht ist (m) */
-const WAYPOINT_HEIGHT_TOLERANCE = 1.2;
+export const WAYPOINT_HEIGHT_TOLERANCE = 1.2;
 
 /**
  * BotController - fuehrt aus, was das BotBrain entscheidet.
@@ -72,34 +104,33 @@ const WAYPOINT_HEIGHT_TOLERANCE = 1.2;
 export class BotController {
   public readonly player: Player;
   public readonly inventory: WeaponInventory;
-
-  private readonly preferredWeapon: WeaponId;
-  private difficulty: BotDifficultyPreset;
-  private readonly brain = new BotBrain();
-  private perception: BotPerception | null = null;
-
-  private character: CharacterHandle | null = null;
-  private velocityY = 0;
-  private grounded = false;
+  public readonly preferredWeapon: WeaponId;
+  public difficulty: BotDifficultyPreset;
+  public readonly brain = new BotBrain();
+  public perception: BotPerception | null = null;
+  public character: CharacterHandle | null = null;
+  public velocityY = 0;
+  public grounded = false;
   /** Wegstoss einer Explosion (Rocket-Jump fuer Bots) */
-  private impulseX = 0;
-  private impulseZ = 0;
-  private impulseTime = 0;
-  private debugX = 0;
-  private debugZ = 0;
-  private debugMoveAt = 0;
-  private debugLogAt = 0;
-
+  public impulseX = 0;
+  public impulseZ = 0;
+  public impulseTime = 0;
+  public debugX = 0;
+  public debugZ = 0;
+  public debugMoveAt = 0;
+  public debugLogAt = 0;
   /** Geglaettete Zielrichtung - wird pro Tick nachgezogen, nicht gesetzt */
-  private aim: Vec3Like = { x: 0, y: 0, z: -1 };
-  private lastTargetId: string | null = null;
-  private targetSince = 0;
+  public aim: Vec3Like = { x: 0, y: 0, z: -1 };
+  public lastTargetId: string | null = null;
+  public targetSince = 0;
   /** Ab wann die aktuelle Waffe schussbereit ist (Schrotflinte: Wechsel-Delay) */
-  private readyAt = 0;
-
+  public readyAt = 0;
   /** Aktueller Pfad (Identitaet merken, damit der Index nicht verrutscht) */
-  private pathSource: Vec3Like[] | null = null;
-  private pathIndex = 0;
+  public pathSource: Vec3Like[] | null = null;
+  public pathIndex = 0;
+
+  public readonly botMotion = new BotMotion(this);
+  public readonly botWeapons = new BotWeapons(this);
 
   constructor(options: BotOptions) {
     this.preferredWeapon = options.weaponId;
@@ -140,7 +171,7 @@ export class BotController {
     );
     this.inventory.switchTo(options.weaponId, Date.now());
     this.readyAt = Date.now() + (options.weaponId === 'shotgun' ? SHOTGUN_READY_DELAY_MS : 0);
-    this.syncWeaponSchema();
+    this.botWeapons.syncWeaponSchema();
   }
 
   public get weaponName(): string {
@@ -213,7 +244,7 @@ export class BotController {
     this.pathSource = null;
     this.pathIndex = 0;
     this.brain.invalidatePath();
-    this.syncWeaponSchema();
+    this.botWeapons.syncWeaponSchema();
   }
 
   /** Kapsel beim naechsten Update neu erzeugen (nach Respawn). */
@@ -292,7 +323,7 @@ export class BotController {
 
     if (!this.perception) this.perception = new BotPerception(physics);
 
-    this.ensureCharacter(physics);
+    this.botMotion.ensureCharacter(physics);
 
     const target = this.findTarget(world);
     if (target && target.id !== this.lastTargetId) {
@@ -323,7 +354,7 @@ export class BotController {
         world.requestBuild(this.player.id, type, gridX, gridY, gridZ, rotationY),
     });
 
-    this.applyMovement(physics, intent, this.resolveMove(intent), deltaSeconds);
+    this.botMotion.applyMovement(physics, intent, this.botMotion.resolveMove(intent), deltaSeconds);
 
     if (process.env.BOT_DEBUG === '1') {
       if (this.debugMoveAt === 0) this.debugMoveAt = now;
@@ -353,205 +384,15 @@ export class BotController {
       }
     }
 
-    this.applyAim(intent, deltaSeconds);
-    this.applyWeapon(intent, now);
-    this.tryShoot(now, intent, target, world);
+    this.botMotion.applyAim(intent, deltaSeconds);
+    this.botWeapons.applyWeapon(intent, now);
+    this.botWeapons.tryShoot(now, intent, target, world);
 
-    this.syncWeaponSchema();
-  }
-
-  // --- Ausfuehrung -------------------------------------------------------
-  private ensureCharacter(physics: PhysicsWorld): void {
-    if (!this.character) {
-      this.character = physics.createCharacter({
-        x: this.player.x,
-        z: this.player.z,
-        feetY: this.player.y,
-        ownerId: this.player.id,
-      });
-      return;
-    }
-
-    const current = physics.getCharacterPosition(this.character);
-    const drift = Math.hypot(current.x - this.player.x, current.z - this.player.z);
-    if (drift > TELEPORT_THRESHOLD || Math.abs(current.feetY - this.player.y) > TELEPORT_THRESHOLD) {
-      physics.setCharacterPosition(this.character, this.player.x, this.player.y, this.player.z);
-    }
-  }
-
-  /**
-   * Bewegungsrichtung fuer diesen Tick: Wegpunkt aus dem Pfad oder direkt die
-   * Richtung aus dem Intent. Ist der Pfad leer, gilt die Intent-Richtung.
-   */
-  private resolveMove(intent: BotIntent): Vec3Like {
-    const path = intent.path;
-    if (!path || path.length === 0) {
-      this.pathSource = null;
-      this.pathIndex = 0;
-      return { x: intent.moveX, y: 0, z: intent.moveZ };
-    }
-
-    if (path !== this.pathSource) {
-      this.pathSource = path;
-      this.pathIndex = 0;
-    }
-
-    // erreichte Wegpunkte ueberspringen (auch mehrere auf einmal)
-    while (this.pathIndex < path.length - 1) {
-      const waypoint = path[this.pathIndex]!;
-      const horizontal = Math.hypot(waypoint.x - this.player.x, waypoint.z - this.player.z);
-      const vertical = Math.abs(waypoint.y - this.player.y);
-      if (horizontal >= WAYPOINT_REACHED || vertical > WAYPOINT_HEIGHT_TOLERANCE) break;
-      this.pathIndex += 1;
-    }
-
-    const waypoint = path[this.pathIndex]!;
-    const dx = waypoint.x - this.player.x;
-    const dz = waypoint.z - this.player.z;
-    const length = Math.hypot(dx, dz);
-
-    if (length < 1e-3) return { x: intent.moveX, y: 0, z: intent.moveZ };
-    return { x: dx / length, y: 0, z: dz / length };
-  }
-
-  private applyMovement(
-    physics: PhysicsWorld,
-    intent: BotIntent,
-    move: Vec3Like,
-    deltaSeconds: number
-  ): void {
-    const character = this.character;
-    if (!character) return;
-
-    const speed = PLAYER.moveSpeed * this.difficulty.moveFactor;
-    const jump = intent.jump;
-
-    if (jump && this.grounded) {
-      this.velocityY = PLAYER.jumpSpeed;
-      this.grounded = false;
-    }
-
-    if (this.grounded) {
-      this.velocityY = 0;
-    } else {
-      this.velocityY += PLAYER.gravity * deltaSeconds;
-    }
-
-    // Explosions-Wegstoss klingt schnell ab, hebt den Bot aber spuerbar an.
-    if (this.impulseTime > 0) {
-      this.impulseTime = Math.max(0, this.impulseTime - deltaSeconds);
-      const drag = Math.exp(-4.5 * deltaSeconds);
-      this.impulseX *= drag;
-      this.impulseZ *= drag;
-      if (this.impulseTime === 0) {
-        this.impulseX = 0;
-        this.impulseZ = 0;
-      }
-    }
-
-    const result = physics.moveCharacter(character, {
-      x: (move.x * speed + this.impulseX) * deltaSeconds,
-      y: this.velocityY * deltaSeconds,
-      z: (move.z * speed + this.impulseZ) * deltaSeconds,
-    });
-
-    this.grounded = result.grounded;
-
-    // Arena-Grenze: nicht hinauslaufen, sonst faellt der Bot ins Leere.
-    // Die gespielte Welt ist 120 m breit - nicht die 56 m der Alt-Arena.
-    // Der kleine Zusatzabstand haelt die Figur sicher innerhalb der Kante,
-    // auch wenn ein Huftritt auf einer Kante sie kurz nach draussen schiebt.
-    const limit = WORLD.halfSize - PLAYER.radius - 0.1;
-    const clampedX = Math.max(-limit, Math.min(limit, result.x));
-    const clampedZ = Math.max(-limit, Math.min(limit, result.z));
-
-    if (clampedX !== result.x || clampedZ !== result.z) {
-      physics.setCharacterPosition(character, clampedX, Math.max(0, result.y), clampedZ);
-      this.player.x = clampedX;
-      this.player.z = clampedZ;
-      this.player.y = Math.max(0, result.y);
-    } else {
-      this.player.x = result.x;
-      this.player.y = result.y;
-      this.player.z = result.z;
-    }
-  }
-
-  /** Zielen mit Traegheit: die Richtung wird pro Tick nur begrenzt nachgezogen. */
-  private applyAim(intent: BotIntent, deltaSeconds: number): void {
-    if (!intent.aimAt) return;
-
-    const desired = normalize3({
-      x: intent.aimAt.x - this.player.x,
-      y: intent.aimAt.y - (this.player.y + PLAYER.eyeHeight),
-      z: intent.aimAt.z - this.player.z,
-    });
-
-    if (desired.x === 0 && desired.y === 0 && desired.z === 0) return;
-
-    const dot = Math.min(1, Math.max(-1,
-      this.aim.x * desired.x + this.aim.y * desired.y + this.aim.z * desired.z));
-    const angle = Math.acos(dot);
-    const maxStep = this.difficulty.turnRate * deltaSeconds;
-
-    if (angle <= maxStep || angle < 1e-4) {
-      this.aim = desired;
-    } else {
-      const t = maxStep / angle;
-      this.aim = normalize3({
-        x: this.aim.x + (desired.x - this.aim.x) * t,
-        y: this.aim.y + (desired.y - this.aim.y) * t,
-        z: this.aim.z + (desired.z - this.aim.z) * t,
-      });
-    }
-
-    this.player.ry = Math.atan2(-this.aim.x, -this.aim.z);
-  }
-
-  private applyWeapon(intent: BotIntent, now: number): void {
-    if (this.inventory.currentId === intent.weaponId) return;
-    this.inventory.switchTo(intent.weaponId, now);
-
-    // Ein Schrot-One-Shot soll sich nicht wie ein Aimbot anfuehlen
-    if (intent.weaponId === 'shotgun') this.readyAt = now + SHOTGUN_READY_DELAY_MS;
-  }
-
-  private tryShoot(now: number, intent: BotIntent, target: Player | null, world: BotWorld): void {
-    if (!intent.shoot || !intent.aimAt) return;
-    if (now - this.targetSince < this.difficulty.reactionMs) return;
-    if (now < this.readyAt) return;
-
-    const distance = target
-      ? Math.hypot(target.x - this.player.x, target.z - this.player.z)
-      : 0;
-
-    // Bauteile duerfen auch ausserhalb der Zielreichweite beschossen werden
-    const breaching = this.brain.state === 'BREACH';
-    if (!breaching && distance > this.difficulty.shootRange) return;
-
-    // Streuung: kleine Abweichung auf die geglaettete Zielrichtung
-    const error = this.difficulty.aimError;
-    const direction = normalize3({
-      x: this.aim.x + (Math.random() - 0.5) * 2 * error,
-      y: this.aim.y + (Math.random() - 0.5) * 2 * error,
-      z: this.aim.z + (Math.random() - 0.5) * 2 * error,
-    });
-
-    this.inventory.tryFire(now, {
-      origin: {
-        x: this.player.x,
-        y: this.player.y + PLAYER.eyeHeight,
-        z: this.player.z,
-      },
-      direction,
-      ownerId: this.player.id,
-      color: this.player.color,
-      spawn: (shot) => world.spawnProjectile(this.player.id, this.player, shot),
-    });
+    this.botWeapons.syncWeaponSchema();
   }
 
   // --- Zielwahl ----------------------------------------------------------
-  private findTarget(world: BotWorld): Player | null {
+  public findTarget(world: BotWorld): Player | null {
     let nearestHuman: Player | null = null;
     let nearestHumanDistance = Infinity;
     let nearestOther: Player | null = null;
@@ -577,17 +418,9 @@ export class BotController {
 
     return nearestHuman ?? nearestOther;
   }
-
-  private syncWeaponSchema(): void {
-    writeWeaponSlots(this.player, this.inventory);
-    this.player.currentWeaponId = this.inventory.currentId;
-    this.player.ammo = this.inventory.ammo;
-    this.player.isReloading = this.inventory.isReloading;
-    this.player.reloadEndsAt = this.inventory.reloadFinishedAt;
-  }
 }
 
-function normalize3(vector: Vec3Like): Vec3Like {
+export function normalize3(vector: Vec3Like): Vec3Like {
   const length = Math.hypot(vector.x, vector.y, vector.z);
   if (length < 1e-6) return { x: 0, y: 0, z: 0 };
   return { x: vector.x / length, y: vector.y / length, z: vector.z / length };

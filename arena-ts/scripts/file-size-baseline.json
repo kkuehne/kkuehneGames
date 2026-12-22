@@ -3,7 +3,6 @@
   "updated": "2026-12-22",
   "files": {
     "client/src/core/GameApp.ts": 3462,
-    "server/src/rooms/GameRoom.ts": 3412,
     "client/src/weapons/WeaponMeshFactory.ts": 1977,
     "client/src/effects/VfxManager.ts": 1560,
     "shared/map/ArenaLayout.ts": 1541,
@@ -12,17 +11,14 @@
     "client/src/ui/Hud.ts": 972,
     "shared/world/WorldGenerator.ts": 875,
     "client/src/ui/JoinOverlay.ts": 862,
-    "server/src/ai/BotBrain.ts": 785,
     "shared/building/BuildSnapping.ts": 779,
     "client/src/core/NetworkManager.ts": 778,
     "shared/map/MapGenerator.ts": 774,
     "shared/map/MapTemplates.ts": 737,
     "shared/physics/PhysicsWorld.ts": 703,
     "shared/terrain/TerrainGenerator.ts": 679,
-    "server/src/ai/NavGrid.ts": 678,
     "client/src/entities/CharacterRig.ts": 668,
     "client/src/map/WorldRenderer.ts": 622,
-    "server/src/ai/BotController.ts": 594,
     "shared/customization/SkinConfig.ts": 545,
     "client/src/entities/ProjectileEntity.ts": 530,
     "client/src/graphics/FoliageBuilder.ts": 493,
@@ -30,8 +26,11 @@
     "server/src/loot/LootManager.ts": 475,
     "server/src/building/BuildingSystem.ts": 459,
     "shared/weapons/WeaponTypes.ts": 447,
+    "server/src/rooms/GameRoom.ts": 443,
     "client/src/ui/CompassHUD.ts": 433,
+    "server/src/ai/BotController.ts": 427,
     "shared/terrain/FoliageGenerator.ts": 424,
-    "client/src/building/BuildController.ts": 412
+    "client/src/building/BuildController.ts": 412,
+    "server/src/ai/NavGrid.ts": 408
   }
 }

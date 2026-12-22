@@ -46,7 +46,7 @@ Details, LAN, Keep-Awake und Firewall: [docs/01-starten.md](docs/01-starten.md).
 ```
 arena-ts/
 ├── shared/          von Server UND Client benutzt (Karte, Waffen, Schema, Physik-Helfer)
-├── server/src/      Colyseus: GameRoom, Waffen, Loot, Bau, KI, Projektile
+├── server/src/      Colyseus-Server, Fachlogik in systems/ (siehe unten)
 ├── client/src/      Three.js: Welt, Figuren, Waffen, HUD, Effekte, Audio
 ├── scripts/         Tests (tsx) und Smoke-Tests (mjs) je System
 └── docs/            diese Dokumentation, ein Thema pro Datei
@@ -54,6 +54,36 @@ arena-ts/
 
 Der komplette Dateibaum steht in [docs/03-aufbau.md](docs/03-aufbau.md),
 die Aufgaben der Klassen in [docs/04-klassen.md](docs/04-klassen.md).
+
+## Server-Aufbau (systems/)
+
+`GameRoom` ist nur noch Verdrahtung: Raum-Lifecycle, Zustand und die Systeme. Die
+Fachlogik liegt in `server/src/systems/`, jedes System greift ueber `RoomSystem` auf
+denselben Raumzustand zu und haelt keinen eigenen Spielzustand.
+
+| System | Aufgabe |
+| --- | --- |
+| `MessageRouter` | alle `onMessage`-Handler an einer Stelle |
+| `CombatSystem` | Schuss, Nahkampf, Nachladen, Waffen-Schema |
+| `DamageSystem` | Schaden, Fallschaden, Bodenkontakt |
+| `DestructionSystem` | Bauteile, Explosionen, Einsturz |
+| `SkillSystem` | Spezialangriffe (Q): Luftschlag, Shuriken, Bodenschlag |
+| `SkillLaserSystem` | EMP-Laser und Flaechenschaden an Bauwerken |
+| `SkillProjectileSystem` | Projektile der Spezialangriffe |
+| `AbilitySystem` | Rucksack-Faehigkeiten (F) und Team-Pakete |
+| `BuildPlacementSystem` | Bauauftraege, Raster, Stuetzen |
+| `RoundSystem` | Runden, Teams, Match-Ende |
+| `WorldSystem` | Karte/Welt aus dem Seed neu aufbauen |
+| `PlayerLifecycleSystem` | Beitritt, Spawn, Respawn, Start-Inventar |
+| `SimulationTickSystem` | Tick-Schleife, Physik, Ausdauer, Tarnung |
+| `StanceSystem` | Liegen, Zweibein-Auflage, Gleitschirm |
+| `ActivitySystem` | Bot-Naehe, Last-Log |
+| `RoomInfoSystem` | Spielerzahl und Raum-Metadaten fuer die Lobby |
+| `RoomContracts` | Nachrichten-Typen und geteilte Konstanten |
+
+Die KI ist ebenfalls geteilt: `BotBrain` (Entscheidung) mit `BotBrainAssault`,
+`BotBrainBuild` und `BotBrainMovement`, `BotController` (Ausfuehrung) mit `BotMotion`
+und `BotWeapons`, `NavGrid` (Raster) mit `NavGridPieces` und `NavGridTerrain`.
 
 ## Dokumentation
 

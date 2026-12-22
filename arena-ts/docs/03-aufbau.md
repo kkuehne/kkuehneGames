@@ -39,8 +39,17 @@ arena-ts/
 ├── server/
 │   └── src/
 │       ├── index.ts            Colyseus-Server, bindet an 0.0.0.0:2567
-│       ├── rooms/GameRoom.ts   Spielregeln: Treffer, HP, Respawn, Waffen, Rucksaecke
+│       ├── rooms/GameRoom.ts   Verdrahtung: Raum-Lifecycle, Zustand, Systeme
 │       ├── rooms/CharacterMotor.ts  peakFallY je Spieler, Landung und Ausnahmen
+│       ├── systems/           Fachlogik des Raums, je System eine Datei:
+│       │                       MessageRouter (onMessage), CombatSystem (Schuss,
+│       │                       Nahkampf, Nachladen), DamageSystem, DestructionSystem,
+│       │                       SkillSystem + SkillLaserSystem + SkillProjectileSystem,
+│       │                       AbilitySystem, BuildPlacementSystem, RoundSystem,
+│       │                       WorldSystem, PlayerLifecycleSystem, SimulationTickSystem,
+│       │                       StanceSystem, ActivitySystem, RoomInfoSystem,
+│       │                       RoomSystem (Basis, Zugriff auf den Raumzustand),
+│       │                       RoomContracts (Nachrichten-Typen, Konstanten)
 │       ├── skills/CharacterSkillSystem.ts  Spezialangriffe (Q): Abklingzeit, Ziel, Einschlaege
 │       ├── lobby/RoomDirectory.ts   Raumliste fuer den Browser (matchMaker.query)
 │       ├── match/MatchManager.ts  Runden-Loop: Phase, Siegbedingung, Top 3, Reset
@@ -52,8 +61,11 @@ arena-ts/
 │       ├── projectiles/        ProjectilePhysics: Fall, Zuendung, Schadensabfall
 │       ├── building/           BuildingPiece + BuildingSystem
 │       ├── world/BarrelSystem.ts  dynamische Faesser, Kettenreaktion
-│       └── ai/                 BotManager, BotController, BotBrain, BotPerception,
-│                               NavGrid, Pathfinder, BuildBlueprints
+│       └── ai/                 BotManager, BotController (+ BotMotion, BotWeapons),
+│                               BotBrain (+ BotBrainAssault, BotBrainBuild,
+│                               BotBrainMovement), BotPerception, NavGrid
+│                               (+ NavGridPieces, NavGridTerrain), Pathfinder,
+│                               BuildBlueprints
 ├── client/
 │   └── src/
 │       ├── main.ts             Einstiegspunkt

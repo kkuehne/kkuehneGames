@@ -84,29 +84,26 @@ Zahlen stehen in `scripts/file-size-baseline.json`; `pnpm lint:size` schlägt an
 davon auch nur eine Zeile zulegt.
 
 Gezählt wird `wc`-artig: jede Zeile inklusive Leerzeilen und Kommentaren (so zählt auch das
-Skript). Wer eine Datei umbenennt oder verschiebt, trägt sie in der Baseline nach.
+Skript). Maßgeblich ist **`scripts/file-size-baseline.json`** — diese Liste pflegt
+`pnpm lint:size:update`, wenn eine Altlast schrumpft oder umzieht.
 
-| Datei | Zeilen | Datei | Zeilen |
-| --- | --- | --- | --- |
-| `client/src/core/GameApp.ts` | 3462 | `shared/terrain/TerrainGenerator.ts` | 679 |
-| `server/src/rooms/GameRoom.ts` | 3412 | `server/src/ai/NavGrid.ts` | 678 |
-| `client/src/weapons/WeaponMeshFactory.ts` | 1977 | `client/src/entities/CharacterRig.ts` | 668 |
-| `client/src/effects/VfxManager.ts` | 1560 | `client/src/map/WorldRenderer.ts` | 622 |
-| `shared/map/ArenaLayout.ts` | 1541 | `server/src/ai/BotController.ts` | 594 |
-| `client/src/graphics/TextureFactory.ts` | 1132 | `shared/customization/SkinConfig.ts` | 545 |
-| `client/src/audio/AudioManager.ts` | 1007 | `client/src/entities/ProjectileEntity.ts` | 530 |
-| `client/src/ui/Hud.ts` | 972 | `client/src/graphics/FoliageBuilder.ts` | 493 |
-| `shared/world/WorldGenerator.ts` | 875 | `server/src/weapons/WeaponInventory.ts` | 485 |
-| `client/src/ui/JoinOverlay.ts` | 862 | `server/src/loot/LootManager.ts` | 475 |
-| `server/src/ai/BotBrain.ts` | 785 | `server/src/building/BuildingSystem.ts` | 459 |
-| `shared/building/BuildSnapping.ts` | 779 | `shared/weapons/WeaponTypes.ts` | 447 |
-| `client/src/core/NetworkManager.ts` | 778 | `client/src/ui/CompassHUD.ts` | 433 |
-| `shared/map/MapGenerator.ts` | 774 | `shared/terrain/FoliageGenerator.ts` | 424 |
-| `shared/map/MapTemplates.ts` | 737 | `client/src/building/BuildController.ts` | 412 |
-| `shared/physics/PhysicsWorld.ts` | 703 |  |  |
+**Server seit dem Umbau vom 2026-12-22** (`server/src/systems/` + geteilte KI-Dateien):
+nur noch diese Dateien sind über 400 Zeilen, alle unter 450 und alle eingefroren:
 
-Reihenfolge für den Abbau (größter Hebel zuerst): `GameApp.ts`, `GameRoom.ts`,
-`WeaponMeshFactory.ts`, `VfxManager.ts`, `Hud.ts`.
+| Datei | Zeilen |
+| --- | --- |
+| `server/src/weapons/WeaponInventory.ts` | 485 |
+| `server/src/loot/LootManager.ts` | 475 |
+| `server/src/building/BuildingSystem.ts` | 459 |
+| `server/src/rooms/GameRoom.ts` | 443 |
+| `server/src/ai/BotController.ts` | 427 |
+| `server/src/ai/NavGrid.ts` | 408 |
+
+`GameRoom.ts` ist jetzt reine Verdrahtung (Lifecycle, Zustand, Systeme). Nächster Schritt,
+falls jemand weitermacht: `onCreate` (Weltaufbau, Lobby-Optionen) in ein `RoomSetupSystem`.
+
+Reihenfolge für den Abbau (größter Hebel zuerst): `GameApp.ts`, `WeaponMeshFactory.ts`,
+`Hud.ts`, `VfxManager.ts`, `ArenaLayout.ts`.
 
 ---
 
