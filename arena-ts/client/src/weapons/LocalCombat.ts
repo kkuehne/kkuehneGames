@@ -34,6 +34,10 @@ export class LocalCombat {
   /** Drehwinkel und -tempo des Minigun-Laufbuendels */
   public spinAngle = 0;
   public spinSpeed = 0;
+  /** Laeuft gerade das Gasbrenner-Rauschen? */
+  private flameSound = false;
+  /** Letzter Feuerstoss - die Zuendung kommt nur nach einer Pause */
+  private lastFlameShotAt = 0;
 
   constructor(private readonly app: GameApp) {}
 
@@ -85,6 +89,7 @@ export class LocalCombat {
       lowAmmo: weaponId === 'lmg' && me.ammo <= LMG_LOW_AMMO,
     });
     this.flashMuzzle(weaponId);
+    if (weaponId === 'flamethrower') this.lastFlameShotAt = now;
   };
 
   /**
@@ -119,6 +124,19 @@ export class LocalCombat {
     attachment.onShot();
     if (getWeaponStats(weaponId).melee) return;
     const point = attachment.muzzleWorldPosition(new THREE.Vector3());
+
+    // Flammenwerfer: Feuerstrom in Blickrichtung, Zuendung nur nach Pause
+    if (weaponId === 'flamethrower') {
+      const direction = new THREE.Vector3();
+      this.app.camera.getWorldDirection(direction);
+      this.app.vfx.flameJet(point, direction);
+      const now = performance.now();
+      if (now - this.lastFlameShotAt > 260) {
+        this.app.audio.igniteFlame();
+        this.lastFlameShotAt = now;
+      }
+      return;
+    }
 
     // MG: sternfoermiges Feuer am Modell, dazu Gasblitze und warmes Licht
     if (weaponId === 'lmg') {
@@ -156,6 +174,15 @@ export class LocalCombat {
     const stats = this.app.currentWeaponStats();
     // Linksklick feuert immer - auch waehrend rechts gebaut wird
     const trigger = Boolean(this.app.input?.triggerHeld);
+
+    // Gasbrenner-Rauschen: an, solange der Abzug am Flammenwerfer haengt.
+    const wantsFlame =
+      this.app.currentWeaponId() === 'flamethrower' && trigger && !me.isReloading;
+    if (wantsFlame !== this.flameSound) {
+      this.flameSound = wantsFlame;
+      if (wantsFlame) this.app.audio.startFlameLoop();
+      else this.app.audio.stopFlameLoop();
+    }
 
     // Shift waermt die Minigun vor (Rechtsklick baut jetzt immer)
     const preSpin = stats.spinUpMs > 0 && Boolean(this.app.input?.aiming);

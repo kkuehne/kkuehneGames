@@ -1,6 +1,9 @@
 import {
+  DEFAULT_BUILD_MATERIAL,
   getPieceConfig,
+  normalizeBuildMaterial,
   normalizeRotation,
+  type BuildMaterial,
   type BuildPieceConfig,
   type BuildPieceType,
 } from '@arena/shared/building/BuildingConfig';
@@ -22,6 +25,11 @@ export class BuildingPiece implements PlacedPiece {
   public readonly rotationY: number;
   public readonly ownerId: string;
   /**
+   * Bauteil-Material. Standard ist Holz; Festungsstein (`stone`) ist gegen
+   * Feuer immun, Metall nimmt normalen Feuerschaden.
+   */
+  public readonly material: BuildMaterial;
+  /**
    * Standhoehe des Gelaendes unter dem Feld. Das Bauteil steht auf
    * `baseY + gridBase(gridY)` - auf flachem Grund ist `baseY` 0.
    */
@@ -41,6 +49,8 @@ export class BuildingPiece implements PlacedPiece {
     rotationY: number;
     ownerId: string;
     baseY?: number;
+    /** Werkstoff (Standard: Holz) - entscheidet nur ueber Feuerschaden */
+    material?: BuildMaterial;
     /**
      * Haltbarkeits-Multiplikator (Bau-Rucksack +30 %, Baupaket-Buff +30 %).
      * Die HP stehen danach fest im Bauteil und im Schema.
@@ -55,6 +65,7 @@ export class BuildingPiece implements PlacedPiece {
     this.rotationY = normalizeRotation(params.rotationY);
     this.ownerId = params.ownerId;
     this.baseY = params.baseY ?? 0;
+    this.material = normalizeBuildMaterial(params.material ?? DEFAULT_BUILD_MATERIAL);
 
     this.config = getPieceConfig(params.type);
     const multiplier = Math.max(0.1, params.maxHpMultiplier ?? 1);
@@ -81,6 +92,7 @@ export class BuildingPiece implements PlacedPiece {
     return {
       id: this.id,
       type: this.type,
+      material: this.material,
       gridX: this.gridX,
       gridY: this.gridY,
       gridZ: this.gridZ,

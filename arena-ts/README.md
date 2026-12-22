@@ -65,6 +65,7 @@ denselben Raumzustand zu und haelt keinen eigenen Spielzustand.
 | --- | --- |
 | `MessageRouter` | alle `onMessage`-Handler an einer Stelle |
 | `CombatSystem` | Schuss, Nahkampf, Nachladen, Waffen-Schema |
+| `FlameCombatSystem` | Flammenwerfer-Kegel, Brand an Spielern und Holzwänden |
 | `DamageSystem` | Schaden, Fallschaden, Bodenkontakt |
 | `DestructionSystem` | Bauteile, Explosionen, Einsturz |
 | `SkillSystem` | Spezialangriffe (Q): Luftschlag, Shuriken, Bodenschlag |
@@ -113,12 +114,14 @@ Effekte stecken in eigenen Dateien.
 | --- | --- |
 | `effects/VfxManager.ts` | Pools, Update-Schleife, Dispose; oeffentliche API wie bisher |
 | `effects/WeaponVfx.ts` | Muendungsfeuer, Lichtblitze, Strahlen, Einschlag, Huelsen |
+| `effects/FlamethrowerVfx.ts` | Feuerstrom, Pilotlicht, Brand an Figuren und Holzwänden |
 | `effects/ExplosionVfx.ts` | Explosion, Funken, Gestein, Staub, Decals, Truemmer |
 | `effects/SkillVfx.ts` | Luftschlag-Warnung und -Raketen, Shuriken |
 | `effects/UltimateVfx.ts` | Bodenschlag, EMP-Strahl, EMP-Kugel, Markierung |
 | `effects/TeamVfx.ts` | Team-Pakete, Sanitaeter-Strahl, Heilpuls |
 | `audio/AudioManager.ts` | Context, Master, Schuesse/Nachladen, Loot, Treffer |
 | `audio/WeaponSynth.ts` | Klangdaten (`SHOTS`, `RELOADS`) und die MG-Renderschleifen |
+| `audio/FlamethrowerAudio.ts` | Gasbrenner-Rauschen, Zündung und Kartuschen-Zischen |
 | `audio/SkillAudio.ts` | Klaenge der Spezialangriffe (Q) |
 | `audio/WeaponAudio.ts` | Minigun-Motor (schon vorher eigenstaendig) |
 
@@ -132,6 +135,7 @@ Geometrie liegt bei den Buildern:
 | `weapons/mesh/SidearmMeshBuilder.ts` | Spitzhacke, Pistole, Schrotflinte, Blaster |
 | `weapons/mesh/SniperMeshBuilder.ts` | Praezisionsgewehr |
 | `weapons/mesh/LmgMeshBuilder.ts` | Maschinengewehr mit Gurt und Zweibein |
+| `weapons/mesh/FlamethrowerMeshBuilder.ts` | Flammenwerfer mit Schlauch, Gasflasche und Pilotflamme |
 | `weapons/mesh/LauncherMeshBuilder.ts` | Minigun und Raketenwerfer |
 | `weapons/mesh/WeaponModel.ts` | `WeaponModel`, Muendungsfeuer, Blitzfarben |
 | `weapons/mesh/MeshParts.ts` | Kisten, Rohre, Ringe, Rails, Lueftungsschlitze |
@@ -231,6 +235,7 @@ pnpm test:world     # Karte, Spawns, Truhen, Laufwege (ohne Server)
 pnpm test:loadout   # Start-Loadout, 3-Waffen-Limit, [G]-Drop, lmg-Werte
 pnpm test:prone     # Liegen (C), Zweibein fuer Sniper/LMG, Sniper 65/105, Ausdauer
 pnpm test:skill     # Spezialangriffe (Q): Werte, Abklingzeit, Radius, Freundschutz
+pnpm test:flame     # Flammenwerfer: Kegel, Brand, Wasser, Holzwand/Stein
 ```
 
 Alle Testbefehle (deterministisch und live) stehen in [docs/18-tests.md](docs/18-tests.md).

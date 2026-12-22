@@ -31,6 +31,46 @@ export interface BuildPieceConfig {
 
 /** Wandstärke in Weltenheiten */
 export const WALL_THICKNESS = 0.3;
+
+/**
+ * Material eines gebauten Bauteils.
+ *
+ * Es entscheidet nur ueber den **Feuerschaden** (Flamethrower): Holz brennt
+ * doppelt so schnell, Metall normal, Festungsstein ist immun. Kugeln und
+ * Explosionen behandeln alle drei gleich - deshalb bleibt der Multiplikator
+ * in `weapons/FlamethrowerConfig.ts` und nicht in der Waffenstatistik.
+ */
+export type BuildMaterial = 'wood' | 'metal' | 'stone';
+
+export interface BuildMaterialConfig {
+  readonly id: BuildMaterial;
+  readonly name: string;
+  /** true = Feuer richtet keinen Schaden an (Festungsstein) */
+  readonly fireImmune: boolean;
+}
+
+export const BUILD_MATERIALS: Readonly<Record<BuildMaterial, BuildMaterialConfig>> = {
+  wood: { id: 'wood', name: 'Holz', fireImmune: false },
+  metal: { id: 'metal', name: 'Metall', fireImmune: false },
+  stone: { id: 'stone', name: 'Festungsstein', fireImmune: true },
+};
+
+/**
+ * Standardmaterial gebauter Waende.
+ *
+ * Das Spiel baut Holzwände aus Planken; Festungsstein steht auf der Karte und
+ * ist als `stone` markiert. Ein spaeterer Bau-Skin kann das Material waehlen,
+ * ohne dass Server oder Tests etwas davon wissen muessen.
+ */
+export const DEFAULT_BUILD_MATERIAL: BuildMaterial = 'wood';
+
+export function isBuildMaterial(value: unknown): value is BuildMaterial {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(BUILD_MATERIALS, value);
+}
+
+export function normalizeBuildMaterial(value: unknown): BuildMaterial {
+  return isBuildMaterial(value) ? value : DEFAULT_BUILD_MATERIAL;
+}
 /** Bodendicke in Weltenheiten */
 export const FLOOR_THICKNESS = 0.3;
 

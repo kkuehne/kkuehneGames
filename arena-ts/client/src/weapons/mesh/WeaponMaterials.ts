@@ -20,100 +20,13 @@ import { TextureFactory } from '../../graphics/TextureFactory.ts';
  * `dispose()` gibt deshalb nur die traeger-eigenen Materialien frei.
  */
 
-// --- Prozedurale Karten --------------------------------------------------
 
-let environment: THREE.Texture | null = null;
-let perforation: THREE.Texture | null = null;
+import {
+  perforationTexture,
+  weaponEnvironment,
+} from './WeaponMaterialMaps.ts';
 
-/**
- * Lochmuster fuer die Kuehlmanschetten der Minigun.
- *
- * AlphaMap: weisse Flaeche mit dunklen Loechern. Ueber die Zylinder-UVs
- * wiederholt ergibt das die typische gelochte Manschette - ohne Bilddatei.
- */
-export function perforationTexture(): THREE.Texture {
-  if (perforation) return perforation;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 32;
-
-  const context = canvas.getContext('2d');
-  if (context) {
-    context.fillStyle = '#ffffff';
-    context.fillRect(0, 0, 64, 32);
-
-    context.fillStyle = '#000000';
-    for (let row = 0; row < 3; row += 1) {
-      for (let column = 0; column < 4; column += 1) {
-        const x = 8 + column * 16 + (row % 2) * 8;
-        const y = 5 + row * 11;
-        context.beginPath();
-        context.arc(x, y, 3.1, 0, Math.PI * 2);
-        context.fill();
-      }
-    }
-  }
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(2, 1);
-  perforation = texture;
-  return texture;
-}
-
-/**
- * Kleine prozedurale Umgebungskarte.
- *
- * Ohne envMap spiegeln Metalle (metalness 0.85) fast nichts und wirken
- * schwarz. Die Karte ist ein Verlauf mit drei hellen Flecken - genug, damit
- * Stahl glaenzend und "gebuerstet" aussieht. Keine Bilddatei noetig.
- */
-export function weaponEnvironment(): THREE.Texture {
-  if (environment) return environment;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 128;
-
-  const context = canvas.getContext('2d');
-  if (context) {
-    // Himmel oben hell, Horizont warm, Boden dunkel: Metalle brauchen einen
-    // klaren Verlauf, sonst spiegeln sie nur eine graue Flaeche und wirken
-    // matt - auch mit feinen Schleiflinien.
-    const gradient = context.createLinearGradient(0, 0, 0, 128);
-    gradient.addColorStop(0, '#bcd9f7');
-    gradient.addColorStop(0.34, '#9fb8d4');
-    gradient.addColorStop(0.5, '#d8cdb8');
-    gradient.addColorStop(0.62, '#5a6474');
-    gradient.addColorStop(1, '#12161e');
-    context.fillStyle = gradient;
-    context.fillRect(0, 0, 256, 128);
-
-    const blobs: Array<[number, number, string]> = [
-      // Sonne: harter, heller Kern - das ist der Glanzpunkt auf dem Stahl
-      [66, 26, '#fffdf4'],
-      [196, 44, '#bfe6ff'],
-      [128, 86, '#ffe6c8'],
-      [24, 60, '#8fc4ef'],
-    ];
-    for (const [x, y, color] of blobs) {
-      const spot = context.createRadialGradient(x, y, 1, x, y, 34);
-      spot.addColorStop(0, color);
-      spot.addColorStop(0.35, color);
-      spot.addColorStop(1, 'rgba(0,0,0,0)');
-      context.fillStyle = spot;
-      context.fillRect(x - 34, y - 34, 68, 68);
-    }
-  }
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.mapping = THREE.EquirectangularReflectionMapping;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  environment = texture;
-  return texture;
-}
+export { perforationTexture, weaponEnvironment } from './WeaponMaterialMaps.ts';
 
 // --- Geteilte Materialien ------------------------------------------------
 
@@ -275,6 +188,16 @@ export class WeaponMaterials {
   public readonly barrelGlow: THREE.MeshStandardMaterial;
   /** Je Traeger: roter Sprengkopf der Rakete (wird ausgeblendet) */
   public readonly warhead: THREE.MeshStandardMaterial;
+  /** Je Traeger: Industrie-Lack der orangen Gasflasche */
+  public readonly gasPaint: THREE.MeshStandardMaterial;
+  /** Je Traeger: gerippter Gummischlauch (eigene BumpMap) */
+  public readonly hose: THREE.MeshStandardMaterial;
+  /** Je Traeger: blaues Visierglas (dezentes Emissive) */
+  public readonly visor: THREE.MeshStandardMaterial;
+  /** Je Traeger: hitze-angelaufene Duese */
+  public readonly nozzle: THREE.MeshStandardMaterial;
+  /** Je Traeger: Pilotflamme (additiv, flackert) */
+  public readonly flame: THREE.MeshBasicMaterial;
 
   /** Nur die traeger-eigenen Materialien (die geteilten bleiben leben). */
   public readonly all: THREE.Material[];
@@ -359,7 +282,80 @@ export class WeaponMaterials {
       envMapIntensity: 0.5,
     });
 
-    this.all = [this.accent, this.lens, this.core, this.heat, this.barrelGlow, this.warhead];
+    // --- Flammenwerfer --------------------------------------------------
+    // Orange Industrie-Lack: die Rauheitskarte traegt den Lackglanz, die
+    // Huegel-Karte die Kratzer. Metallness bleibt mittig - Farbe auf Metall.
+    const paintMaps = TextureFactory.weaponMaps('paint');
+    const ribbedMaps = TextureFactory.weaponMaps('ribbed');
+
+    this.gasPaint = new THREE.MeshStandardMaterial({
+      color: 0xe2701e,
+      metalness: 0.55,
+      roughness: 0.72,
+      map: paintMaps.map,
+      roughnessMap: paintMaps.roughnessMap,
+      bumpMap: paintMaps.bumpMap,
+      bumpScale: paintMaps.bumpScale,
+      envMap: env,
+      envMapIntensity: 0.75,
+    });
+
+    this.hose = new THREE.MeshStandardMaterial({
+      color: 0x191b1f,
+      metalness: 0.04,
+      roughness: 0.94,
+      map: ribbedMaps.map,
+      roughnessMap: ribbedMaps.roughnessMap,
+      bumpMap: ribbedMaps.bumpMap,
+      bumpScale: ribbedMaps.bumpScale,
+      envMap: env,
+      envMapIntensity: 0.18,
+    });
+
+    this.visor = new THREE.MeshStandardMaterial({
+      color: 0x0a2540,
+      metalness: 0.92,
+      roughness: 0.08,
+      emissive: 0x2f9dff,
+      emissiveIntensity: 0.38,
+      envMap: env,
+      envMapIntensity: 1.35,
+    });
+
+    this.nozzle = new THREE.MeshStandardMaterial({
+      // Anlauffarbe: dunkles Braun mit warmem Schimmer an der Spitze
+      color: 0x4a3228,
+      metalness: 0.9,
+      roughness: 0.38,
+      emissive: 0x6b2400,
+      emissiveIntensity: 0.3,
+      envMap: env,
+      envMapIntensity: 0.9,
+    });
+
+    this.flame = new THREE.MeshBasicMaterial({
+      color: 0xffa64a,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+
+    this.all = [
+      this.accent,
+      this.lens,
+      this.core,
+      this.heat,
+      this.barrelGlow,
+      this.warhead,
+      this.gasPaint,
+      this.hose,
+      this.visor,
+      this.nozzle,
+      this.flame,
+    ];
   }
 
   public setColor(color: number): void {

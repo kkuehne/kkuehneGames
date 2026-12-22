@@ -131,6 +131,11 @@ export class CombatEvents {
     const shooter = this.app.network?.state?.players.get(message.id);
     if (shooter) this.app.minimap.addPing(shooter.x, shooter.z);
 
+    // Holzwaende brennen: die Punkte kommen im selben Ereignis
+    for (const lick of message.licks ?? []) {
+      this.app.vfx.woodFlames(new THREE.Vector3(lick.x, lick.y, lick.z));
+    }
+
     if (message.id === this.app.network?.sessionId) return;
 
     const entity = this.app.entities.get(message.id);
@@ -139,6 +144,13 @@ export class CombatEvents {
     entity.weapon.onShot();
     if (getWeaponStats(message.weaponId).melee) return;
     const point = entity.weapon.muzzleWorldPosition(new THREE.Vector3());
+
+    if (message.weaponId === 'flamethrower') {
+      // Mitspieler: Feuerstrom in Blickrichtung der Figur
+      const direction = new THREE.Vector3(0, 0, -1).applyQuaternion(entity.group.quaternion);
+      this.app.vfx.flameJet(point, direction);
+      return;
+    }
 
     if (message.weaponId === 'lmg') {
       const direction = new THREE.Vector3(0, 0, -1).applyQuaternion(entity.group.quaternion);

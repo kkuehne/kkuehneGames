@@ -16,6 +16,7 @@ import { normalizeTeamId, type TeamId } from '@arena/shared/teams/TeamConfig';
 
 import { WeaponAttachment } from '../weapons/WeaponAttachment.ts';
 import { Nameplate3D } from '../components/Nameplate3D.ts';
+import { BurnFlames } from './BurnFlames.ts';
 import { HealthBar3D } from './HealthBar3D.ts';
 import { CharacterRig } from './CharacterRig.ts';
 import { CharacterAnimator, type CharacterMotion } from './CharacterAnimator.ts';
@@ -63,6 +64,8 @@ export class PlayerEntity {
   public concealed = false;
   /** Liege-Stellung aus dem Serverzustand */
   public isProne = false;
+  /** Kleine Flammen und Loeschdampf aus dem Brand-Zeitstempel */
+  public readonly burn = new BurnFlames();
   /** Aktuell dargestellter Look */
   public look: SkinConfig;
 
@@ -280,6 +283,7 @@ export class PlayerEntity {
 
     this.setHealth(player.hp);
     this.setAlive(player.alive);
+    this.burn.set(player.burningUntil ?? 0);
     this.setWeapon(player.currentWeaponId);
     this.setName(player.name, player.isBot);
     this.setTeam(normalizeTeamId(player.team));
@@ -347,6 +351,7 @@ export class PlayerEntity {
     // Aussenansicht; die eigene Ego-Waffe bekommt den Wert aus GameApp)
     this.weapon.setMotion(Math.min(1, this.visualSpeed / 6));
     this.weapon.update(delta);
+    this.burn.update(this.group.position, delta);
   }
 
   /** Direkte Positionierung der eigenen Figur (Client-Vorhersage). */

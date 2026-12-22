@@ -36,6 +36,7 @@ const KICKS: Record<WeaponId, KickProfile> = {
   shotgun: { back: 0.15, rise: 0.34, roll: 0.2, impulse: 18 },
   blaster: { back: 0.055, rise: 0.1, roll: 0.06, impulse: 10 },
   lmg: { back: 0.07, rise: 0.14, roll: 0.09, impulse: 12 },
+  flamethrower: { back: 0.03, rise: 0.05, roll: 0.03, impulse: 6 },
   sniper: { back: 0.17, rise: 0.38, roll: 0.18, impulse: 19 },
   minigun: { back: 0.035, rise: 0.06, roll: 0.04, impulse: 6 },
   rocket: { back: 0.2, rise: 0.42, roll: 0.24, impulse: 21 },

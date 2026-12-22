@@ -26,12 +26,16 @@ import {
   writeWeaponSlots,
 } from '../weapons/weaponSchema.ts';
 import { ShootMessage, isFiniteNumber } from './RoomContracts.ts';
+import { FlameCombatSystem } from './FlameCombatSystem.ts';
 import { RoomSystem } from './RoomSystem.ts';
 
 /**
  * CombatSystem - aus GameRoom ausgelagert (reines Refactoring, gleiche Logik).
  */
 export class CombatSystem extends RoomSystem {
+  /** Flammenwerfer-Kegel und Brandschaden (eigene Datei, eigener Fokus) */
+  public readonly flames = new FlameCombatSystem(this.room);
+
   public handleShoot(client: Client, message: ShootMessage): void {
     const player = this.state.players.get(client.sessionId);
     const inventory = this.inventories.get(client.sessionId);
@@ -65,6 +69,12 @@ export class CombatSystem extends RoomSystem {
     // Spitzhacke: kein Projektil, sondern ein kurzer Nahkampf-Raycast.
     if (inventory.current.stats.melee) {
       this.handleMelee(client, player, inventory, origin, direction, now);
+      return;
+    }
+
+    // Flammenwerfer: kein Projektil, sondern ein Kegel im Nahbereich.
+    if (inventory.current.delivery === 'cone') {
+      this.flames.handle(player, origin, direction, now);
       return;
     }
 

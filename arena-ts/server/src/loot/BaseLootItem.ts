@@ -229,6 +229,7 @@ const WEAPON_LABELS: Readonly<Record<string, string>> = {
   shotgun: 'Schrotflinte',
   blaster: 'Blaster',
   lmg: 'Maschinengewehr',
+  flamethrower: 'Flammenwerfer',
   sniper: 'Scharfschütze',
   minigun: 'Minigun',
   rocket: 'Raketenwerfer',

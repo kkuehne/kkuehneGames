@@ -1,6 +1,8 @@
 import { SkillAudio } from './SkillAudio.ts';
 import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
 
+import { FlamethrowerAudio } from './FlamethrowerAudio.ts';
+import { UiAudio } from './UiAudio.ts';
 import { WeaponAudio } from './WeaponAudio.ts';
 
 /**
@@ -33,6 +35,9 @@ export class AudioManager {
   public ctx: AudioContext | null = null;
   public master: GainNode | null = null;
   private readonly minigun = new WeaponAudio();
+  /** Gasbrenner-Rauschen, Zuendung und Kartuschen-Zischen */
+  private readonly flame = new FlamethrowerAudio();
+  private readonly ui = new UiAudio(this);
   public noiseBuffer: AudioBuffer | null = null;
 
   /** Bei der ersten Nutzer-Geste aufrufen. */
@@ -68,6 +73,7 @@ export class AudioManager {
     this.master = master;
 
     this.minigun.ensure(this.ctx);
+    this.flame.ensure(this.ctx, master, this.getNoiseBuffer());
   }
 
   // --- Minigun ------------------------------------------------------------
@@ -116,6 +122,10 @@ export class AudioManager {
       this.playLmgShot(options?.lowAmmo === true);
       return;
     }
+
+    // Der Flammenwerfer klingt als Dauerrauschen (startFlameLoop) - ein
+    // Knall je 80-ms-Takt waere nur ein Prasseln.
+    if (weaponId === 'flamethrower') return;
 
     const profile = SHOTS[weaponId] ?? SHOTS.pistol;
     const now = ctx.currentTime;
@@ -172,6 +182,11 @@ export class AudioManager {
       return;
     }
 
+    if (weaponId === 'flamethrower') {
+      this.flame.reload();
+      return;
+    }
+
     const clicks = RELOADS[weaponId] ?? RELOADS.pistol;
     const now = ctx.currentTime;
 
@@ -216,99 +231,43 @@ export class AudioManager {
 
   /** Aufheben: heller Ton, je seltener desto hoeher und lauter. */
   public pickup(rarity: 'common' | 'rare' | 'epic' | 'legendary' = 'common'): void {
-    const ctx = this.ctx;
-    const master = this.master;
-    if (!ctx || !master) return;
-
-    const steps: Record<string, { frequency: number; gain: number }> = {
-      common: { frequency: 620, gain: 0.12 },
-      rare: { frequency: 820, gain: 0.14 },
-      epic: { frequency: 1040, gain: 0.16 },
-      legendary: { frequency: 1320, gain: 0.19 },
-    };
-    const step = steps[rarity] ?? steps.common!;
-    const now = ctx.currentTime;
-
-    // Zwei kurze Toene (Quinte) - klingt wie "aufgesammelt"
-    for (const [index, ratio] of [1, 1.5].entries()) {
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(step.frequency * ratio, now + index * 0.06);
-
-      const gain = ctx.createGain();
-      const start = now + index * 0.06;
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(step.gain, start + 0.008);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.14);
-
-      osc.connect(gain).connect(master);
-      osc.start(start);
-      osc.stop(start + 0.16);
-    }
+    this.ui.pickup(rarity);
   }
 
-  /** Truhe aufgeklappt: dumpfer Holzschlag plus metallisches Klirren. */
+  /** Truhe aufgeklappt (Holzschlag plus Metallklirren, siehe UiAudio). */
   public chestOpen(): void {
-    const ctx = this.ctx;
-    const master = this.master;
-    if (!ctx || !master) return;
-
-    const now = ctx.currentTime;
-
-    const thud = ctx.createOscillator();
-    thud.type = 'sine';
-    thud.frequency.setValueAtTime(120, now);
-    thud.frequency.exponentialRampToValueAtTime(46, now + 0.22);
-
-    const thudGain = ctx.createGain();
-    thudGain.gain.setValueAtTime(0.0001, now);
-    thudGain.gain.exponentialRampToValueAtTime(0.28, now + 0.008);
-    thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
-
-    thud.connect(thudGain).connect(master);
-    thud.start(now);
-    thud.stop(now + 0.28);
-
-    this.noiseBurst(now + 0.02, {
-      gain: 0.18,
-      duration: 0.18,
-      filter: 'bandpass',
-      frequency: 2600,
-      q: 4,
-    });
+    this.ui.chestOpen();
   }
 
   /** Hitmarker-Ton; bei einer Elimination zwei hohe Toene. */
   public hit(kill = false): void {
-    const ctx = this.ctx;
-    const master = this.master;
-    if (!ctx || !master) return;
+    this.ui.hit(kill);
+  }
 
-    const now = ctx.currentTime;
-    const tones: Array<{ frequency: number; at: number; gain: number }> = kill
-      ? [
-          { frequency: 1500, at: 0, gain: 0.16 },
-          { frequency: 2100, at: 0.05, gain: 0.18 },
-        ]
-      : [{ frequency: 1250, at: 0, gain: 0.14 }];
+  // --- Flammenwerfer ------------------------------------------------------
 
-    for (const tone of tones) {
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(tone.frequency, now + tone.at);
+  /** Fauchen an: gehaltener Abzug, Dauerrauschen mit tiefem Grollen. */
+  public startFlameLoop(): void {
+    this.flame.setRoaring(true);
+  }
 
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.0001, now + tone.at);
-      gain.gain.exponentialRampToValueAtTime(tone.gain, now + tone.at + 0.004);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + tone.at + 0.08);
+  /** Fauchen aus (Abzug losgelassen, Waffe gewechselt, leer). */
+  public stopFlameLoop(): void {
+    this.flame.setRoaring(false);
+  }
 
-      osc.connect(gain).connect(master);
-      osc.start(now + tone.at);
-      osc.stop(now + tone.at + 0.1);
-    }
+  /** Zuend-Tupfer beim ersten Stoss. */
+  public igniteFlame(): void {
+    this.flame.ignite();
+  }
+
+  /** Kartuschenwechsel: Zischen und Druckablass. */
+  public flameReload(): void {
+    this.flame.reload();
   }
 
   public dispose(): void {
+    this.flame.dispose();
     this.minigun.dispose();
     this.master = null;
     void this.ctx?.close();

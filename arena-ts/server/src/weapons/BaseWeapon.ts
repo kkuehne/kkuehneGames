@@ -49,6 +49,15 @@ export interface FireContext {
 /** Ergebnis eines Abdrueckens - der Raum unterscheidet Schuss und Trockenklick. */
 export type FireResult = 'fired' | 'dry' | 'reloading' | 'cooldown' | 'empty-magazine';
 
+/**
+ * Wie eine Waffe ihren Schaden zustellt.
+ *
+ * `projectile` = normaler Schuss, `melee` = kurzer Strahl (Spitzhacke),
+ * `cone` = Flammenwerfer (Kegel im Nahbereich, kein Projektil). Der Raum
+ * verzweigt genau einmal ueber diesen Wert - nicht ueber jede Waffenart.
+ */
+export type WeaponDelivery = 'projectile' | 'melee' | 'cone';
+
 /** Baut die Projektil-Angaben aus den Waffenwerten. */
 export function buildShot(
   stats: WeaponStats,
@@ -125,6 +134,11 @@ export abstract class BaseWeapon {
 
   public get lastFireResult(): FireResult {
     return this.lastResult;
+  }
+
+  /** Zustellart dieser Waffe (Standard: Projektil, Nahkampf erbt von den Stats). */
+  public get delivery(): WeaponDelivery {
+    return this.stats.melee ? 'melee' : 'projectile';
   }
 
   /** Einmalig true, wenn seit dem letzten Abfragen ein Trockenklick passierte. */

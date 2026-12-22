@@ -33,7 +33,7 @@ export const WORLD_TILE: Readonly<Record<ArenaSurface, number>> = {
  * Die Welt-Texturen sind auf Meter ausgelegt; Waffen sind deutlich kleiner und
  * bekommen eigene, feinere Karten (Schleiflinien, Griffkoernung).
  */
-export type WeaponSurface = 'steel' | 'darkSteel' | 'polymer';
+export type WeaponSurface = 'steel' | 'darkSteel' | 'polymer' | 'paint' | 'ribbed';
 
 /** Fertige Karten einer Waffenoberflaeche (geteilt, nicht je Waffe neu). */
 export interface WeaponSurfaceMaps {
@@ -45,7 +45,7 @@ export interface WeaponSurfaceMaps {
 }
 
 
-import { brushedSteel, darkBrushedSteel, tacticalPolymer, type SteelOptions } from './textures/PaintWeapons.ts';
+import { brushedSteel, darkBrushedSteel, paintedMetal, ribbedRubber, tacticalPolymer, type SteelOptions } from './textures/PaintWeapons.ts';
 import { cliff, grass, grassTuft, rope } from './textures/PaintNature.ts';
 import { concrete, gold, metal, wood } from './textures/PaintBuilding.ts';
 import {
@@ -58,6 +58,22 @@ import {
   texture,
   type SurfaceCanvases,
 } from './textures/PaintHelpers.ts';
+
+const WEAPON_BUILDERS: Record<WeaponSurface, () => SurfaceCanvases> = {
+  steel: () => brushedSteel(),
+  darkSteel: () => darkBrushedSteel(),
+  polymer: () => tacticalPolymer(),
+  paint: () => paintedMetal(),
+  ribbed: () => ribbedRubber(),
+};
+
+const WEAPON_BUMP: Record<WeaponSurface, number> = {
+  steel: 0.02,
+  darkSteel: 0.016,
+  polymer: 0.05,
+  paint: 0.012,
+  ribbed: 0.06,
+};
 
 const BUILDERS: Record<ArenaSurface, () => SurfaceCanvases> = {
   concrete,
@@ -110,12 +126,7 @@ export class TextureFactory {
     const cached = TextureFactory.weaponMaterials.get(kind);
     if (cached) return cached;
 
-    const canvases =
-      kind === 'polymer'
-        ? tacticalPolymer()
-        : kind === 'darkSteel'
-          ? darkBrushedSteel()
-          : brushedSteel();
+    const canvases = WEAPON_BUILDERS[kind]();
     const map = texture(canvases.color, THREE.SRGBColorSpace);
     const bumpMap = texture(canvases.height, THREE.NoColorSpace);
     const roughnessMap = texture(canvases.roughness, THREE.NoColorSpace);
@@ -129,8 +140,7 @@ export class TextureFactory {
       map,
       bumpMap,
       roughnessMap,
-      bumpScale:
-        kind === 'polymer' ? 0.05 : kind === 'darkSteel' ? 0.016 : 0.02,
+      bumpScale: WEAPON_BUMP[kind],
     };
 
     TextureFactory.textures.push(map, bumpMap, roughnessMap);

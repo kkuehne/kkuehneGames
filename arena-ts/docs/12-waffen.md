@@ -6,7 +6,7 @@ Zurueck zur [README](../README.md) · vorher: [11-teams.md](11-teams.md) · weit
 
 Von der Spitzhacke bis zum Maschinengewehr: Werte, Ballistik, Munition, Modell und Wucht.
 
-Sieben Schusswaffen plus Spitzhacke, definiert in `shared/weapons/WeaponTypes.ts` (`WeaponStats`).
+Acht Schusswaffen plus Spitzhacke, definiert in `shared/weapons/WeaponTypes.ts` (`WeaponStats`).
 Ein Spieler traegt sie in **fuenf Slots** (`WEAPON_SLOT_COUNT`):
 
 - **Slot 1** ist die immer verfuegbare **Spitzhacke** (Nahkampf, Truhen, unendlich).
@@ -29,6 +29,7 @@ Ein Spieler traegt sie in **fuenf Slots** (`WEAPON_SLOT_COUNT`):
 | **Schrotflinte** | 12 × 12 | 900 ms | 30 | 6 | Garbe 144, starker Fall, ab 16 m nur 15 % - 160 DPS nah |
 | **Blaster** | 12 | 100 ms | 46 | 24 | gerade, kein Abfall, Dauerfeuer - 120 DPS |
 | **Maschinengewehr** | 15 | 145 ms | 82 | 50 | sofort feuerbereit, leichter Zoom (FOV 52), Lauftempo 0,94x - 103 DPS |
+| **Flammenwerfer** | 11 + Brand | 80 ms | Kegel 8,5 m | 100 | kein Projektil: 44-Grad-Kegel, 3 s Brand (4 HP/s), Holz doppelt, Stein immun |
 | **Scharfschuetze** | 105 | 1450 ms | 120 | 5 | One-Shot, deutlicher Bullet Drop, nur im Scope praezise |
 | **Minigun** | 9 | 55 ms | 80 | 200 | 450 ms Anlauf, Durchschlag durch eine Wand - 164 DPS |
 | **Raketenwerfer** | 125 + Splash | 1600 ms | 18 → 60 | 3 | Parabel + Zuendung, ein Treffer toetet, 5,5 m Radius |
@@ -53,6 +54,26 @@ kurze Distanz 144 Schaden (One-Shot) – ab 5 m verliert jedes Schrot linear bis
 schnelle Schüsse ohne Abfall. Die Pistole ist der Notnagel: 13 Schaden, acht
 Treffer pro Abschuss (54 DPS). Der Sniper tötet mit einem Treffer, ist ohne
 Zielfernrohr aber unbrauchbar gestreut.
+
+## Flammenwerfer
+
+Der Flammenwerfer ist die einzige Waffe ohne Projektil. `FlamethrowerWeapon`
+verwaltet Tank (100), Takt (80 ms) und Nachladen (2400 ms); den Treffer rechnet
+`server/src/systems/FlameCombatSystem.ts` als Kegel:
+
+- **8,5 m Reichweite, 44 Grad Oeffnung** (`shared/weapons/FlamethrowerConfig.ts`),
+  hoechstens vier Gegner je Stoss, Sichtstrahl gegen Treffer durch Waende.
+- **Brand**: 3 s lang 4 HP/s (1 HP je 250 ms). Der Zeitstempel steht als
+  `burningUntil` im Spieler-Schema, `BurnSystem` tickt ihn. Ein Sprung ins Wasser
+  (`y <= 0`) loescht den Brand sofort - mit kleinem Dampfstoss im Client.
+- **Material**: gebaute Holzwand nimmt doppelten Feuerschaden, Metall normal,
+  Festungsstein (`stone`) ist immun. Der Multiplikator gilt nur fuer Feuer.
+- **Optik**: stark gerundetes Gehaeuse, blaues Visier, gelochtes Rohr mit
+  Anlauffarben, gerippter Schlauch (`TubeGeometry` + CatmullRomCurve3), orange
+  Gasflasche mit Messingventil und dauerhaft brennender Pilotflamme. Beim
+  Nachladen wird die Flasche getauscht, beim Laufen schwingt sie mit.
+- **Klang**: `FlamethrowerAudio` haelt ein Gasbrenner-Rauschen mit tiefem
+  Grollen; Zuendung und Kartuschen-Zischen kommen als kurze Bursts dazu.
 
 ## Zweibein: Sniper und LMG
 

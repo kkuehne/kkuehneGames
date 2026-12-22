@@ -10,6 +10,7 @@
     "./utils/ArenaMath": "./utils/ArenaMath.ts",
     "./weapons/WeaponTypes": "./weapons/WeaponTypes.ts",
     "./weapons/WeaponMount": "./weapons/WeaponMount.ts",
+    "./weapons/FlamethrowerConfig": "./weapons/FlamethrowerConfig.ts",
     "./loot/LootTypes": "./loot/LootTypes.ts",
     "./building/BuildingConfig": "./building/BuildingConfig.ts",
     "./building/BuildingMath": "./building/BuildingMath.ts",

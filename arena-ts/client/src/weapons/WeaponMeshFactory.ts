@@ -9,6 +9,7 @@ import { mergeSiblingMeshes } from '../graphics/MeshMerge.ts';
 
 
 import { buildMinigun, buildRocket } from './mesh/LauncherMeshBuilder.ts';
+import { buildFlamethrower } from './mesh/FlamethrowerMeshBuilder.ts';
 import { buildLmg } from './mesh/LmgMeshBuilder.ts';
 import { buildBlaster, buildPickaxe, buildPistol, buildShotgun } from './mesh/SidearmMeshBuilder.ts';
 import { buildSniper } from './mesh/SniperMeshBuilder.ts';
@@ -31,7 +32,7 @@ export function createWeaponModel(weaponId: WeaponId, materials: WeaponMaterials
   // Magazin wird ueber den Namen gesucht - so muss jeder Bauplan nur das
   // bewegliche Teil markieren, nicht die Animationsdaten mitpflegen.
   const magazine = model.root.getObjectByName('magazine') ?? null;
-  const travel: Record<string, number> = { pistol: 0.14, sniper: 0.17 };
+  const travel: Record<string, number> = { pistol: 0.14, sniper: 0.17, flamethrower: 0.23 };
 
   const complete: WeaponModel = {
     ...model,
@@ -56,6 +57,8 @@ export function createWeaponModel(weaponId: WeaponId, materials: WeaponMaterials
     complete.charge,
     complete.belt?.pivot,
     ...(complete.belt?.links ?? []),
+    complete.hose,
+    complete.pilotFlame,
   ]);
 
   return complete;
@@ -72,6 +75,8 @@ function buildWeapon(weaponId: WeaponId, materials: WeaponMaterials): WeaponMode
       return buildBlaster(materials);
     case 'lmg':
       return buildLmg(materials);
+    case 'flamethrower':
+      return buildFlamethrower(materials);
     case 'sniper':
       return buildSniper(materials);
     case 'minigun':

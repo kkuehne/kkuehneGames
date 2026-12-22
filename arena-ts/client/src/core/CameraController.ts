@@ -49,6 +49,7 @@ const SHOT_TRAUMA: Record<WeaponId, number> = {
   shotgun: 0.42,
   blaster: 0.07,
   lmg: 0.13,
+  flamethrower: 0.08,
   sniper: 0.38,
   minigun: 0.05,
   rocket: 0.5,

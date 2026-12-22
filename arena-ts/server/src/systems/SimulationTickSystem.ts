@@ -79,6 +79,8 @@ export class SimulationTickSystem extends RoomSystem {
 
     // Angekuendigte Spezialangriffe (Luftschlag): faellige Einschlaege jetzt
     this.room.skillCasts.updateCharacterSkills(now);
+    // Brandschaden des Flammenwerfers (4 HP/s, Wasser loescht sofort)
+    this.room.combat.flames.updateBurning(now);
 
     this.state.projectiles.forEach((projectile, key) => {
       if (now - projectile.bornAt > PROJECTILE.lifetimeMs) {

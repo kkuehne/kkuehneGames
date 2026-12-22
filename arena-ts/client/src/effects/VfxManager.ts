@@ -3,6 +3,7 @@ import {
   RibbonTrail,
 } from './RibbonTrail.ts';
 import { WeaponVfx } from './WeaponVfx.ts';
+import { FlamethrowerVfx } from './FlamethrowerVfx.ts';
 import { ExplosionVfx } from './ExplosionVfx.ts';
 import { SkillVfx } from './SkillVfx.ts';
 import { UltimateVfx } from './UltimateVfx.ts';
@@ -94,6 +95,8 @@ export class VfxManager {
   public packTime = 0;
 
   public readonly weaponVfx = new WeaponVfx(this);
+  /** Feuerstrom, Pilotlicht und Brandnester des Flammenwerfers */
+  public readonly flameVfx = new FlamethrowerVfx(this);
   public readonly explosionVfx = new ExplosionVfx(this);
   public readonly skillVfx = new SkillVfx(this);
   public readonly ultimateVfx = new UltimateVfx(this);
@@ -122,6 +125,26 @@ export class VfxManager {
   /** Delegiert an WeaponVfx. */
   public powderSmoke(point: THREE.Vector3): void {
     this.weaponVfx.powderSmoke(point);
+  }
+
+  /** Delegiert an FlamethrowerVfx: ein Feuerstoss aus der Duese. */
+  public flameJet(origin: THREE.Vector3, direction: THREE.Vector3): void {
+    this.flameVfx.jet(origin, direction);
+  }
+
+  /** Delegiert an FlamethrowerVfx: kleine Flamme an einer brennenden Figur. */
+  public burningFlame(point: THREE.Vector3, intensity = 1): void {
+    this.flameVfx.burningBody(point, intensity);
+  }
+
+  /** Delegiert an FlamethrowerVfx: Stichflamme an einer Holzwand. */
+  public woodFlames(point: THREE.Vector3): void {
+    this.flameVfx.woodLick(point);
+  }
+
+  /** Delegiert an FlamethrowerVfx: Loeschdampf im Wasser. */
+  public extinguishSteam(point: THREE.Vector3): void {
+    this.flameVfx.extinguish(point);
   }
 
   /** Delegiert an WeaponVfx. */
@@ -212,6 +235,7 @@ export class VfxManager {
     this.particles.update(delta);
     this.explosionVfx.updateBlasts(delta);
     this.weaponVfx.updateFlashLights(delta);
+    this.flameVfx.update(delta);
     this.updateTimed(delta);
 
     for (const beam of [...this.beams]) {
@@ -249,6 +273,7 @@ export class VfxManager {
   public dispose(): void {
     this.decals.dispose();
     this.particles.dispose();
+    this.flameVfx.dispose();
     for (const blast of this.blasts) {
       this.disposeMesh(blast.fireball);
       this.disposeMesh(blast.ring);

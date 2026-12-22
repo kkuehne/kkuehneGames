@@ -218,6 +218,8 @@ export class GameApp {
           this.vfx.ejectCasing(position, velocity);
           this.vfx.casingPuff(position);
         };
+        entity.burn.onFlame = (position, intensity) => this.vfx.burningFlame(position, intensity);
+        entity.burn.onSteam = (position) => this.vfx.extinguishSteam(position);
 
         if (entity.isLocal) {
           this.localEntity = entity;

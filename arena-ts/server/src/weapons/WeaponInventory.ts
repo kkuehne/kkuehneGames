@@ -7,14 +7,8 @@ import {
 import { WEAPON_UNLOCK_BITS } from '@arena/shared/loot/LootTypes';
 
 import type { BaseWeapon, FireContext, FireResult, ShotSpec } from './BaseWeapon.ts';
-import { BlasterWeapon } from './BlasterWeapon.ts';
-import { LmgWeapon } from './LmgWeapon.ts';
-import { MinigunWeapon } from './MinigunWeapon.ts';
 import { PickaxeWeapon } from './PickaxeWeapon.ts';
-import { PistolWeapon } from './PistolWeapon.ts';
-import { RocketWeapon } from './RocketWeapon.ts';
-import { ShotgunWeapon } from './ShotgunWeapon.ts';
-import { SniperWeapon } from './SniperWeapon.ts';
+import { createWeapon } from './WeaponFactory.ts';
 
 /** Ergebnis einer Waffenaufnahme. */
 export interface WeaponPickup {
@@ -236,7 +230,7 @@ export class WeaponInventory {
     const free = this.slots.findIndex((weapon) => weapon === null);
     if (free < 0) return { ok: false, slot: -1, reason: 'voll' };
 
-    const weapon = WeaponInventory.createWeapon(id);
+    const weapon = createWeapon(id);
     weapon.setAmmoMultiplier(this.ammoMultiplier);
     if (ammo !== undefined || reserve !== undefined) {
       weapon.setAmmoState(ammo ?? 0, reserve ?? 0);
@@ -374,7 +368,7 @@ export class WeaponInventory {
     for (const id of ids) {
       if (slot >= this.slots.length) break;
       if (!isWeaponId(id) || id === DEFAULT_WEAPON_ID) continue;
-      const weapon = WeaponInventory.createWeapon(id);
+      const weapon = createWeapon(id);
       weapon.setAmmoMultiplier(this.ammoMultiplier);
       this.slots[slot] = weapon;
       slot += 1;
@@ -400,7 +394,7 @@ export class WeaponInventory {
     if (!Number.isInteger(index) || index <= 0 || index >= this.slots.length) return false;
     if (!isWeaponId(id) || id === DEFAULT_WEAPON_ID) return false;
 
-    const weapon = WeaponInventory.createWeapon(id);
+    const weapon = createWeapon(id);
     weapon.setAmmoMultiplier(this.ammoMultiplier);
     this.slots[index] = weapon;
     this.activeIndex = index;
@@ -457,28 +451,6 @@ export class WeaponInventory {
     }
 
     return 0;
-  }
-
-  private static createWeapon(id: WeaponId): BaseWeapon {
-    switch (id) {
-      case 'pickaxe':
-        return new PickaxeWeapon();
-      case 'shotgun':
-        return new ShotgunWeapon();
-      case 'blaster':
-        return new BlasterWeapon();
-      case 'lmg':
-        return new LmgWeapon();
-      case 'sniper':
-        return new SniperWeapon();
-      case 'minigun':
-        return new MinigunWeapon();
-      case 'rocket':
-        return new RocketWeapon();
-      case 'pistol':
-      default:
-        return new PistolWeapon();
-    }
   }
 }
 

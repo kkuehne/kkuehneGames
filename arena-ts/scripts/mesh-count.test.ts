@@ -37,6 +37,8 @@ const LIMITS: Record<string, number> = {
   lmg: 90,
   minigun: 16,
   rocket: 20,
+  // Schlauch, Flasche und Pilotflamme bleiben beweglich
+  flamethrower: 36,
 };
 
 function countMeshes(root: THREE.Object3D): number {

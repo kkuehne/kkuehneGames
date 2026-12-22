@@ -220,3 +220,137 @@ export function darkBrushedSteel(): SurfaceCanvases {
   return brushedSteel({ seed: 0x7c4d1, contrast: 0.78, roughBase: 112, patch: 0.3 });
 }
 
+
+/**
+ * Industrie-Lack (orange Gasflasche).
+ *
+ * Die Farbkarte bleibt hell und neutral - die Farbe kommt aus dem Material,
+ * damit derselbe Satz Karten fuer Orange und spaeter andere Lacke reicht.
+ * Die Rauheitskarte traegt den typischen Lackglanz: grosse glatte Inseln,
+ * dazwischen stumpfe Kratzer und Staub.
+ */
+export function paintedMetal(): SurfaceCanvases {
+  const rng = mulberry32(0x5eed11);
+  const color = canvas();
+  const height = canvas();
+  const roughness = canvas();
+  const ctx = context(color);
+  const hctx = context(height);
+  const rctx = context(roughness);
+
+  ctx.fillStyle = '#f2f4f7';
+  ctx.fillRect(0, 0, SIZE, SIZE);
+  hctx.fillStyle = '#7c7c7c';
+  hctx.fillRect(0, 0, SIZE, SIZE);
+  rctx.fillStyle = '#8a8a8a';
+  rctx.fillRect(0, 0, SIZE, SIZE);
+
+  // Lackglanz: grosse glatte Inseln (niedrige Rauheit)
+  for (let patch = 0; patch < 26; patch += 1) {
+    const x = rng() * SIZE;
+    const y = rng() * SIZE;
+    const radius = 30 + rng() * 90;
+    const gloss = rctx.createRadialGradient(x, y, 0, x, y, radius);
+    gloss.addColorStop(0, 'rgba(48,48,48,0.55)');
+    gloss.addColorStop(1, 'rgba(48,48,48,0)');
+    rctx.fillStyle = gloss;
+    rctx.beginPath();
+    rctx.arc(x, y, radius, 0, Math.PI * 2);
+    rctx.fill();
+  }
+
+  // Kratzer und Steinschlag: helle Kerben in Hoehe und Rauheit
+  for (let scratch = 0; scratch < 70; scratch += 1) {
+    const x = rng() * SIZE;
+    const y = rng() * SIZE;
+    const length = 6 + rng() * 46;
+    const slope = (rng() - 0.5) * 2;
+
+    ctx.strokeStyle = `rgba(214,218,224,${0.18 + rng() * 0.2})`;
+    ctx.lineWidth = 0.8 + rng() * 1.2;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + length, y + slope);
+    ctx.stroke();
+
+    hctx.strokeStyle = 'rgba(40,40,40,0.6)';
+    hctx.lineWidth = 1;
+    hctx.beginPath();
+    hctx.moveTo(x, y);
+    hctx.lineTo(x + length, y + slope);
+    hctx.stroke();
+
+    rctx.strokeStyle = 'rgba(210,210,210,0.45)';
+    rctx.lineWidth = 1;
+    rctx.beginPath();
+    rctx.moveTo(x, y);
+    rctx.lineTo(x + length, y + slope);
+    rctx.stroke();
+  }
+
+  // Feiner Staub in den unteren Bereichen - die Flasche steht am Boden
+  for (let speck = 0; speck < 1200; speck += 1) {
+    const x = rng() * SIZE;
+    const y = rng() * SIZE;
+    ctx.fillStyle = `rgba(120,112,96,${0.02 + rng() * 0.06})`;
+    ctx.fillRect(x, y, 2, 2);
+    rctx.fillStyle = 'rgba(196,196,196,0.18)';
+    rctx.fillRect(x, y, 2, 2);
+  }
+
+  return { color, height, roughness };
+}
+
+/**
+ * Gerippter Gummischlauch.
+ *
+ * Ringe quer zur Schlaucherese: im Canvas sind das waagerechte Baender, die
+ * ueber die V-Achse der TubeGeometry als Rippen um den Schlauch laufen.
+ * Dazu eine leichte Langsnaht und Gummiporen.
+ */
+export function ribbedRubber(): SurfaceCanvases {
+  const rng = mulberry32(0x2b91c);
+  const color = canvas();
+  const height = canvas();
+  const roughness = canvas();
+  const ctx = context(color);
+  const hctx = context(height);
+  const rctx = context(roughness);
+
+  ctx.fillStyle = '#1a1c20';
+  ctx.fillRect(0, 0, SIZE, SIZE);
+  hctx.fillStyle = '#5a5a5a';
+  hctx.fillRect(0, 0, SIZE, SIZE);
+  rctx.fillStyle = '#d8d8d8';
+  rctx.fillRect(0, 0, SIZE, SIZE);
+
+  // Rippen: alle 16 px ein heller Wulst mit dunkler Kerbe
+  for (let y = 0; y < SIZE; y += 16) {
+    const band = hctx.createLinearGradient(0, y, 0, y + 16);
+    band.addColorStop(0, 'rgba(40,40,40,0.9)');
+    band.addColorStop(0.45, 'rgba(215,215,215,1)');
+    band.addColorStop(0.7, 'rgba(170,170,170,1)');
+    band.addColorStop(1, 'rgba(30,30,30,0.9)');
+    hctx.fillStyle = band;
+    hctx.fillRect(0, y, SIZE, 16);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.035)';
+    ctx.fillRect(0, y + 5, SIZE, 4);
+  }
+
+  // Laengsnaht und Poren
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.fillRect(SIZE * 0.5 - 1, 0, 2, SIZE);
+  hctx.fillStyle = 'rgba(20,20,20,0.6)';
+  hctx.fillRect(SIZE * 0.5 - 1, 0, 2, SIZE);
+
+  for (let pore = 0; pore < 2600; pore += 1) {
+    const x = rng() * SIZE;
+    const y = rng() * SIZE;
+    const value = 60 + Math.round(rng() * 70);
+    hctx.fillStyle = `rgba(${value},${value},${value},0.45)`;
+    hctx.fillRect(x, y, 2, 2);
+  }
+
+  return { color, height, roughness };
+}

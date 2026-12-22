@@ -372,6 +372,8 @@ function keepSet(model: WeaponModel): Set<THREE.Object3D> {
   add(model.spin);
   add(model.muzzle);
   add(model.ejectPort);
+  add(model.hose);
+  add(model.pilotFlame);
 
   return keep;
 }

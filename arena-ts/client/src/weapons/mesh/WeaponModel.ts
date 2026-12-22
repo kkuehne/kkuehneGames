@@ -64,6 +64,12 @@ export interface WeaponModel {
   readonly ejectPort?: THREE.Object3D | null;
   /** Innenlauf, der bei Dauerfeuer glueht (Maschinengewehr) */
   readonly heatBarrel?: THREE.MeshStandardMaterial | null;
+  /** Dauerhaft brennende Pilotflamme an der Duese (Flammenwerfer) */
+  readonly pilotFlame?: THREE.Object3D | null;
+  /** Gerippter Gasschlauch - schwingt beim Laufen mit */
+  readonly hose?: THREE.Object3D | null;
+  /** Orange Gasflasche am Schlauchende (wird beim Nachladen getauscht) */
+  readonly bottle?: THREE.Object3D | null;
 }
 
 /** Muendungsfeuer: zwei Kegel plus Kern, additiv und ohne Tiefenschreiben. */
@@ -166,6 +172,9 @@ export function muzzleFlashColor(weaponId: WeaponId): number {
     case 'lmg':
       // MG: gelb-weisser Blitz, etwas ruhiger als die Minigun
       return 0xffd27a;
+    case 'flamethrower':
+      // blau-orange Pilotflamme
+      return 0xffa04a;
     case 'sniper':
       return 0xd8e9ff;
     case 'minigun':
@@ -194,6 +203,9 @@ export function muzzleLightPeak(weaponId: WeaponId): number {
       return 26;
     case 'lmg':
       return 20;
+    case 'flamethrower':
+      // dauerhaftes Feuer: kleiner Spitzenwert, dafuer hohe Frequenz
+      return 9;
     case 'sniper':
       return 24;
     case 'minigun':

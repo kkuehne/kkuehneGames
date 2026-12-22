@@ -62,6 +62,9 @@ export class WeaponAttachment {
   private warheadSpent = false;
   /** Spitzhacke: kurzer Schwung nach dem Zuschlagen */
   private meleeSwing = 0;
+  /** Lauftempo 0..1 - Schlauch und Flasche schwingen mit */
+  private motionRatio = 0;
+  private swayTime = 0;
 
   constructor(color = 0x38bdf8, private readonly batch: WeaponBatch | null = null) {
     this.group = new THREE.Group();
@@ -117,6 +120,7 @@ export class WeaponAttachment {
 
   /** Lauftempo 0..1 - der Gurt pendelt im Laufen staerker. */
   public setMotion(ratio: number): void {
+    this.motionRatio = Math.max(0, Math.min(1, ratio));
     this.animator.setMotion(ratio);
   }
 
@@ -220,6 +224,7 @@ export class WeaponAttachment {
 
     const dt = Math.min(delta, 0.1);
     this.animator.update(dt);
+    this.updateFlamethrower(dt);
 
     if (this.flashTimer > 0) {
       this.flashTimer -= dt;
@@ -272,6 +277,32 @@ export class WeaponAttachment {
       } else {
         model.root.rotation.z = 0;
       }
+    }
+  }
+
+  /** Pilotflamme flackern, Schlauch und Flasche beim Laufen mitschwingen. */
+  private updateFlamethrower(dt: number): void {
+    const model = this.model;
+    if (!model) return;
+    this.swayTime += dt;
+
+    if (model.pilotFlame) {
+      // Zwei ueberlagerte Frequenzen: kein gleichmaessiges Blinken
+      const flicker =
+        0.86 + Math.sin(this.swayTime * 27) * 0.08 + Math.sin(this.swayTime * 41 + 1.3) * 0.06;
+      model.pilotFlame.scale.set(1, 1, flicker * (0.9 + this.motionRatio * 0.2));
+      model.pilotFlame.rotation.z = Math.sin(this.swayTime * 9) * 0.1;
+    }
+
+    if (model.hose) {
+      const sway = Math.sin(this.swayTime * 6.2) * (0.025 + this.motionRatio * 0.09);
+      model.hose.rotation.z = sway;
+      model.hose.rotation.x = Math.cos(this.swayTime * 4.1) * (0.012 + this.motionRatio * 0.04);
+    }
+
+    if (model.bottle) {
+      // Die Flasche haengt am Schlauchende und laeuft leicht nach
+      model.bottle.rotation.z = -Math.sin(this.swayTime * 5.4) * (0.02 + this.motionRatio * 0.05);
     }
   }
 

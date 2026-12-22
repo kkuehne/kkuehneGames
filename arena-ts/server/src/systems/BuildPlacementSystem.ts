@@ -143,6 +143,7 @@ export class BuildPlacementSystem extends RoomSystem {
     const schema = new BuildingPieceSchema();
     schema.id = data.id;
     schema.type = data.type;
+    schema.material = data.material;
     schema.gridX = data.gridX;
     schema.gridY = data.gridY;
     schema.gridZ = data.gridZ;

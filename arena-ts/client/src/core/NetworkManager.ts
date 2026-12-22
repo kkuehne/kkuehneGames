@@ -49,8 +49,8 @@ export interface RespawnedMessage {
 export interface WeaponFiredMessage {
   id: string;
   weaponId: WeaponId;
-  ammo: number;
-  isReloading: boolean;
+  ammo: number; isReloading: boolean;
+  licks?: Array<{ x: number; y: number; z: number }>;
 }
 
 /** Druckwelle einer Rakete - fuer Kamerawackeln und Feuerball. */

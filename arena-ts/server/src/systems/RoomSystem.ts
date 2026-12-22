@@ -58,6 +58,14 @@ export class RoomSystem {
     return this.room.bots;
   }
 
+  protected get damage(): GameRoom['damage'] {
+    return this.room.damage;
+  }
+
+  protected get destruction(): GameRoom['destruction'] {
+    return this.room.destruction;
+  }
+
   protected get skills(): GameRoom['skills'] {
     return this.room.skills;
   }

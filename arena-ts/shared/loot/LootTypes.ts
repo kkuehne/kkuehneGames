@@ -50,6 +50,7 @@ export const WEAPON_RARITY: Readonly<Record<WeaponId, LootRarity>> = {
   shotgun: 'common',
   blaster: 'rare',
   lmg: 'epic',
+  flamethrower: 'rare',
   sniper: 'epic',
   minigun: 'epic',
   rocket: 'legendary',
@@ -70,6 +71,7 @@ export const WEAPON_UNLOCK_BITS: Readonly<Record<WeaponId, number>> = {
   minigun: 16,
   rocket: 32,
   lmg: 128,
+  flamethrower: 256,
 };
 
 /**
@@ -81,7 +83,7 @@ export const WEAPON_UNLOCK_BITS: Readonly<Record<WeaponId, number>> = {
 export const STARTER_WEAPON_MASK = WEAPON_UNLOCK_BITS.pickaxe;
 
 /** Alles frei (Bots und Testfaelle). */
-export const ALL_WEAPON_MASK = 255;
+export const ALL_WEAPON_MASK = 511;
 
 export function isWeaponUnlocked(mask: number, id: WeaponId): boolean {
   return (mask & (WEAPON_UNLOCK_BITS[id] ?? 0)) !== 0;
@@ -106,6 +108,7 @@ export const CHEST_WEAPONS: readonly ChestWeaponId[] = [
   'shotgun',
   'blaster',
   'lmg',
+  'flamethrower',
   'sniper',
   'minigun',
   'rocket',
@@ -123,6 +126,7 @@ export const CHEST_WEAPON_WEIGHTS: Readonly<Record<ChestWeaponId, number>> = {
   shotgun: 22,
   blaster: 18,
   lmg: 12,
+  flamethrower: 14,
   sniper: 10,
   minigun: 8,
   rocket: 6,

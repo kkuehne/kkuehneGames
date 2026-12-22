@@ -187,6 +187,15 @@ export class Player extends Schema {
   @type('number') heat: number = 0;
   /** Minigun ueberhitzt: sperrt den Abzug fuer 2,5 s */
   @type('boolean') isOverheated: boolean = false;
+  /**
+   * Zeitstempel (ms), bis zu dem die Figur brennt; 0 = kein Brand.
+   *
+   * Gesetzt vom Flammenwerfer (3 s), geloescht beim Sprung ins Wasser
+   * (y <= 0). Clients zeichnen daraus kleine Flammen an der Figur.
+   */
+  @type('number') burningUntil: number = 0;
+  /** Wer den Brand gelegt hat (fuer Kill-Feed und Support-Punkte) */
+  @type('string') burnedBy: string = '';
 
   // --- Schild -----------------------------------------------------------
   /** Schildpunkte; Schaden geht zuerst hier weg */
@@ -262,6 +271,8 @@ export class BuildingPieceSchema extends Schema {
   @type('string') id: string = '';
   /** 'wall' | 'floor' | 'ramp' */
   @type('string') type: string = 'wall';
+  /** 'wood' | 'metal' | 'stone' - nur der Feuerschaden unterscheidet */
+  @type('string') material: string = 'wood';
   @type('number') gridX: number = 0;
   @type('number') gridY: number = 0;
   @type('number') gridZ: number = 0;
