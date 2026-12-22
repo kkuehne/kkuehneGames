@@ -150,6 +150,17 @@ Geometrie liegt bei den Buildern:
 | `graphics/FoliageGeometries.ts` | Geometrien und Material (Grasbuegel, Palmstamm, Wedel) |
 | `graphics/FoliageInstances.ts` | InstancedMesh-Aufbau je Pflanzengruppe |
 
+## Lobby-Overlay (ui/JoinOverlay*)
+
+`JoinOverlay.ts` ist der Rahmen (Eingaben, Ablauf, Start), die Teile liegen daneben:
+
+| Datei | Aufgabe |
+| --- | --- |
+| `ui/JoinOverlayPanels.ts` | Skin-, Akzent-, Rucksack-, Modus-, Team- und Runden-Schalter |
+| `ui/JoinOverlayRooms.ts` | Raumliste laden und rendern |
+| `ui/JoinOverlayFlow.ts` | Refresh, Auswahl uebernehmen, Passwort-Dialog |
+| `ui/JoinOverlayView.ts` | Ein-/Ausblenden, Fehlerzeile, Warten auf Auswahl |
+
 ## Dokumentation
 
 | Thema | Datei |
