@@ -124,6 +124,12 @@ Hochbauen dockt an, sobald der Spieler mindestens **35 %**
 `baseY` — deshalb bleiben Ketten auch auf ungeraden Höhen (z. B. 14,3 m)
 Kante an Kante.
 
+**Bodenplatte auf einer Rampe:** oben (Blick ≥ −15°) rastet sie am oberen
+Socket ein, ihre Unterkante liegt auf der Rampenoberkante (Etage + 1). Unten
+(Blick < −20°) rastet sie am unteren Socket ein, und zwar mit ihrer
+**Oberkante** auf der Rampenunterkante — dafür ragt sie eine Plattendicke
+(0,25 m) in die Etage darunter, statt eine Stufe zu bilden.
+
 ### Kanten und Hang-Fundament
 
 Steht der Spieler an einer Festungs-, Baumhaus- oder Felskante und es gibt dort

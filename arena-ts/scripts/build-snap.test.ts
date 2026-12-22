@@ -457,19 +457,24 @@ console.log('');
   const bottom = snapBuildTarget('floor', aim(12.5, -30, 0, -0.5), undefined, neighbourhood);
 
   check(
-    'Platte am unteren Rampenende: eine Zelle weiter, gleiche Etage',
-    bottom.gridY === 3 && bottom.gridZ === -1 && bottom.gridX === 0,
+    'Platte am unteren Rampenende: eine Zelle weiter, Oberkante buendig',
+    bottom.gridY === 2 && bottom.gridZ === -1 && bottom.gridX === 0,
     `${bottom.gridX}/${bottom.gridY}/${bottom.gridZ}`
   );
   check(
-    'ihre Unterkante schliesst an die Unterkante der Rampe an',
-    gridBase(bottom.gridY) + (bottom.baseY ?? 0) === gridBase(3),
-    `${(gridBase(bottom.gridY) + (bottom.baseY ?? 0)).toFixed(2)} statt ${gridBase(3).toFixed(2)}`
+    'ihre Oberkante schliesst an die Rampenunterkante an (keine Stufe)',
+    gridBase(bottom.gridY) + (bottom.baseY ?? 0) + FLOOR_THICKNESS === gridBase(3),
+    `${(gridBase(bottom.gridY) + (bottom.baseY ?? 0) + FLOOR_THICKNESS).toFixed(2)} statt ${gridBase(3).toFixed(2)}`
   );
   check(
-    'auch dort traegt die Rampe (gleiche Etage daneben)',
-    findSupport('floor', bottom.gridX, bottom.gridY, bottom.gridZ, query) === 'neighbour',
-    supportLabel(findSupport('floor', bottom.gridX, bottom.gridY, bottom.gridZ, query))
+    'sie haengt an der Rampenkante darueber',
+    findSupport('floor', bottom.gridX, bottom.gridY, bottom.gridZ, {
+      ...query,
+      hanging: true,
+    }) === 'corner',
+    supportLabel(
+      findSupport('floor', bottom.gridX, bottom.gridY, bottom.gridZ, { ...query, hanging: true })
+    )
   );
 }
 
@@ -508,7 +513,7 @@ console.log('');
     'Boden: Zelle (0/-1, Etage 0), y 0 bis 0,25',
     floor1.gridX === 0 && floor1.gridY === 0 && floor1.gridZ === -1 &&
       mm(floor1.bottom) === 0 && mm(floor1.top) === 0.25,
-    `${floor1.gridX}/${floor1.gridY}/${floor1.gridZ} · ${mm(floor1.bottom)}..${mm(floor1.top)}`
+    `${floor1.gridX}/${floor1.gridY}/${floor1.gridZ} ï¿½ ${mm(floor1.bottom)}..${mm(floor1.top)}`
   );
 
   // 2) Aufwaerts-Rampe von der Platte (Blick gerade): gleiche Etage
@@ -518,7 +523,7 @@ console.log('');
     rampUp.gridX === 0 && rampUp.gridY === 0 && rampUp.gridZ === -2 &&
       mm(rampUp.bottom) === 0 && mm(rampUp.top) === 4 &&
       rampUp.rotationY === 0 && rampUp.rampDown === false,
-    `${rampUp.gridX}/${rampUp.gridY}/${rampUp.gridZ} · ${mm(rampUp.bottom)}..${mm(rampUp.top)} · r${rampUp.rotationY}`
+    `${rampUp.gridX}/${rampUp.gridY}/${rampUp.gridZ} ï¿½ ${mm(rampUp.bottom)}..${mm(rampUp.top)} ï¿½ r${rampUp.rotationY}`
   );
 
   // 3) Bodenplatte oben auf der Rampe: eine Etage hoeher, Unterkante = Oberkante
@@ -527,7 +532,7 @@ console.log('');
     'Boden oben: Zelle (0/-3, Etage 1), y 4 bis 4,25 (buendig)',
     floor2.gridX === 0 && floor2.gridY === 1 && floor2.gridZ === -3 &&
       mm(floor2.bottom) === 4 && mm(floor2.top) === 4.25,
-    `${floor2.gridX}/${floor2.gridY}/${floor2.gridZ} · ${mm(floor2.bottom)}..${mm(floor2.top)}`
+    `${floor2.gridX}/${floor2.gridY}/${floor2.gridZ} ï¿½ ${mm(floor2.bottom)}..${mm(floor2.top)}`
   );
   check('die Platte schliesst exakt an die Rampenoberkante an', mm(floor2.bottom) === mm(rampUp.top));
 
@@ -539,7 +544,7 @@ console.log('');
     rampDown.gridX === 0 && rampDown.gridY === 0 && rampDown.gridZ === -4 &&
       mm(rampDown.bottom) === 0 && mm(rampDown.top) === 4 &&
       rampDown.rotationY === 180 && rampDown.rampDown === true,
-    `${rampDown.gridX}/${rampDown.gridY}/${rampDown.gridZ} · ${mm(rampDown.bottom)}..${mm(rampDown.top)} · r${rampDown.rotationY}`
+    `${rampDown.gridX}/${rampDown.gridY}/${rampDown.gridZ} ï¿½ ${mm(rampDown.bottom)}..${mm(rampDown.top)} ï¿½ r${rampDown.rotationY}`
   );
   check('ihre Oberkante liegt auf der Plattenebene', mm(rampDown.top) === mm(floor2.bottom));
 
@@ -549,7 +554,7 @@ console.log('');
     'Boden unten: Zelle (0/-5, Etage 0), y 0 bis 0,25',
     floor3.gridX === 0 && floor3.gridY === 0 && floor3.gridZ === -5 &&
       mm(floor3.bottom) === 0 && mm(floor3.top) === 0.25,
-    `${floor3.gridX}/${floor3.gridY}/${floor3.gridZ} · ${mm(floor3.bottom)}..${mm(floor3.top)}`
+    `${floor3.gridX}/${floor3.gridY}/${floor3.gridZ} ï¿½ ${mm(floor3.bottom)}..${mm(floor3.top)}`
   );
 
   // 6) Wand von der Platte: auf der Zellkante vor der Figur, 4,00 x 4,00 x 0,28
@@ -558,7 +563,7 @@ console.log('');
     'Wand: Zelle (0/-6, Etage 0), y 0 bis 4, Drehung 180 (Kante +Z)',
     wall.gridX === 0 && wall.gridY === 0 && wall.gridZ === -6 &&
       mm(wall.bottom) === 0 && mm(wall.top) === 4 && wall.rotationY === 180,
-    `${wall.gridX}/${wall.gridY}/${wall.gridZ} · ${mm(wall.bottom)}..${mm(wall.top)} · r${wall.rotationY}`
+    `${wall.gridX}/${wall.gridY}/${wall.gridZ} ï¿½ ${mm(wall.bottom)}..${mm(wall.top)} ï¿½ r${wall.rotationY}`
   );
 
   // Alle Unterkanten liegen exakt auf dem 4-m-Raster (bzw. der Plattenebene).
@@ -585,7 +590,7 @@ console.log('');
   const diagonal = snapBuildTarget('wall', aim(4, 0, 0.7, 1.9, Math.PI / 4));
   check(
     'diagonaler Blick kippt nicht ins Diagonalfeld',
-    // Genau eine Achse, nie beide gleichzeitig (welche, ist bei exakt 45°
+    // Genau eine Achse, nie beide gleichzeitig (welche, ist bei exakt 45ï¿½
     // eine Frage der letzten Nachkommastelle)
     (diagonal.gridX === -1 && diagonal.gridZ === 0) ||
       (diagonal.gridX === 0 && diagonal.gridZ === -1),

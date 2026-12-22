@@ -21,9 +21,9 @@
  * - **Wand** `roof`: oben auf `baseY + 4,0 m`, zeigt in die Zelle, die sie
  *   umschliesst (`+1` Etage). Blick nach oben + Bodenplatte = dichtes Dach.
  * - **Aufwaerts-Rampe** `ramp-top`: obere Kante (`baseY + 4,0 m`), eine Zelle
- *   in Steigrichtung, `+1` Etage - naechste Rampe oder Bodenplatte dockt an.
+ *   in Steigrichtung, `+1` Etage.
  * - **Abwaerts-Rampe** `ramp-bottom`: untere Kante (`baseY`), eine Zelle in
- *   Fallrichtung, `-1` Etage - naechste Abwaerts-Rampe dockt an.
+ *   Fallrichtung, `-1` Etage.
  * - **Bodenplatte** `edge` (4x): jede Kante auf `baseY`, eine Zelle nach
  *   aussen, `-1` Etage - dort setzt die Abwaerts-Rampe mit ihrer Oberkante
  *   oder eine Bodenplatte buendig an.
@@ -306,16 +306,6 @@ export class BuildSocketGraph {
   }
 }
 
-/** Weltanker der Oberkante einer Zelle (Bodenplatte als Dach). */
-export function cellTop(gridY: number, baseY: number): number {
-  return gridBase(gridY) + baseY + GRID_HEIGHT;
-}
-
-/** Oberflaeche einer Bodenplatte (begehbare Hoehe). */
-export function floorSurface(gridY: number, baseY: number): number {
-  return gridBase(gridY) + baseY + FLOOR_THICKNESS;
-}
-
 /** Zielzelle, die ein Socket fuer ein bestimmtes Bauteil vorgibt. */
 export interface SocketTarget {
   gridX: number;
@@ -360,12 +350,24 @@ export function socketTargetFor(socket: BuildSocket, type: BuildPieceType): Sock
 
   if (socket.role === 'ramp-bottom') {
     if (type === 'floor') {
-      // Platte am Rampenfuss: Oberkante buendig an der Rampenunterkante
+      // Platte am Rampenfuss: ihre **Oberkante** liegt auf der Rampenunterkante.
+      // Liegt die Rampe auf der Etagenbasis, ragt die Platte dafuer eine
+      // Plattendicke in die Etage darunter - sonst bliebe eine Stufe von 0,25 m.
+      const bottom = socket.baseY - FLOOR_THICKNESS;
+      if (bottom >= 0) {
+        return {
+          gridX,
+          gridY: socket.owner.gridY,
+          gridZ,
+          baseY: Math.round(bottom * 1000) / 1000,
+          rotation: 0,
+        };
+      }
       return {
         gridX,
-        gridY: socket.owner.gridY,
+        gridY: socket.owner.gridY - 1,
         gridZ,
-        baseY: Math.max(0, Math.round((socket.baseY - FLOOR_THICKNESS) * 1000) / 1000),
+        baseY: Math.round((socket.baseY + GRID_HEIGHT - FLOOR_THICKNESS) * 1000) / 1000,
         rotation: 0,
       };
     }

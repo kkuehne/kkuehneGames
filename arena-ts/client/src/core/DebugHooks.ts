@@ -84,6 +84,10 @@ export function installDebugHooks(app: GameApp): void {
       /** Statischer Halt fuer eine Zelle? (Raycast-Ring wie im Server) */
       hasStatic: (gridX: number, gridY: number, gridZ: number, type: BuildPieceType): boolean =>
         app.buildPlacement.hasStaticSupport(gridX, gridY, gridZ, type),
+      /** Vorschau ein-/ausblenden (wie gehaltene rechte Maustaste). */
+      preview: (visible: boolean): void => {
+        app.buildHeld = visible;
+      },
       /** Bodenkontakt wie im Frame melden, damit die Hysterese nicht blockt. */
       grounded: (value: boolean): void => {
         app.body.grounded = value;

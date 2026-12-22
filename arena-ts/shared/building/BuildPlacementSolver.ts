@@ -171,11 +171,16 @@ function walkSocket(
   const up = pitchUp >= -CHAIN_UP_RAD;
   const down = pitchUp < -CHAIN_DOWN_RAD;
 
-  if (down && (chaining ? progress >= minProgress : 1 - progress >= minProgress)) {
+  if (down && (chaining ? progress >= minProgress : true)) {
+    // Platte (chaining = false): Blick nach unten heisst "an den Fuss" - immer
+    // am unteren Socket, damit sie buendig mit der Rampenunterkante abschliesst.
     return graph.socketOf(ramp, 'ramp-bottom');
   }
 
-  if (up && !wantsDown && progress >= minProgress && (!chaining || progress <= 0.5)) {
+  // Oben auf der Rampe gilt der obere Socket auch ohne die 35-% Strecke der
+  // Kette: wer oben steht und eine Platte waehlt, will die Plattform - sonst
+  // waere sie zwei Etagen zu hoch (Blick nach oben) oder mit Spalt.
+  if (up && !wantsDown && (chaining ? progress >= minProgress && progress <= 0.5 : progress > 0)) {
     return graph.socketOf(ramp, 'ramp-top');
   }
 
