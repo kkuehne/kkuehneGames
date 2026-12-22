@@ -161,6 +161,18 @@ Geometrie liegt bei den Buildern:
 | `ui/JoinOverlayFlow.ts` | Refresh, Auswahl uebernehmen, Passwort-Dialog |
 | `ui/JoinOverlayView.ts` | Ein-/Ausblenden, Fehlerzeile, Warten auf Auswahl |
 
+## Texturen (graphics/textures/)
+
+`TextureFactory.ts` haelt die Tabellen (`WORLD_TILE`, `BUILDERS`, `TUNING`) und die
+Klasse; gemalt wird daneben:
+
+| Datei | Aufgabe |
+| --- | --- |
+| `graphics/textures/PaintHelpers.ts` | Canvas, Zufall, Farbton, Normalmap, `SIZE` |
+| `graphics/textures/PaintBuilding.ts` | Beton, Metall, Holz, Gold |
+| `graphics/textures/PaintNature.ts` | Klippe, Gras, Seil, Grasbueschel |
+| `graphics/textures/PaintWeapons.ts` | Waffenoberflaechen (Stahl, Polymer) |
+
 ## Dokumentation
 
 | Thema | Datei |
