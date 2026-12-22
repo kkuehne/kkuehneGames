@@ -62,8 +62,6 @@ import { MatchControls } from './MatchControls.ts';
 import { ProjectileSync } from '../entities/ProjectileSync.ts';
 import { LootSync } from '../loot/LootSync.ts';
 import { LocalCombat } from '../weapons/LocalCombat.ts';
-import type { ChestEntity } from '../entities/ChestEntity.ts';
-import type { LootEntity } from '../entities/LootEntity.ts';
 import { NetworkManager } from './NetworkManager.ts';
 
 /**
@@ -182,14 +180,6 @@ export class GameApp {
   /** Schusszaehler je Schuetze fuer den hellen MG-Tracer (jeder 3. Schuss) */
   public readonly lmgShotCounters = new Map<string, number>();
 
-  /** Loot-Items und Truhen aus dem Serverzustand */
-  public readonly lootEntities = new Map<string, LootEntity>();
-  public readonly chestEntities = new Map<string, ChestEntity>();
-  public lootTime = 0;
-  /** Naechste geschlossene Truhe in Reichweite (fuer [E]) */
-  public nearestChestId: string | null = null;
-  /** Waffe am Boden in Reichweite, waehrend die Slots voll sind (fuer [G]/[E]) */
-  public nearestWeaponLootId: string | null = null;
   /** 3D-Baender (Tracer, Kondensstreifen) - leben nach dem Projektil weiter */
   public readonly ribbons = new Set<RibbonTrail>();
   public readonly vfx: VfxManager;

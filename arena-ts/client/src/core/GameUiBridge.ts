@@ -185,12 +185,12 @@ export class GameUiBridge {
    * steht dort der Ablege-Hinweis aus der Aufgabe.
    */
   public updateInteractHint(): void {
-    if (this.app.nearestChestId) {
+    if (this.app.lootSync.nearestChestId) {
       this.app.hud.setInteractHint('Loot-Kiste öffnen', 'E');
       return;
     }
 
-    if (this.app.nearestWeaponLootId) {
+    if (this.app.lootSync.nearestWeaponLootId) {
       this.app.hud.setInteractHint('Waffe ablegen, um aufzunehmen', 'G');
       return;
     }

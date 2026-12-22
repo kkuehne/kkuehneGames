@@ -95,10 +95,10 @@ export class WorldSetup {
     this.app.buildController.terrain = this.app.terrain;
 
     // Alles, was zur alten Karte gehoerte, verschwindet
-    for (const entity of this.app.lootEntities.values()) entity.dispose();
-    this.app.lootEntities.clear();
-    for (const entity of this.app.chestEntities.values()) entity.dispose();
-    this.app.chestEntities.clear();
+    for (const entity of this.app.lootSync.lootEntities.values()) entity.dispose();
+    this.app.lootSync.lootEntities.clear();
+    for (const entity of this.app.lootSync.chestEntities.values()) entity.dispose();
+    this.app.lootSync.chestEntities.clear();
     for (const entity of this.app.projectiles.values()) entity.dispose();
     this.app.projectiles.clear();
     for (const ribbon of this.app.ribbons) ribbon.dispose();

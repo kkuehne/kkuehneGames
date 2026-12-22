@@ -18,11 +18,20 @@ import type { GameApp } from '../core/GameApp.ts';
  * Aus GameApp ausgelagert: gleiche Logik, gleicher Aufruf pro Frame.
  */
 export class LootSync {
+  /** Loot-Items und Truhen aus dem Serverzustand */
+  public readonly lootEntities = new Map<string, LootEntity>();
+  public readonly chestEntities = new Map<string, ChestEntity>();
+  public lootTime = 0;
+  /** Naechste geschlossene Truhe in Reichweite (fuer [E]) */
+  public nearestChestId: string | null = null;
+  /** Waffe am Boden in Reichweite, waehrend die Slots voll sind (fuer [G]/[E]) */
+  public nearestWeaponLootId: string | null = null;
+
   constructor(private readonly app: GameApp) {}
 
   /** Items aus dem Zustand: erzeugen, animieren, entfernen. */
   public updateLoot(state: GameState, delta: number): void {
-    this.app.lootTime += delta;
+    this.lootTime += delta;
     const seen = new Set<string>();
 
     // Volle Slots? Dann bleibt eine Waffe am Boden liegen und das HUD bietet
@@ -36,14 +45,14 @@ export class LootSync {
     state.loot?.forEach((item, id) => {
       seen.add(id);
 
-      let entity = this.app.lootEntities.get(id);
+      let entity = this.lootEntities.get(id);
       if (!entity) {
-        entity = new LootEntity(item, this.app.lootEntities.size);
+        entity = new LootEntity(item, this.lootEntities.size);
         this.app.scene.add(entity.group);
-        this.app.lootEntities.set(id, entity);
+        this.lootEntities.set(id, entity);
       }
 
-      entity.update(delta, this.app.lootTime);
+      entity.update(delta, this.lootTime);
 
       if (!full || item.kind !== 'weapon') return;
       const distance = Math.hypot(
@@ -57,12 +66,12 @@ export class LootSync {
       nearestWeaponDistance = distance;
     });
 
-    this.app.nearestWeaponLootId = nearestWeapon;
+    this.nearestWeaponLootId = nearestWeapon;
 
-    for (const [id, entity] of this.app.lootEntities) {
+    for (const [id, entity] of this.lootEntities) {
       if (seen.has(id)) continue;
       entity.dispose();
-      this.app.lootEntities.delete(id);
+      this.lootEntities.delete(id);
     }
   }
 
@@ -75,11 +84,11 @@ export class LootSync {
     state.chests?.forEach((chest, id) => {
       seen.add(id);
 
-      let entity = this.app.chestEntities.get(id);
+      let entity = this.chestEntities.get(id);
       if (!entity) {
         entity = new ChestEntity(chest);
         this.app.scene.add(entity.group);
-        this.app.chestEntities.set(id, entity);
+        this.chestEntities.set(id, entity);
         // Truhen stehen fest und werfen Schatten - einmal neu backen reicht
         this.app.shadowDirty = true;
       }
@@ -99,21 +108,21 @@ export class LootSync {
       nearestDistance = distance;
     });
 
-    for (const [id, entity] of this.app.chestEntities) {
+    for (const [id, entity] of this.chestEntities) {
       if (seen.has(id)) continue;
       entity.dispose();
-      this.app.chestEntities.delete(id);
+      this.chestEntities.delete(id);
       this.app.shadowDirty = true;
     }
 
-    this.app.nearestChestId = nearest;
+    this.nearestChestId = nearest;
   }
 
   /** E-Taste: Truhe oeffnen oder Waffe mit vollen Slots tauschen. */
   public interact = (): void => {
     this.app.audio.ensure();
 
-    if (!this.app.nearestChestId && !this.app.nearestWeaponLootId) {
+    if (!this.nearestChestId && !this.nearestWeaponLootId) {
       this.app.hud.setStatus('Nichts in Reichweite zum Aufheben');
       return;
     }
