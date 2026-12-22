@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>Spike: Figuren batchen (BatchedMesh)</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #05070c;
+        color: #cfe3ff;
+        font: 13px/1.4 'Segoe UI', system-ui, sans-serif;
+        overflow: hidden;
+      }
+      .label {
+        position: absolute;
+        top: 12px;
+        padding: 4px 10px;
+        border-radius: 6px;
+        background: rgba(8, 14, 26, 0.75);
+        border: 1px solid rgba(90, 160, 255, 0.35);
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+      #label-left {
+        left: 24px;
+      }
+      #label-right {
+        right: 24px;
+      }
+      #report {
+        position: absolute;
+        left: 24px;
+        bottom: 20px;
+        max-width: 60ch;
+        white-space: pre;
+        font-family: ui-monospace, Consolas, monospace;
+        font-size: 12px;
+        color: #8fb4e6;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="label" id="label-left">heute: Mesh je Teil</div>
+    <div class="label" id="label-right">batch: 3 BatchedMesh</div>
+    <div id="report">Spike laeuft ...</div>
+    <script type="module" src="./batched-mesh-spike.ts"></script>
+  </body>
+</html>

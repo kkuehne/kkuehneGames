@@ -1,6 +1,7 @@
 # Plan: Figuren und Bauteile batchen (Draw-Calls unter 80)
 
-Stand: 2026-12-22 · **Vorbereitung fuer die naechste Session** (noch nicht umgesetzt).
+Stand: 2026-12-22 · **Schritt 0 (Spike) und Schritt 1 (`RigBatch`) sind erledigt.**
+Naechster Schritt: `CharacterRigParts` auf Part-Registrierung umstellen (Schritt 2).
 Grundlage: der abgeschlossene Umbau „Draw-Calls gebuendelt" (Commit `18f64e1`).
 
 ## Ziel
@@ -53,6 +54,45 @@ batch.deleteInstance(instanceId);
 Damit kostet **jede** Figur ~2-3 Draw-Calls (eine je Materialklasse) statt 40,
 unabhaengig von der Spielerzahl.
 
+## Spike-Ergebnis (Schritt 0, gemessen am 2026-12-22)
+
+Wegwerf-Seite `client/spike/batched-mesh.html` + `client/spike/batched-mesh-spike.ts`,
+Runner `pnpm spike:batch` (headless Chrome/Edge, gleiche Startparameter wie das
+Draw-Call-Audit). Bild: `client/spike/batched-mesh.png`.
+
+| Frage | Ergebnis |
+| --- | --- |
+| `WEBGL_multi_draw` im Audit-Browser? | **ja** (WebGL2, SwiftShader) |
+| 40 Instanzen, 3 verschiedene Geometrien | **1 Draw-Call** (40 einzelne Meshes: 40) |
+| `setColorAt` ohne `vertexColors`? | **ja**, exakt (rot `[195,0,0]`, gruen `[0,195,0]`, blau `[0,0,195]`) |
+| `setVisibleAt(false)` / `setMatrixAt` je Instanz? | **ja** (Instanz verschwindet, verschobene sitzt richtig) |
+| Emissive aus Vertex-Farbe + Bloom | **sieht aus wie heute** (Summe RGB 510 vs. 510, gedimmte Vertex-Farbe 68) |
+
+Zwei Funde, die im Umbau beruecksichtigt sind:
+
+- **Ohne `WEBGL_multi_draw` zeichnet three Instanz fuer Instanz** (Fallback in
+  `WebGLRenderer`, `_gl_DrawID` wird je Instanz gesetzt) - der Umbau bringt dann
+  nichts. Deshalb steht die Erweiterung im Spike-Bericht; auf Rechnern ohne
+  Erweiterung bleibt die Zahl wie heute.
+- **`BatchedMesh` aktualisiert seine objektweite Bounding-Sphere nie**: sie wird
+  beim ersten Culling einmal berechnet. Mit `frustumCulled = true` wuerde ein
+  bewegter Batch falsch weggecullt. `RigBatch` setzt deshalb
+  `frustumCulled = false` und laesst nur das Instanz-Culling
+  (`perObjectFrustumCulled`) arbeiten.
+
+## Schritt 1: `RigBatch` (erledigt)
+
+| Datei | Zeilen | Inhalt |
+| --- | --- | --- |
+| `client/src/entities/RigBatch.ts` | 370 | Puffer, `addRig`, `removeRig`, `writeMatrices`, `setVisible`, `setColor`, `dispose` |
+| `client/src/entities/RigMaterials.ts` | 67 | die drei geteilten Materialien, Glow-Patch (`totalEmissiveRadiance = emissive * vColor`) |
+| `client/src/entities/rig-batch-geometry.ts` | 50 | Puffergroessen, Vertex-/Index-Zaehlung, `color`-Attribut ergaenzen |
+| `scripts/rig-batch.test.ts` | 197 | `pnpm test:rigbatch`: Matrix, Gelenk-Sichtbarkeit, Figur-Sichtbarkeit, Farbe, Pufferwachstum |
+
+Wichtig fuer Schritt 2: **die Batches haengen in der Szene** (`RigBatch.root`),
+nicht in `CharacterRig.group`. Sonst wuerde `matrixWorld` die Figur doppelt
+anwenden. `CharacterRig` haelt nur den `RigHandle`.
+
 ## Architektur
 
 ```
@@ -95,17 +135,15 @@ RigBatch (neu): 3 BatchedMeshes (cloth | metal | glow) fuer ALLE Figuren
 
 ## Reihenfolge fuer die naechste Session
 
-0. **Spike zuerst (30-60 min):** in einer Wegwerf-Seite pruefen, ob in three
-   0.169 `BatchedMesh` + `setColorAt` mit `MeshStandardMaterial` (ohne
-   `vertexColors`) wirklich faerbt, und ob der Emissive-Trick aus Vertex-Farben
-   mit Bloom aussieht wie heute. Wenn `setColorAt` nicht greift: Vertex-Farben
-   fest in die Geometrie backen (dann je Skin eine Geometrie-Variante, ~4x
-   mehr Geometrien, aber gleiche Draw-Call-Zahl).
-1. `client/src/entities/RigBatch.ts` (neu, < 250 Zeilen): Puffer, `addRig`,
-   `removeRig`, `writeMatrices`, `setVisible`, `setColor`, `dispose`.
-2. `CharacterRigParts` auf Part-Registrierung umstellen, `CharacterRig`
-   erzeugt die drei Batches und haengt sie in `this.group`; der
-   `mergeSiblingMeshes`-Aufruf in `CharacterRig` entfaellt dann.
+0. ~~**Spike zuerst (30-60 min)**~~ - **erledigt 2026-12-22**, siehe oben.
+   `setColorAt` greift ohne `vertexColors`; der Emissive-Trick traegt. Kein
+   Zurueckfallen auf gebackene Vertex-Farben noetig.
+1. ~~`client/src/entities/RigBatch.ts`~~ - **erledigt 2026-12-22** (370 Zeilen;
+   Materialien und Geometrie-Helfer ausgelagert, `pnpm test:rigbatch` gruen).
+2. `CharacterRigParts` auf Part-Registrierung umstellen; `CharacterRig` meldet
+   die Teile bei dem `RigBatch` an, das `GameApp`/`SceneBootstrap` mit der Szene
+   besitzt, und merkt sich den `RigHandle`; der `mergeSiblingMeshes`-Aufruf in
+   `CharacterRig` entfaellt dann.
 3. `PlayerEntity`: Sichtbarkeit (tot/getarnt/LOD) ueber `setVisibleAt`,
    Teamfarbe ueber `setColorAt`/`setColor`, `dispose()` raeumt die Instanzen ab.
 4. `WeaponMeshFactory`/`WeaponAttachment`: Waffen-Batches je Material,
@@ -151,6 +189,8 @@ pnpm audit:drawcalls                        # Standard-URL, Median/Mittel/p95
 pnpm audit:drawcalls "http://localhost:5173/?name=Audit&bots=8"   # Extremfall
 pnpm test:meshcount                         # Meshes je Waffe/Figur/Truhe
 pnpm census:world                           # was ein Seed baut
+pnpm spike:batch                            # BatchedMesh-Spike: Messwerte + Vergleichsbild
+pnpm test:rigbatch                          # RigBatch ohne Browser (Matrix/Farbe/Puffer)
 ```
 
 `scripts/draw-call-audit.mjs` startet selbst headless Chrome/Edge (Pfad ueber
