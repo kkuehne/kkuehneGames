@@ -312,16 +312,17 @@ check(
   `${world.map.spawnPoints.length}`
 );
 check(
-  'Bot-Startpunkte liegen auf den Baumhaus-Veranden',
+  'Bot-Startpunkte: Karte und Baumhaus-Veranda gemischt',
   world.map.botSpawns.length >= 8 &&
-    world.map.botSpawns.every((spawn) =>
+    world.map.botSpawns.some((spawn) =>
       world.treehouses.treehouses.some(
         (site) =>
           Math.abs((spawn.y ?? -1) - site.deckY) < 0.01 &&
           Math.hypot(spawn.x - site.x, spawn.z - site.z) <= site.deckRadius
       )
-    ),
-  `${world.map.botSpawns.length}`
+    ) &&
+    world.map.botSpawns.some((spawn) => spawn.y === undefined),
+  `${world.map.botSpawns.length} Punkte`
 );
 
 const floating = spawns.filter((spawn) => {

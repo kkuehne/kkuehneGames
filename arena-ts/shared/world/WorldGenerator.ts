@@ -798,7 +798,7 @@ export function generateOpenWorld(worldSeed: number): OpenWorld {
   }
 
   const villageSpawns = treehouseSpawnPoints(treehouses);
-  const map = draft.build(playerSpawns, villageSpawns.length > 0 ? villageSpawns : botSpawns);
+  const map = draft.build(playerSpawns, botSpawns.flatMap((spawn, index) => (villageSpawns[index] ? [spawn, villageSpawns[index]!] : [spawn])));
 
   // 8. Sprungpads: eines je Festung (zielt auf die naechste) plus Bergpads
   const jumpPads = buildJumpPads({
