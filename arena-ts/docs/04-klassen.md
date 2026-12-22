@@ -7,14 +7,18 @@ Zurueck zur [README](../README.md) · vorher: [03-aufbau.md](03-aufbau.md) · we
 Wer was macht und wer was bewusst nicht kennt.
 
 > Die Teilklassen der GameApp (GameLoop, GameUiBridge, RoomFlow, InputActions, MatchControls,
-> CameraSync, LocalMovement, WeaponViewSync, BuildSync/BuildPlacement, LootSync, WorldSetup,
-> ProjectileSync, Combat/Match/Loot/SkillEvents, LocalCombat) stehen in
-> [03-aufbau.md](03-aufbau.md). Naechster Schritt fuer die 400er-Grenze:
-> [plan-gameapp-state.md](plan-gameapp-state.md).
+> CameraSync, LocalMovement, LocalPlayerSync, WeaponViewSync, BuildSync/BuildPlacement, LootSync,
+> WorldSetup, ProjectileSync, Combat/Match/Loot/SkillEvents, LocalCombat) stehen in
+> [03-aufbau.md](03-aufbau.md). Den Zustands-Umbau (GameApp unter 400 Zeilen) beschreibt
+> [plan-gameapp-state.md](plan-gameapp-state.md) - inzwischen abgeschlossen.
 
 | Klasse | Verantwortung | Kennt keine |
 | --- | --- | --- |
 | `GameApp` | Kompositionswurzel: Szene, Felder, Frame-Reihenfolge (`update`), vier Abfragen | Fachlogik (liegt in den Teilklassen) |
+| `SceneBootstrap` | Szene, Kamera, RenderPipeline, Environment, Ego-Waffe, Bau-Darstellung | Spielzustand |
+| `AppStartup` | Startlauf: Physik laden, Eingabe/HUD verdrahten, Netzwerk, Startmenue | Frame-Logik |
+| `BodyState` | Bewegung der eigenen Figur: Position, Fall, Sprung, Sprungpad, Wegstoss, Gleiter | Darstellung, Netzwerk |
+| `LocalPlayerSync` | eigene Figur aus dem Schema: Leben, Tod, Respawn, Sichtbarkeit, Haltung | Bewegung |
 | `NetworkManager` | Verbindung, `state`/`shoot`/`switch-weapon`/`reload` senden, Ereignisse | Three.js |
 | `InputController` | Tastatur, Maus, Pointer Lock, Waffenwechsel-Tasten | Spielregeln |
 | `ArenaLayout` | Alt-Arena: Turm, Brücken, Tunnel, Kisten, Truhen (Werkzeugkarte) | Three.js, Rapier |

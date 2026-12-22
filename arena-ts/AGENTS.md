@@ -102,7 +102,13 @@ nur noch diese Dateien sind über 400 Zeilen, alle unter 450 und alle eingefrore
 `GameRoom.ts` ist jetzt reine Verdrahtung (Lifecycle, Zustand, Systeme). Nächster Schritt,
 falls jemand weitermacht: `onCreate` (Weltaufbau, Lobby-Optionen) in ein `RoomSetupSystem`.
 
-Reihenfolge für den Abbau (größter Hebel zuerst): `GameApp.ts`, `WeaponMeshFactory.ts`,
+**Client seit dem Zustands-Umbau vom 2026-12-22:** `client/src/core/GameApp.ts` ist von 3462
+auf **394 Zeilen** geschrumpft und damit aus der Bestandsliste raus. Der Zustand liegt jetzt bei
+den Teilklassen (`LootSync`, `ProjectileSync`, `WeaponViewSync`, `WorldSetup`, `BodyState`),
+die Startwege in `SceneBootstrap` und `AppStartup`, die eigene Figur in `LocalPlayerSync`.
+`update()` bleibt bewusst im Host: das ist die Frame-Reihenfolge.
+
+Reihenfolge für den Abbau (größter Hebel zuerst): `WeaponMeshFactory.ts`,
 `Hud.ts`, `VfxManager.ts`, `ArenaLayout.ts`.
 
 ---

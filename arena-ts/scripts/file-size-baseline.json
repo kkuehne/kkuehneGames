@@ -10,7 +10,6 @@
     "shared/map/MapTemplates.ts": 737,
     "shared/physics/PhysicsWorld.ts": 703,
     "shared/terrain/TerrainGenerator.ts": 679,
-    "client/src/core/GameApp.ts": 668,
     "shared/customization/SkinConfig.ts": 545,
     "server/src/weapons/WeaponInventory.ts": 485,
     "server/src/loot/LootManager.ts": 475,

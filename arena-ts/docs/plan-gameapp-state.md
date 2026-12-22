@@ -1,6 +1,12 @@
 # Plan: GameApp unter 400 Zeilen (State-Ownership)
 
-**Stand:** 22.12.2026. Vorgehen fuer eine neue Session. Ausgangslage: `client/src/core/GameApp.ts`
+**Stand:** 22.12.2026, **abgeschlossen.** `client/src/core/GameApp.ts` liegt bei **394 Zeilen**
+(Start 3462, vor diesem Plan 668) und ist aus `scripts/file-size-baseline.json` raus. Die
+Schritte 1-6 sind umgesetzt; zusaetzlich sind `syncLocalPlayer` (`core/LocalPlayerSync.ts`) und
+`applyExplosionImpulse` (`LocalMovement`) ausgelagert, weil Schritt 5 allein nicht unter 400
+gedrueckt haette. Offen ist hier nichts mehr - der Text bleibt als Protokoll.
+
+**Ausgangslage (damals):** Vorgehen fuer eine neue Session; `client/src/core/GameApp.ts`
 hat **669 Zeilen** nach dem Domaenen-Umbau (Start war 3462). Alle Fachlogik liegt in
 Teilklassen; im Host stehen nur noch Felder, Konstruktor, `start()`, `update()` als
 Frame-Reihenfolge und vier Abfragen.

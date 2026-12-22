@@ -69,13 +69,19 @@ arena-ts/
 ├── client/
 │   └── src/
 │       ├── main.ts             Einstiegspunkt
-│       ├── core/GameApp.ts     Orchestrierung: Szene, Aufbau, Spielzustand
+│       ├── core/GameApp.ts     Kompositionswurzel: Felder, Frame-Reihenfolge, Abfragen
+│       ├── core/SceneBootstrap.ts  Szene, Kamera, Renderer, Ego-Waffe (einmal beim Start)
+│       ├── core/AppStartup.ts  Startlauf: Physik, Eingabe, HUD, Netzwerk, Startmenue
+│       ├── core/BodyState.ts   eigene Figur: Position, Fall, Sprung, Wegstoss, Gleiter
 │       ├── core/GameLoop.ts    Frame-Takt, Delta-Klemme, FPS, HUD-Drosselung
 │       ├── core/GameNetworkBridge.ts  Server-Ereignis -> Handler
 │       ├── core/GameUiBridge.ts       HUD-Takt: Punkte, Karten, Overlays
 │       ├── core/InputActions.ts      Tastatur/Maus: Bauen, Abzug, Slots, Q/F
 │       ├── core/MatchControls.ts     Schwierigkeit, Bots, Endlos, FF, Respawn
 │       ├── core/CameraSync.ts        Kamera pro Frame (Scope-Schwanken, Ego-Modell)
+│       ├── core/LocalMovement.ts     eigene Bewegung: Laufen, Sprung, Pad, Gleitschirm
+│       ├── core/LocalPlayerSync.ts   eigene Figur aus dem Schema (Leben, Tod, Respawn)
+│       ├── core/WeaponViewSync.ts    Waffen-HUD, Zielfernrohr, Zweibein
 │       ├── core/RoomFlow.ts          Startmenue, Beitritt, Raum verlassen
 │       ├── core/StartupOptions.ts    URL-Optionen (?name=, ?bots=, ?seed= ...)
 │       ├── core/DebugHooks.ts        window.__arena fuer Browser-Pruefungen
@@ -96,9 +102,11 @@ arena-ts/
 │       ├── world/ArenaBuilder.ts   Alt-Name, reicht an WorldRenderer weiter
 │       ├── world/WorldSetup.ts    Welt, Gelaende, Chunks, Faesser je Runde
 │       ├── entities/PlayerEntity.ts  Figur + Namensschild + Lebensbalken
+│       ├── entities/ProjectileSync.ts  Geschosse aus dem Schema in die Szene
 │       ├── entities/CharacterRig.ts  modulare Figur aus Einzelteilen (Skins, Rucksack)
 │       ├── entities/CharacterAnimator.ts  Lauf-Zyklus, Sprung, Vorbeugen, Treffer-Zucken
 │       ├── entities/HealthBar3D.ts   wiederverwendbarer 3D-Lebensbalken
+│       ├── weapons/LocalCombat.ts      Abzug, Feuerrate, Muendungsfeuer, Minigun-Anlauf
 │       ├── weapons/WeaponAttachment.ts Waffe am Traeger: Mechanik und Animation
 │       ├── weapons/WeaponMeshFactory.ts Bauteile und PBR-Materialien der Waffen
 │       ├── weapons/WeaponJuice.ts      Rueckstoss, Traegheit, Landung, Nachladen
