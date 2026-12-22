@@ -124,6 +124,18 @@ export class GameUiBridge {
     });
 
     for (const landmark of this.app.worldSetup.map?.landmarks ?? []) {
+      // Baumhaus-Dorf: eigenes Wahrzeichen mit gruenem Ring und Label
+      if (landmark.kind === 'treehouse') {
+        markers.push({
+          x: landmark.x,
+          z: landmark.z,
+          color: 0x4ade80,
+          kind: 'landmark',
+          label: landmark.label,
+        });
+        continue;
+      }
+
       if (landmark.kind !== 'fortress') continue;
       markers.push({
         x: landmark.x,

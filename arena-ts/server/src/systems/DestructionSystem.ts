@@ -42,7 +42,12 @@ export class DestructionSystem extends RoomSystem {
     if (amount <= 0) return;
 
     const result = this.building.damageById(pieceId, amount);
-    if (!result.damaged || !result.piece) return;
+    if (!result.damaged || !result.piece) {
+      // Kein gebautes Bauteil? Dann vielleicht eine Planke der Baumhaus-
+      // Bruecke (eigenes System, 120 HP, eigenes Ereignis fuer die Clients).
+      this.bridgePlanks.damageById(pieceId, amount, shooterId);
+      return;
+    }
 
     if (!result.destroyed) {
       const schema = this.state.buildings.get(result.piece.id);
@@ -191,6 +196,11 @@ export class DestructionSystem extends RoomSystem {
     }
 
     if (removedPiece) this.collapseBuilding(byId ?? '');
+
+    // Haengebruecken: die Planken sind keine Bauteile des Bau-Systems, halten
+    // aber genauso wenig einer Druckwelle stand. Eine gerissene Planke ist die
+    // Luecke ueber dem Abgrund - Clients bekommen sie einzeln gemeldet.
+    this.bridgePlanks.damageWithin(x, y, z, radius, byId ?? '');
 
     // Raketen zuenden Faesser in der Naehe; Fass-Ketten macht das BarrelSystem.
     if (options.igniteBarrels && this.barrels && options.depth < 3) {

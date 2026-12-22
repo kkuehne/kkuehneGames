@@ -167,8 +167,8 @@ export class GameApp {
    * `NetworkManager`, und nach "Raum verlassen" ist das ein neues. Die Handler
    * selbst liegen nach Domaene getrennt in `core/network/`.
    */
-  public hookRoom(): void {
-    this.networkBridge.hookRoom();
+  public hookRoom(room?: Parameters<GameNetworkBridge['hookRoom']>[0]): void {
+    this.networkBridge.hookRoom(room);
   }
 
   /**

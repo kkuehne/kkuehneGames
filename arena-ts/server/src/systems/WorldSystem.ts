@@ -19,15 +19,37 @@ import {
   PhysicsWorld,
 } from '@arena/shared/physics/PhysicsWorld';
 import {
+  addTreehouseStructurePhysics,
+} from '@arena/shared/world/TreehousePhysics';
+import {
+  BridgePlankSystem,
+} from '../building/BridgePlankSystem.ts';
+import {
   BarrelSystem,
   type BarrelExplosion,
 } from '../world/BarrelSystem.ts';
 import { RoomSystem } from './RoomSystem.ts';
+import type { GameRoom } from '../rooms/GameRoom.ts';
 
 /**
  * WorldSystem - aus GameRoom ausgelagert (reines Refactoring, gleiche Logik).
  */
 export class WorldSystem extends RoomSystem {
+  /**
+   * Zerschiessbare Planken der Baumhaus-Bruecken.
+   *
+   * Gehoert zur Welt, nicht zum Bau-System: die Planken stehen im Seed, nicht
+   * im Schema, und werden mit jeder Runde neu aufgebaut.
+   */
+  public readonly planks = new BridgePlankSystem();
+
+  constructor(room: GameRoom) {
+    super(room);
+    // Eine zerstoerte Planke muessen alle Clients sehen (Luecke in der Bruecke).
+    this.planks.onDestroyed = (id, byId) =>
+      this.broadcast('bridge-plank-destroyed', { id, byId });
+  }
+
   /**
    * Baut Karte, Physik und NavGrid fuer einen Seed neu auf.
    *
@@ -59,6 +81,9 @@ export class WorldSystem extends RoomSystem {
     buildMapPhysics(physics, this.map, this.terrain);
     buildMapChests(physics, this.map);
     addFoliageColliders(physics, this.foliage);
+    // Stamm, Veranda, Kabine und Dach des Baumhaus-Dorfs - dieselbe Funktion
+    // baut der Client, damit die Kapsel auf denselben Brettern steht.
+    addTreehouseStructurePhysics(physics, this.openWorld.treehouses);
     this.physics = physics;
 
     // Dynamische Explosiv-Faesser: an dieselbe Physikwelt haengen. Alte
@@ -96,6 +121,9 @@ export class WorldSystem extends RoomSystem {
       foliage: this.foliage,
       lanes: [],
     });
+
+    // Nach dem Raster: Planken-Collider, begehbare Zellen und Ebenenkanten.
+    this.planks.reset(this.openWorld.treehouses, physics, this.nav);
 
     this.awakeBots.clear();
   }

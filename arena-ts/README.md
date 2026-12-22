@@ -20,7 +20,8 @@ Modulares 3D-Multiplayer-Spiel als TypeScript-Monorepo.
 > Volltext mit Bestandsaufnahme, Checkliste und Ausnahmen: **[AGENTS.md](AGENTS.md)**.
 
 Eine 480 x 480 m offene Welt aus einem Seed: vier Festungen, ein Felsbogen ueber dem
-See, eine Plateau-Arena im Zentrum. Dazu Loot-Truhen, Explosiv-Faesser, hohes Gras
+See, eine Plateau-Arena im Zentrum und ein Baumhaus-Dorf mit luftigen
+Haengebruecken. Dazu Loot-Truhen, Explosiv-Faesser, hohes Gras
 mit Tarnung, Bau-System, Rucksaecke, Teammodus, Lobby mit Raum-Browser und Bots,
 die patrouillieren, bauen und auf kurze Distanz zuerst mit der Schrotflinte schiessen.
 
@@ -232,6 +233,7 @@ pnpm spike:rig      # Sichtpruefung der gebatchten Figuren (headless, Bild)
 pnpm build          # Client bauen
 pnpm test           # Smoke-Test gegen einen laufenden Server
 pnpm test:world     # Karte, Spawns, Truhen, Laufwege (ohne Server)
+pnpm test:treehouse # Baumhaus-Dorf: Koordinaten, Bruecken, 120-HP-Planken, Rampe
 pnpm test:loadout   # Start-Loadout, 3-Waffen-Limit, [G]-Drop, lmg-Werte
 pnpm test:prone     # Liegen (C), Zweibein fuer Sniper/LMG, Sniper 65/105, Ausdauer
 pnpm test:skill     # Spezialangriffe (Q): Werte, Abklingzeit, Radius, Freundschutz

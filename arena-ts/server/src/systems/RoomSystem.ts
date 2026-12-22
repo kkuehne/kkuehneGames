@@ -118,6 +118,11 @@ export class RoomSystem {
     this.room.barrels = value;
   }
 
+  /** Zerschiessbare Planken der Baumhaus-Bruecken (gehoert zum WorldSystem). */
+  protected get bridgePlanks(): GameRoom['world']['planks'] {
+    return this.room.world.planks;
+  }
+
   protected get loot(): GameRoom['loot'] {
     return this.room.loot;
   }

@@ -304,6 +304,30 @@ export class Minimap {
       ctx.fillRect(px - radius, py - radius, radius * 2, radius * 2);
     }
 
+    // Baumhaus-Dorf: gruener Fleck mit kleinem Baum - das Wahrzeichen soll man
+    // auf der Karte sofort finden, nicht erst am Kompass.
+    for (const landmark of map.landmarks) {
+      if (landmark.kind !== 'treehouse') continue;
+
+      const [px, py] = toScreen(landmark.x, landmark.z);
+      const spread = Math.max(7, landmark.radius * scale * 0.55);
+
+      ctx.beginPath();
+      ctx.arc(px, py, spread, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(74, 222, 128, 0.14)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(134, 239, 172, 0.8)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Baum-Symbol: Krone und Stamm
+      ctx.fillStyle = '#4ade80';
+      ctx.beginPath();
+      ctx.arc(px, py - 2, 4.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(px - 1.1, py + 1.6, 2.2, 4);
+    }
+
     return canvas;
   }
 

@@ -43,6 +43,7 @@ import {
 } from './Landmarks';
 import { generateBarrels, type BarrelSpawn } from './Barrels';
 import { clamp01, fbm, ridgedNoise, smoothRange } from './Noise';
+import { buildTreehouseVillage, type TreehouseVillage } from './TreehouseVillage';
 
 // --- Landschaft -----------------------------------------------------------
 
@@ -620,6 +621,8 @@ export interface OpenWorld {
   readonly landmark: RockArch;
   /** Tropical-Plateau-Arena im Zentrum (120 x 120 m) */
   readonly plateau: TropicalPlateau;
+  /** Baumhaus-Dorf mit Haengebruecken (Wahrzeichen, eigenes Nav-Testen) */
+  readonly treehouses: TreehouseVillage;
   /** Dynamische Explosiv-Faesser (Server-RigidBodies, Client-Sync) */
   readonly barrels: readonly BarrelSpawn[];
   /** Mittelpunkt des groessten Sees (Landmarke, Ufer-Pads) */
@@ -751,6 +754,19 @@ export function generateOpenWorld(worldSeed: number): OpenWorld {
 
   // 5. Die Arena selbst ist die Landmarke - kein Obelisk mehr noetig.
 
+  // 5b. Baumhaus-Dorf auf einem bewaldeten Huegel: 3-4 Baumhaeuser mit
+  // Haengebruecken, abseits von Wasser, Festungen, Felsbogen und Arena.
+  const treehouses = buildTreehouseVillage({
+    draft,
+    terrain,
+    seed,
+    exclude: [
+      ...sites.map((site) => ({ x: site.x, z: site.z, r: OPEN_WORLD.siteRadius })),
+      { x: landmarkSite.x, z: landmarkSite.z, r: 40 },
+      { x: 0, z: 0, r: 100 },
+    ],
+  });
+
   // 6. Deckung in der freien Wildbahn (Felsen, Container, Kisten, Faesser)
   const scatter = new SeededRandom(hashSeed(seed, 5150));
   const scatterKinds: readonly MapPropKind[] = ['rock', 'rock', 'crate', 'container', 'barrel'];
@@ -822,6 +838,7 @@ export function generateOpenWorld(worldSeed: number): OpenWorld {
     jumpPads,
     landmark,
     plateau,
+    treehouses,
     barrels,
     lake,
     plaza: { x: 0, z: 0, y: plazaY },
@@ -829,38 +846,8 @@ export function generateOpenWorld(worldSeed: number): OpenWorld {
   };
 }
 
-/**
- * Kurzbeschreibung fuer das Server-Log.
- *
- * Enthaelt bewusst die Hoehenspanne und die Anzahl der Seen-Zellen: damit
- * sieht man sofort, ob ein Seed eine brauchbare Welt erzeugt hat.
- */
-export function describeWorld(world: OpenWorld): string {
-  const { map, terrain } = world;
-  const heights = terrain.heightSamples;
-  let min = Infinity;
-  let max = -Infinity;
-  let water = 0;
-
-  for (let index = 0; index < heights.length; index += 1) {
-    const value = heights[index]!;
-    if (value < min) min = value;
-    if (value > max) max = value;
-    if (value < world.waterLevel) water += 1;
-  }
-
-  const waterShare = Math.round((water / heights.length) * 100);
-  const golden = map.chests.filter((chest) => chest.tier === 'golden').length;
-
-  return (
-    `Seed ${world.seed}: ${map.halfSize * 2} x ${map.halfSize * 2} m, ` +
-    `Hoehen ${min.toFixed(1)} .. ${max.toFixed(1)} m (${waterShare}% Wasser), ` +
-    `${world.sites.length} Festungen, ${map.boxes.length} Bauwerk-Boxen, ` +
-    `${map.props.length} Props, ${golden} goldene Truhen, ${world.jumpPads.length} Sprungpads, ` +
-    `${world.barrels.length} Explosiv-Faesser, Felsbogen auf ${world.landmark.y.toFixed(1)} m, ` +
-    `${world.tallGrass.zones.length} Graszonen`
-  );
-}
+/** Kurzbeschreibung fuer das Server-Log - eigene Datei (`DescribeWorld.ts`). */
+export { describeWorld } from './DescribeWorld';
 
 /** Nur fuer Werkzeuge: Anzahl der Chunks je Kante (480 / 64 = 7,5 -> 8). */
 export function chunkCount(): number {

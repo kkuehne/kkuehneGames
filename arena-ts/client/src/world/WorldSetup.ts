@@ -5,6 +5,7 @@ import type { ArenaMap } from '@arena/shared/map/MapTemplates';
 import { PhysicsWorld } from '@arena/shared/physics/PhysicsWorld';
 import { generateFoliage } from '@arena/shared/terrain/FoliageGenerator';
 import { generateOpenWorld, type OpenWorld } from '@arena/shared/world/WorldGenerator';
+import { addTreehouseStructurePhysics } from '@arena/shared/world/TreehousePhysics';
 
 import type { TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
 
@@ -12,6 +13,7 @@ import { BarrelView } from '../entities/BarrelView.ts';
 import { FoliageBuilder } from '../graphics/FoliageBuilder.ts';
 import { WorldRenderer } from '../map/WorldRenderer.ts';
 import { ChunkManager } from './ChunkManager.ts';
+import { TreehouseView } from './TreehouseView.ts';
 
 import type { GameApp } from '../core/GameApp.ts';
 
@@ -52,6 +54,9 @@ export class WorldSetup {
 
   /** Explosiv-Faesser aus dem Server-Schema */
   public barrelsView: BarrelView | null = null;
+
+  /** Baumhaus-Dorf der aktuellen Runde (Modelle, Planken, Collider) */
+  public treehouseView: TreehouseView | null = null;
 
   public foliageBuilder: FoliageBuilder | null = null;
 
@@ -98,6 +103,8 @@ export class WorldSetup {
     this.foliageBuilder?.dispose();
     this.chunks?.dispose();
     this.barrelsView?.dispose();
+    this.treehouseView?.dispose();
+    this.treehouseView = null;
 
     const map: ArenaMap = world.map;
     this.openWorld = world;
@@ -121,6 +128,12 @@ export class WorldSetup {
     // Landschaft kommt pro Chunk (ChunkManager), Gebaeude/Truhen global.
     buildMapPhysics(this.app.physics, map, this.terrain, false);
     buildMapChests(this.app.physics, map);
+
+    // Baumhaus-Dorf: dieselben Collider wie auf dem Server (Stamm, Veranda,
+    // Kabine); die Planken liegen als ein InstancedMesh darueber.
+    addTreehouseStructurePhysics(this.app.physics, world.treehouses);
+    this.treehouseView = new TreehouseView(this.app.scene);
+    this.treehouseView.build(world.treehouses, this.app.physics);
 
     // Chunks: Gelaende-Meshes, Rapier-Heightfields, Wasser und Sprungpads
     this.chunks = new ChunkManager(this.app.scene, map, this.terrain, this.app.physics, world.jumpPads);

@@ -40,7 +40,9 @@
     "./physics/PhysicsWorld": "./physics/PhysicsWorld.ts",
     "./physics/ExplosionImpulse": "./physics/ExplosionImpulse.ts",
     "./world/Barrels": "./world/Barrels.ts",
-    "./world/Landmarks": "./world/Landmarks.ts"
+    "./world/Landmarks": "./world/Landmarks.ts",
+    "./world/TreehouseVillage": "./world/TreehouseVillage.ts",
+    "./world/TreehousePhysics": "./world/TreehousePhysics.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

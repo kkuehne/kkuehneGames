@@ -1,6 +1,7 @@
 import { NETWORK } from '@arena/shared/config/GameConfig';
 import type { GameState } from '@arena/shared/schema/GameState';
 import { normalizeTeamId, teamCss, teamName, type GameModeId } from '@arena/shared/teams/TeamConfig';
+import type { Room } from 'colyseus.js';
 
 import { loadSavedLook, loadSavedMode, type JoinSelection } from '../ui/JoinOverlay.ts';
 
@@ -100,10 +101,14 @@ export class RoomFlow {
       team: selection.team,
     };
 
+    // Der Raum selbst wird fuer Ereignisse gebraucht, die keine eigene
+    // NetworkManager-Methode haben (Baumhaus-Bruecken).
+    let room: Room<GameState> | null = null;
+
     try {
       if (selection.room.kind === 'create') {
         // Eigener Raum: Name, Modus, Rundenart, Friendly Fire und Passwort
-        await network.createRoom({
+        room = await network.createRoom({
           ...common,
           roomName: selection.room.roomName,
           gameMode: selection.room.gameMode,
@@ -113,14 +118,14 @@ export class RoomFlow {
         });
       } else if (selection.room.kind === 'join') {
         // Gelisteter Raum - ein Passwort geht nur mit, wenn eines noetig ist
-        await network.joinRoom(selection.room.roomId, {
+        room = await network.joinRoom(selection.room.roomId, {
           ...common,
           gameMode: selection.gameMode,
           password: selection.room.password,
         });
       } else {
         // Schnellstart: findet einen offenen Raum oder oeffnet einen
-        await network.connect(
+        room = await network.connect(
           selection.name,
           resolveDifficulty(),
           resolveBotCount(),
@@ -167,7 +172,7 @@ export class RoomFlow {
     // `?endless=1` wirkt auch beim Beitritt in einen bestehenden Raum
     if (resolveEndless()) network.sendSetEndless(true);
 
-    this.app.hookRoom();
+    this.app.hookRoom(room ?? undefined);
     return true;
   }
 

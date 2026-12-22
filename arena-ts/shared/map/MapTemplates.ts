@@ -106,7 +106,7 @@ export type MapLandmarkKind =
   | 'bunker'
   | 'watchpost'
   | 'fortress'
-  | 'rock-arch';
+  | 'rock-arch' | 'treehouse';
 
 /** Markantes Bauwerk - fuer Minimap-Symbole und Doku. */
 export interface MapLandmark {

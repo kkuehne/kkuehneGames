@@ -2,8 +2,11 @@ import { CombatEvents } from './network/CombatEvents.ts';
 import { LootEvents } from './network/LootEvents.ts';
 import { MatchEvents } from './network/MatchEvents.ts';
 import { SkillEvents } from './network/SkillEvents.ts';
+import { WorldEvents } from './network/WorldEvents.ts';
 
 import type { GameApp } from './GameApp.ts';
+import type { Room } from 'colyseus.js';
+import type { GameState } from '@arena/shared/schema/GameState';
 
 /**
  * GameNetworkBridge - verdrahtet die Server-Nachrichten mit den Handlern.
@@ -17,6 +20,7 @@ export class GameNetworkBridge {
   private readonly match = new MatchEvents(this.app);
   private readonly loot = new LootEvents(this.app);
   private readonly skills = new SkillEvents(this.app);
+  private readonly world = new WorldEvents(this.app);
 
   constructor(private readonly app: GameApp) {}
 
@@ -26,9 +30,12 @@ export class GameNetworkBridge {
    * Laeuft nach jedem Beitritt erneut: die Handler haengen am Raum-Objekt im
    * `NetworkManager`, und nach "Raum verlassen" ist das ein neues.
    */
-  public hookRoom(): void {
+  public hookRoom(room?: Room<GameState>): void {
     const network = this.app.network;
     if (!network) return;
+
+    // Karten-Ereignisse ohne eigene NetworkManager-Methode (Brueckenplanken)
+    this.world.hook(room);
 
     // Treffer, Tod, Explosionen, Schuesse
     network.onHit((message) => this.combat.onHit(message));

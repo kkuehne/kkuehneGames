@@ -50,6 +50,10 @@ pnpm test:openworld # 64 Pruefungen: 480-m-Welt, Seen/Berge, 4 Festungen,
                     #                   goldene Truhen, Felsbogen (Ringloch, Rampe, Krone),
                     #                   Explosiv-Faesser, Sprungpads, Chunks, Durchlaufen,
                     #                   Server-Heightfield = Chunk-Heightfield
+pnpm test:treehouse # Baumhaus-Dorf: Koordinaten (12-16 m, trocken, abseits der
+                    #                   Festungen), Bruecken-Verbindungen, 120-HP-Planken
+                    #                   mit Collider und NavGrid, Luecke nach dem Abschuss,
+                    #                   Rampe vom Boden auf die Veranda
 pnpm test:impulse   # 18 Pruefungen: Druckwelle, Rocket-Jump-Formel, BFS-Einsturz,
                     #                   dynamische Faesser, Kettenreaktion, Wegstoss
 pnpm test:stealth   # 28 Pruefungen: Gras-Zonen aus dem Seed, kein Gras im Wasser

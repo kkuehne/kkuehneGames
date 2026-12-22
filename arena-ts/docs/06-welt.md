@@ -22,6 +22,7 @@ generateOpenWorld(seed)              shared/world/WorldGenerator.ts
                                      Bergfried, Rampen, 4 goldene Truhen
   buildJumpPads                      Festungs-, Berg-, Seeufer- und Felsbogen-Pads
   buildRockArch                      Felsring, Krone, Holzbruecke, goldene Truhe
+  buildTreehouseVillage              3-4 Baumhaeuser, Haengebruecken, Aufstiegs-Rampe
   generateBarrels                    dynamische Explosiv-Faesser
 ```
 
@@ -102,6 +103,47 @@ Alle Teile sind normale `ArenaBox`-Bausteine und `deck`-Flaechen. Damit baut
 `buildMapPhysics()` auf Server und Client **exakt dieselben Rapier-Collider** -
 der Bogen ist keine Deko. `pnpm test:openworld` laesst eine Figur hindurchlaufen,
 ueber die Rampe steigen und prueft, dass das Ringloch wirklich frei ist.
+
+## Baumhaus-Dorf mit Haengebruecken
+
+`shared/world/TreehouseVillage.ts` setzt auf einen **bewaldeten Huegel** abseits
+von Wasser, Festungen, Felsbogen und Arena ein Dorf aus **3-4 grossen
+Baumhaeusern**. Die Veranden liegen 12-16 m ueber dem jeweiligen Boden, die
+Baumhaeuser stehen im Kreis und haengen als geschlossener Ring aneinander.
+
+```
+pickVillageSite        trockener, flacher Huegel (Seed-Zuschlag, kein Zufall)
+layoutTreehouses       4 versuchen, sonst 3; Abstand, Wasser, Steilheit geprueft
+planRamp               Aufstieg vom Boden: 40 Grad, Fuss auf echter Gelaendehoehe
+buildBridge            Planke fuer Planke auf einer Sinuskurve (0,6 m Durchhang)
+```
+
+- **Veranda** 5,6 m Radius mit Holzgelander; die Luecken liegen genau dort, wo
+  Bruecke oder Rampe ansetzen.
+- **Kabine** mit Fachwerk, offener Tuer zur Dorfmitte, Schraegdach, einem rund
+  **blau schimmernden Bullauge** an der Rueckwand und kleinen blauen Fenstern.
+  In jeder Kabine steht eine **goldene LootChest** (`map.chests`).
+- **Krone** aus drei gruenen Ballen ueber dem Dach, der Stamm reicht vom Boden
+  bis in die Krone.
+- **Haengebruecken** aus einzelnen Brettern (2,4 m breit, 0,52 m lang) mit zwei
+  Seilpaaren und Pfosten. Jede Planke ist ein eigenes Bauteil mit **120 HP**:
+  `server/src/building/BridgePlankSystem.ts` haelt Collider, Trefferpunkte und
+  NavGrid-Zellen, ein Treffer oeffnet die Luecke ueber dem Abgrund.
+
+Die Veranden sind eigene NavGrid-Ebenen (`deck`, `nav: true`), die Planken
+machen ihre Zellen begehbar (Referenzzaehlung wie gebaute Boeden). Steigt eine
+Bruecke von einer tieferen auf eine hoehere Veranda, verbindet eine Kante die
+beiden Ebenen - wie bei einer Rampe. Faellt eine Planke, verschwindet ihr
+Collider, ihre Zellen werden gesperrt und alle Clients bekommen
+`bridge-plank-destroyed`.
+
+Optik und Collider kommen aus derselben Datei (`shared/world/TreehousePhysics.ts`);
+die Modelle baut der Client (`client/src/world/TreehouseBuilder.ts` plus
+`TreehouseCabinBuilder.ts`) und verschmilzt sie je Material. Die Planken sind
+**ein** `InstancedMesh` (rund 150 Planken, ein Draw-Call); eine zerstoerte
+Planke bekommt Skalierung 0 und ist damit ohne Mesh-Umbau weg. Die Landmarke
+`treehouse` traegt das Dorf auf **Kompass** (gruener Ring) und **Minimap**
+(gruener Fleck mit Baum-Symbol).
 
 ## Tropical-Plateau-Arena im Zentrum
 
