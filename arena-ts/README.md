@@ -151,6 +151,7 @@ Geometrie liegt bei den Buildern:
 | `graphics/MeshMerge.ts` | statische Teile je Material verschmelzen (Figur, Waffe, Loot) |
 | `loot/ChestGeometries.ts` | Truhen-Assets: verschmolzene Geometrien mit Vertex-Farben |
 | `loot/ChestBatch.ts` | alle Truhen der Karte als acht InstancedMesh |
+| `loot/LootDecorBatch.ts` | Bodenring und Lichtkegel aller Loot-Items als zwei InstancedMesh |
 | `entities/CharacterRig.ts` | Figur: Farben, Team, Glühen, Glider-Zustand |
 | `entities/CharacterRigParts.ts` | Koerperteile (Becken, Torso, Schultern, Kopf, Rucksack, Beine, Arme) |
 | `entities/ProjectileEntity.ts` | Projektil-Optik: Spur, Flamme, Rauch, Lebenszyklus |

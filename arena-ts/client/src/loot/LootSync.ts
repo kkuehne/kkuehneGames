@@ -3,6 +3,7 @@ import type { GameState } from '@arena/shared/schema/GameState';
 
 import { LootEntity } from '../entities/LootEntity.ts';
 import { ChestBatch } from './ChestBatch.ts';
+import { LootDecorBatch } from './LootDecorBatch.ts';
 
 import { readWeaponSlots } from '../core/weaponSlots.ts';
 
@@ -22,6 +23,8 @@ export class LootSync {
   public readonly lootEntities = new Map<string, LootEntity>();
   /** Alle Truhen instanziert - ein Bestand, wenige Draw-Calls */
   public readonly chests: ChestBatch;
+  /** Bodenringe und Lichtkegel aller Items - zwei Draw-Calls fuer alle */
+  public readonly decor: LootDecorBatch;
   public lootTime = 0;
   /** Naechste geschlossene Truhe in Reichweite (fuer [E]) */
   public nearestChestId: string | null = null;
@@ -30,6 +33,7 @@ export class LootSync {
 
   constructor(private readonly app: GameApp) {
     this.chests = new ChestBatch(app.scene);
+    this.decor = new LootDecorBatch(app.scene);
   }
 
   /** Items aus dem Zustand: erzeugen, animieren, entfernen. */
@@ -50,7 +54,7 @@ export class LootSync {
 
       let entity = this.lootEntities.get(id);
       if (!entity) {
-        entity = new LootEntity(item, this.lootEntities.size);
+        entity = new LootEntity(item, this.lootEntities.size, this.decor);
         this.app.scene.add(entity.group);
         this.lootEntities.set(id, entity);
       }

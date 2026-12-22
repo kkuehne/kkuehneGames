@@ -6,12 +6,15 @@ import { isWeaponId, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
 
 import { WeaponMaterials, createWeaponModel } from '../weapons/WeaponMeshFactory.ts';
 import { mergeSiblingMeshes } from '../graphics/MeshMerge.ts';
+import type { LootDecorBatch, LootDecorHandle } from '../loot/LootDecorBatch.ts';
 
 /**
  * LootEntity - ein aufhebbarer Gegenstand in der Welt.
  *
  * Jedes Item schwebt, dreht sich langsam und traegt einen leuchtenden Ring in
- * der Farbe seiner Seltenheit am Boden. Die Form verraet den Typ:
+ * der Farbe seiner Seltenheit am Boden - Ring und Lichtkegel kommen aus dem
+ * gemeinsamen `LootDecorBatch` (zwei Draw-Calls fuer alle Items). Die Form
+ * verraet den Typ:
  * bauchige blaue Glasflasche mit Korken = Leben/Schild, Kiste = Munition,
  * Waffe = das echte Waffenmodell in klein (das MG erkennt man schon am Boden).
  */
@@ -25,10 +28,9 @@ export class LootEntity {
   public readonly group: THREE.Group;
 
   private readonly spinner: THREE.Group;
-  private readonly ring: THREE.Mesh;
-  private readonly ringMaterial: THREE.MeshBasicMaterial;
-  private readonly halo: THREE.Mesh;
-  private readonly haloMaterial: THREE.MeshBasicMaterial;
+  /** Bodenring und Lichtkegel liegen im gemeinsamen Batch */
+  private readonly decor: LootDecorBatch;
+  private readonly decorHandle: LootDecorHandle;
   private readonly parts: THREE.Mesh[] = [];
   private readonly materials: THREE.Material[] = [];
   private readonly baseY: number;
@@ -39,7 +41,7 @@ export class LootEntity {
   public readonly kind: LootType;
   public readonly rarity: LootRarity;
 
-  constructor(schema: LootItemSchema, index = 0) {
+  constructor(schema: LootItemSchema, index = 0, decor: LootDecorBatch) {
     this.kind = (schema.kind as LootType) ?? 'health';
     this.rarity = (schema.rarity as LootRarity) ?? 'common';
     this.baseY = schema.y;
@@ -54,37 +56,10 @@ export class LootEntity {
     this.group = new THREE.Group();
     this.group.position.set(schema.x, this.baseY, schema.z);
 
-    // Bodenring in Seltenheitsfarbe
-    this.ringMaterial = new THREE.MeshBasicMaterial({
-      // HDR-Farbe: der Seltenheits-Ring darf gluehen (Bloom)
-      color: new THREE.Color(rarityStyle(this.rarity).color).multiplyScalar(1.45),
-      transparent: true,
-      opacity: 0.75,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.52, 28), this.ringMaterial);
-    this.ring.rotation.x = -Math.PI / 2;
-    // Lokal zur Gruppe: die Gruppe steht schon auf der Standflaeche
-    // (auch oben auf dem Turm), der Ring liegt 3 cm darueber.
-    this.ring.position.y = 0.03;
-    this.materials.push(this.ringMaterial);
-    this.group.add(this.ring);
-
-    // Weicher Lichtkegel ueber dem Item (billiger als ein echtes Licht)
-    this.haloMaterial = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(rarityStyle(this.rarity).color).multiplyScalar(1.3),
-      transparent: true,
-      opacity: 0.07,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    this.halo = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.8, 16, 1, true), this.haloMaterial);
-    this.halo.position.y = 0.4;
-    this.materials.push(this.haloMaterial);
-    this.group.add(this.halo);
+    // Bodenring und Lichtkegel am Weltpunkt anmelden (nicht als Kind der
+    // Gruppe: sie liegen fest, auch wenn sich das Item dreht)
+    this.decor = decor;
+    this.decorHandle = decor.attach(this.group.position, look.color, 1.45);
 
     // Das eigentliche Item dreht sich um die eigene Achse
     this.spinner = new THREE.Group();
@@ -247,12 +222,12 @@ export class LootEntity {
     this.spinner.position.y = 0.55 + Math.sin(time * 2 + this.phase) * 0.08;
 
     const pulse = 0.55 + Math.sin(time * 3 + this.phase) * 0.2;
-    this.ringMaterial.opacity = pulse;
-    this.haloMaterial.opacity = 0.05 + pulse * 0.06;
+    this.decor.setPulse(this.decorHandle, pulse);
     this.group.rotation.y += delta * 0.35;
   }
 
   public dispose(): void {
+    this.decor.remove(this.decorHandle);
     this.group.removeFromParent();
     // Auch die Teile des Waffenmodells (nicht nur `parts`) freigeben
     this.spinner.traverse((child) => {
@@ -260,7 +235,5 @@ export class LootEntity {
       if (mesh.geometry) mesh.geometry.dispose();
     });
     for (const material of this.materials) material.dispose();
-    this.ring.geometry.dispose();
-    this.halo.geometry.dispose();
   }
 }

@@ -99,8 +99,12 @@ Effektmuell. Jetzt laeuft alles ueber `effects/ParticleBatch.ts` (je Art ein
 `InstancedMesh`: Rauch, Blitz, Funke, Truemmer, Gestein, Huelse) und
 `effects/DecalBatch.ts` (zwei `InstancedMesh` fuer Kreis und Rand). Dieselbe
 Messung danach: **153 Meshes in 43 Wurzelknoten, Median 124 statt 166 DC**
-(p95 164 statt 202). Was uebrig bleibt, sind Loot-Gegenstaende (Ring, Halo,
-Waffenmodell je Stueck) und die zwei bis drei Sprites je Figur.
+**Loot-Deko gebuendelt (2026-12-22).** Jedes Loot-Item trug seinen eigenen
+Bodenring und Lichtkegel (zwei Meshes, zwei Materialien). Beides liegt jetzt in
+`loot/LootDecorBatch.ts`: zwei `InstancedMesh` fuer alle Items, das Pulsieren
+steckt in der Instanzfarbe (beide mischen additiv). Dieselbe Messung: **128 Meshes,
+Median 107 DC** (p95 148). Was uebrig bleibt, sind die Waffenmodelle der Drops
+und die zwei bis drei Sprites je Figur.
 
 **Statische Schatten.** `RenderPipeline.refreshShadows()` fordert ein neues
 Standbild an; aufgerufen wird es nur bei Kartenstart, gebauten oder zerstörten
