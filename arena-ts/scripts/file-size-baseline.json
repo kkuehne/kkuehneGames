@@ -2,8 +2,8 @@
   "limit": 400,
   "updated": "2026-12-22",
   "files": {
-    "client/src/core/GameApp.ts": 1702,
     "shared/map/ArenaLayout.ts": 1541,
+    "client/src/core/GameApp.ts": 1233,
     "shared/world/WorldGenerator.ts": 875,
     "shared/building/BuildSnapping.ts": 779,
     "client/src/core/NetworkManager.ts": 778,

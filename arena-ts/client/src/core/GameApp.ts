@@ -4,12 +4,10 @@ import { CAMERA, NETWORK, PLAYER } from '@arena/shared/config/GameConfig';
 import { PhysicsWorld, type CharacterHandle } from '@arena/shared/physics/PhysicsWorld';
 import { explosionImpulseAt, EXPLOSION_FEEL } from '@arena/shared/physics/ExplosionImpulse';
 import type { Player } from '@arena/shared/schema/GameState';
-import type { GameState } from '@arena/shared/schema/GameState';
 import type { ArenaMap } from '@arena/shared/map/MapTemplates';
 import { TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
 import { canSprint, isExhausted, isHeavyWeapon } from '@arena/shared/movement/Endurance';
 import { MOVEMENT } from '@arena/shared/movement/MovementConfig';
-import { WEAPON_MOUNT } from '@arena/shared/weapons/WeaponMount';
 
 import type { OpenWorld } from '@arena/shared/world/WorldGenerator';
 import { FoliageBuilder } from '../graphics/FoliageBuilder.ts';
@@ -36,15 +34,10 @@ import { PlayerEntity } from '../entities/PlayerEntity.ts';
 import { ProjectileEntity } from '../entities/ProjectileEntity.ts';
 import { RibbonTrail } from '../effects/RibbonTrail.ts';
 import { VfxManager } from '../effects/VfxManager.ts';
-import { AudioManager, LMG_LOW_AMMO } from '../audio/AudioManager.ts';
+import { AudioManager } from '../audio/AudioManager.ts';
 import { Hud } from '../ui/Hud.ts';
 import { MatchEndOverlay } from '../ui/MatchEndOverlay.ts';
-import {
-  JoinOverlay,
-  loadSavedLook,
-  loadSavedMode,
-  type JoinSelection,
-} from '../ui/JoinOverlay.ts';
+import { JoinOverlay, loadSavedLook } from '../ui/JoinOverlay.ts';
 import { WorldRenderer } from '../map/WorldRenderer.ts';
 import { Minimap } from '../map/Minimap.ts';
 import { DEFAULT_ENVIRONMENT, EnvironmentBuilder } from '../graphics/EnvironmentBuilder.ts';
@@ -57,34 +50,24 @@ import { BuildingView } from '../building/BuildingView.ts';
 import { WeaponAttachment } from '../weapons/WeaponAttachment.ts';
 import { muzzleFlashColor, muzzleLightPeak } from '../weapons/WeaponMeshFactory.ts';
 import { WeaponJuice } from '../weapons/WeaponJuice.ts';
-import {
-  skillForPlayer,
-  normalizeSkinConfig,
-  type SkinConfig,
-} from '@arena/shared/customization/SkinConfig';
+import { skillForPlayer } from '@arena/shared/customization/SkinConfig';
 import {
   backpackDefinition,
   type BackpackDefinition,
 } from '@arena/shared/customization/BackpackConfig';
 import { BUILD_AIM_DISTANCE } from '@arena/shared/building/BuildSnapping';
-import {
-  isFriendly,
-  normalizeGameMode,
-  normalizeTeamChoice,
-  normalizeTeamId,
-  teamCss,
-  teamName,
-  type GameModeId,
-  type TeamChoice,
-} from '@arena/shared/teams/TeamConfig';
+import { isFriendly, normalizeTeamId, type GameModeId, type TeamChoice } from '@arena/shared/teams/TeamConfig';
 import { CameraController } from './CameraController.ts';
+import { resolveGameMode, resolveLook, resolveServerUrl, resolveTeam } from './StartupOptions.ts';
 import { GameLoop } from './GameLoop.ts';
 import { GameNetworkBridge } from './GameNetworkBridge.ts';
 import { GameUiBridge } from './GameUiBridge.ts';
 import { LocalMovement } from './LocalMovement.ts';
 import { WeaponViewSync } from './WeaponViewSync.ts';
 import { InputController } from './InputController.ts';
+import { RoomFlow } from './RoomFlow.ts';
 import { LootSync } from '../loot/LootSync.ts';
+import { LocalCombat } from '../weapons/LocalCombat.ts';
 import type { ChestEntity } from '../entities/ChestEntity.ts';
 import type { LootEntity } from '../entities/LootEntity.ts';
 import { NetworkManager } from './NetworkManager.ts';
@@ -457,212 +440,24 @@ export class GameApp {
       onToggleEndless: this.toggleEndless,
       onToggleFriendlyFire: this.toggleFriendlyFire,
       // "Raum verlassen": Verbindung trennen, danach steht wieder das Startmenue
-      onLeaveRoom: () => this.leaveCurrentRoom(),
+      onLeaveRoom: () => this.roomFlow.leaveCurrentRoom(),
     });
     this.hud.setHealth(PLAYER.maxHp);
 
     this.loop.start();
 
-    this.network = new NetworkManager(GameApp.resolveServerUrl());
+    this.network = new NetworkManager(resolveServerUrl());
 
     // Startmenue: Name, Charakter und Raum-Wahl (laufende Raeume oder eigener
     // Raum). `?name=` springt beim ersten Durchlauf direkt hinein.
     this.joinOverlay = new JoinOverlay({
-      initialLook: GameApp.resolveLook(loadSavedLook()),
-      initialGameMode: GameApp.resolveGameMode(),
-      initialTeam: GameApp.resolveTeam(),
+      initialLook: resolveLook(loadSavedLook()),
+      initialGameMode: resolveGameMode(),
+      initialTeam: resolveTeam(),
       getAvailableRooms: () => this.network?.getAvailableRooms() ?? Promise.resolve([]),
     });
 
-    await this.playLoop();
-  }
-
-  /**
-   * Startmenue -> Raum -> zurueck ins Startmenue.
-   *
-   * Der Zyklus laeuft, bis der Browser die Seite schliesst: "Raum verlassen"
-   * im HUD trennt die Verbindung sauber, danach steht wieder der Lobby-Browser.
-   * Auch ein Abbruch durch den Server landet hier - kein toter Bildschirm.
-   */
-  public async playLoop(): Promise<void> {
-    for (;;) {
-      const selection = await this.chooseRoom();
-      if (!selection) return;
-
-      const joined = await this.enterRoom(selection);
-      if (!joined) continue;
-
-      // Warten, bis der Raum endet: "Raum verlassen", Verbindungsabbruch oder
-      // ein Fehler - `onLeave` loest in allen Faellen dieselbe Anzeige aus.
-      await new Promise<void>((resolve) => {
-        this.endSession = resolve;
-      });
-      this.endSession = null;
-
-      this.prepareLobby();
-    }
-  }
-
-  /** Auf die Wahl im Startmenue warten (beim ersten Mal ggf. der URL-Schnellstart). */
-  public async chooseRoom(): Promise<JoinSelection | null> {
-    const urlName = new URLSearchParams(window.location.search).get('name');
-
-    if (urlName && urlName.trim().length > 0 && !this.urlQuickStartUsed) {
-      this.urlQuickStartUsed = true;
-      const savedMode = loadSavedMode();
-      return {
-        name: urlName.trim().slice(0, 16),
-        ...GameApp.resolveLook(loadSavedLook()),
-        gameMode: GameApp.resolveGameMode() ?? savedMode.gameMode,
-        team: GameApp.resolveTeam() ?? savedMode.team,
-        room: { kind: 'quick' },
-      };
-    }
-
-    this.joinOverlay?.show();
-    return (await this.joinOverlay?.waitForSelection()) ?? null;
-  }
-
-  /**
-   * Raum betreten: Schnellstart, gelisteter Raum oder eigener Raum.
-   *
-   * Schlaegt der Beitritt fehl (falsches Passwort, Server weg), steht die
-   * Meldung im Startmenue - das Menue bleibt offen, ein neuer Versuch ist
-   * jederzeit moeglich.
-   */
-  public async enterRoom(selection: JoinSelection): Promise<boolean> {
-    const network = this.network;
-    if (!network) return false;
-
-    const common = {
-      name: selection.name,
-      difficulty: GameApp.resolveDifficulty(),
-      bots: GameApp.resolveBotCount(),
-      unlockAll: GameApp.resolveUnlockAll(),
-      seed: GameApp.resolveSeed(),
-      endless: GameApp.resolveEndless(),
-      skinId: selection.skinId,
-      accentColor: selection.accentColor,
-      backpackId: selection.backpackId,
-      team: selection.team,
-    };
-
-    try {
-      if (selection.room.kind === 'create') {
-        // Eigener Raum: Name, Modus, Rundenart, Friendly Fire und Passwort
-        await network.createRoom({
-          ...common,
-          roomName: selection.room.roomName,
-          gameMode: selection.room.gameMode,
-          endless: selection.room.endless || GameApp.resolveEndless() === true,
-          friendlyFire: selection.room.friendlyFire,
-          password: selection.room.password,
-        });
-      } else if (selection.room.kind === 'join') {
-        // Gelisteter Raum - ein Passwort geht nur mit, wenn eines noetig ist
-        await network.joinRoom(selection.room.roomId, {
-          ...common,
-          gameMode: selection.gameMode,
-          password: selection.room.password,
-        });
-      } else {
-        // Schnellstart: findet einen offenen Raum oder oeffnet einen
-        await network.connect(
-          selection.name,
-          GameApp.resolveDifficulty(),
-          GameApp.resolveBotCount(),
-          GameApp.resolveUnlockAll(),
-          GameApp.resolveSeed(),
-          GameApp.resolveEndless(),
-          {
-            skinId: selection.skinId,
-            accentColor: selection.accentColor,
-            backpackId: selection.backpackId,
-          },
-          {
-            gameMode: selection.gameMode,
-            team: selection.team,
-          }
-        );
-      }
-    } catch (error) {
-      console.error('Verbindung fehlgeschlagen:', error);
-      this.hud.setConnected(false);
-      this.hud.setStatus('Verbindung fehlgeschlagen');
-      this.joinOverlay?.show();
-      this.joinOverlay?.showError(GameApp.joinErrorMessage(error));
-      return false;
-    }
-
-    this.joinOverlay?.hide();
-
-    // Eigene Wahl merken: der Raum kann bereits mit einem anderen Modus laufen.
-    this.joinChoice = { gameMode: selection.gameMode, team: selection.team };
-    this.joinNoticeShown = false;
-    // Der vorige Raum hatte seine eigene Karte - auch bei gleichem Seed wird
-    // die Welt neu aufgebaut (`ensureWorld`).
-    this.worldSeed = -1;
-
-    this.hud.setConnected(true);
-    this.hud.setStatus('bereit - First Person (V wechselt)');
-
-    // `?bots=` wirkt auch beim Beitritt in einen bestehenden Raum: der Server
-    // legt fehlende Bots nach bzw. nimmt ueberzaehlige heraus.
-    const requestedBots = GameApp.resolveBotCount();
-    if (requestedBots !== undefined) network.sendSetBots(requestedBots);
-
-    // `?endless=1` wirkt auch beim Beitritt in einen bestehenden Raum
-    if (GameApp.resolveEndless()) network.sendSetEndless(true);
-
-    this.hookRoom();
-    return true;
-  }
-
-  /**
-   * Nach dem Verlassen eines Raums: zurueck ins Startmenue.
-   *
-   * Die alte Welt bleibt als Standbild hinter dem Menue stehen; der naechste
-   * Raum baut ueber seinen Welt-Seed alles neu auf (`worldSeed = -1`).
-   */
-  public prepareLobby(): void {
-    this.matchOverlay.hide();
-    this.hud.hideDeath();
-    this.hud.hideOverlay();
-    this.hud.setConnected(false);
-    this.hud.setStatus('nicht verbunden');
-    this.worldSeed = -1;
-    this.joinOverlay?.show();
-  }
-
-  /**
-   * "Raum verlassen" im HUD: Verbindung sauber trennen.
-   *
-   * `leave(true)` meldet den Abschied an den Server (kein Reconnect-Fenster);
-   * die Ankunft im Startmenue erledigt `onLeave` -> `playLoop`.
-   */
-  public leaveCurrentRoom(): void {
-    if (!this.network?.connected) return;
-    this.hud.setStatus('Raum wird verlassen ...');
-    // Maus freigeben, damit das Startmenue bedienbar ist
-    if (document.pointerLockElement) document.exitPointerLock();
-    this.network.disconnect();
-  }
-
-  /** Lesbare Meldung fuer ein abgelehntes Passwort bzw. einen Join-Fehler. */
-  public static joinErrorMessage(error: unknown): string {
-    const code = (error as { code?: number } | null)?.code;
-    const message = (error as { message?: string } | null)?.message ?? '';
-
-    if (code === 4001 || /passwort/i.test(message)) {
-      return 'Passwort falsch - bitte erneut versuchen.';
-    }
-    if (/full|maxClients|invalid_room_id/i.test(message)) {
-      return 'Der Raum ist voll oder existiert nicht mehr.';
-    }
-    if (/ECONNREFUSED|Failed to fetch|NetworkError|network/i.test(message)) {
-      return `Server nicht erreichbar - läuft Colyseus auf Port ${NETWORK.port}?`;
-    }
-    return message.length > 0 ? message : 'Beitritt fehlgeschlagen.';
+    await this.roomFlow.playLoop();
   }
 
   /**
@@ -708,7 +503,7 @@ export class GameApp {
     const players: Player[] = [];
 
     // Laeuft der Raum anders als gewaehlt, einmal deutlich sagen.
-    this.announceRoomMode(state);
+    this.roomFlow.announceRoomMode(state);
 
     // Wind der hohen Grasbueschel weiterdrehen (ein gemeinsamer Uniform-Wert)
     this.foliageBuilder?.update(delta);
@@ -794,7 +589,7 @@ export class GameApp {
     this.weaponViewSync.updateScope();
     this.weaponViewSync.updateMountState();
     if (hudDue) this.ui.updateActionBar();
-    this.updateTrigger(delta);
+    this.localCombat.updateTrigger(delta);
     this.viewWeapon.update(delta);
 
     // Ende einer langen MG-Salve: leichter Pulverdampf an der Laufspitze
@@ -869,40 +664,6 @@ export class GameApp {
       const secondsLeft = Math.max(0, (player.respawnAt - Date.now()) / 1000);
       this.hud.showDeath(secondsLeft);
     }
-  }
-
-  /**
-   * Hinweis, wenn der laufende Raum einen anderen Modus hat als die eigene Wahl.
-   *
-   * Ein Raum hat genau **einen** Modus: der erste Beitritt legt ihn fest
-   * (`joinOrCreate`). Wer spaeter mit einer anderen Wahl dazukommt, spielt
-   * trotzdem den Modus des Raums - das soll nicht stillschweigend passieren.
-   * Der Hinweis kommt genau einmal pro Verbindung, direkt nach dem ersten
-   * Zustand mit der eigenen Figur.
-   */
-  public announceRoomMode(state: GameState): void {
-    if (this.joinNoticeShown || !this.joinChoice) return;
-
-    const me = state.players.get(this.network?.sessionId ?? '');
-    if (!me) return;
-    this.joinNoticeShown = true;
-
-    const roomMode: GameModeId = state.gameMode === 'team' ? 'team' : 'ffa';
-    if (roomMode === this.joinChoice.gameMode) return;
-
-    if (roomMode === 'team') {
-      const team = normalizeTeamId(me.team);
-      this.hud.showPickup(`Raum: ${teamName(team)}`, teamCss(team));
-      this.hud.setStatus(
-        `Dieser Raum läuft im Teammodus - du bist ${teamName(team)}.`
-      );
-      return;
-    }
-
-    this.hud.showPickup('Raum: Jeder gegen jeden', '#9ca3af');
-    this.hud.setStatus(
-      'Dieser Raum läuft im Modus Jeder gegen jeden - die Team-Wahl gilt erst in einem neuen Raum.'
-    );
   }
 
   /**
@@ -1051,104 +812,6 @@ export class GameApp {
     });
   }
 
-  public shoot = (): void => {
-    const network = this.network;
-    if (!network) return;
-
-    const me = network.state?.players.get(network.sessionId);
-    if (!me || !me.alive) return;
-    // Siegerehrung: Waffen schweigen bis zur neuen Welt.
-    if (network.state?.matchPhase === 'ended') return;
-    // Leere Hand (alle Waffen abgelegt): kein Schuss, kein Muendungsfeuer
-    if (!isWeaponId(me.currentWeaponId)) return;
-
-    // Feuerrate kommt aus der Waffenkonfiguration (der Server prueft zusaetzlich)
-    const weaponId: WeaponId = isWeaponId(me.currentWeaponId) ? me.currentWeaponId : DEFAULT_WEAPON_ID;
-    const stats = getWeaponStats(weaponId);
-
-    const now = performance.now();
-    const lastShot = this.lastShotAt.get(weaponId) ?? 0;
-    if (now - lastShot < stats.fireRateMs) return;
-    this.lastShotAt.set(weaponId, now);
-
-    const cameraDirection = new THREE.Vector3();
-    this.camera.getWorldDirection(cameraDirection);
-
-    const origin = new THREE.Vector3(
-      this.position.x,
-      this.position.y + (this.firstPerson ? CAMERA.firstPerson.eyeHeight : PLAYER.eyeHeight),
-      this.position.z
-    );
-    const aimPoint = this.camera.position.clone().add(cameraDirection.multiplyScalar(70));
-    const direction = aimPoint.sub(origin).normalize();
-
-    const needsReload =
-      !stats.infiniteAmmo && me.ammo <= 0;
-
-    // Der Server entscheidet, ob die Sniper mit Hüftschuss-Streuung fliegt
-    network.sendShoot(origin, direction, this.scoped);
-
-    // Leeres Magazin: Der Server startet das Nachladen oder meldet einen
-    // Trockenklick - kein Schussgeräusch, kein Mündungsfeuer.
-    if (needsReload) return;
-
-    this.camera3d.onShot(weaponId, stats.recoilKick, this.recoilMultiplier(weaponId));
-    this.juice.onShot(weaponId);
-    // MG: die letzten Patronen bekommen ein helleres Gurt-Klappern dazu
-    this.audio.shot(weaponId, {
-      lowAmmo: weaponId === 'lmg' && me.ammo <= LMG_LOW_AMMO,
-    });
-    this.flashMuzzle(weaponId);
-  };
-
-  /**
-   * Rueckstoss-Multiplikator: das LMG liegt mit Zweibein deutlich ruhiger
-   * (-65 %). Ausgepowerte schwere Waffen schlagen dagegen staerker zurueck.
-   */
-  public recoilMultiplier(weaponId: WeaponId): number {
-    const supported = this.isProne || this.weaponMounted;
-    const me = this.network?.state?.players.get(this.network?.sessionId ?? '');
-    if (weaponId === 'lmg' && supported) return WEAPON_MOUNT.recoilMultiplier;
-    if (isHeavyWeapon(weaponId) && !supported && isExhausted(me?.endurance ?? 100)) {
-      return WEAPON_MOUNT.exhaustedSpreadMultiplier * 0.7;
-    }
-    return 1;
-  }
-
-  /**
-   * Muendungsfeuer und Lichtblitz am Lauf.
-   *
-   * In der Egoansicht sitzt das Modell an der Kamera, in der third-Person-
-   * Ansicht an der eigenen Figur - beide werden bedient, sichtbar ist immer
-   * nur eines.
-   */
-  public flashMuzzle(weaponId: WeaponId): void {
-    // Nur das sichtbare Modell animieren: in der Egoansicht das Kamera-Modell,
-    // in der third-Person-Ansicht das Modell an der eigenen Figur. Beide
-    // gleichzeitig zu triggern erzeugte ein zweites Muendungsfeuer im Bild.
-    const attachment = this.firstPerson
-      ? this.viewWeapon
-      : this.localEntity?.weapon ?? this.viewWeapon;
-
-    attachment.onShot();
-    if (getWeaponStats(weaponId).melee) return;
-    const point = attachment.muzzleWorldPosition(new THREE.Vector3());
-
-    // MG: sternfoermiges Feuer am Modell, dazu Gasblitze und warmes Licht
-    if (weaponId === 'lmg') {
-      const direction = new THREE.Vector3();
-      this.camera.getWorldDirection(direction);
-      this.vfx.lmgMuzzleBlast(point, direction);
-      return;
-    }
-
-    this.vfx.muzzleFlash(point, muzzleFlashColor(weaponId), muzzleLightPeak(weaponId));
-  }
-
-  public reload = (): void => {
-    this.network?.sendReload();
-  };
-
   /**
    * Rechtsklick gedrueckt: **nur** die Vorschau aufziehen.
    *
@@ -1291,12 +954,12 @@ export class GameApp {
   public primaryAction = (): void => {
     // Erste echte Nutzer-Geste: AudioContext aufwecken
     this.audio.ensure();
-    this.shoot();
+    this.localCombat.shoot();
   };
 
   /** R: nachladen - Bauen hat keine Tasten mehr. */
   public secondaryAction = (): void => {
-    this.reload();
+    this.localCombat.reload();
   };
 
   public selectSlot = (index: number): void => {
@@ -1348,58 +1011,6 @@ export class GameApp {
 
   public currentWeaponStats(): WeaponStats {
     return getWeaponStats(this.currentWeaponId());
-  }
-
-  /**
-   * Dauerfeuer und Minigun-Anlauf.
-   *
-   * Bei automatischen Waffen wird im Feuerrhythmus geschossen, solange der
-   * Abzug gehalten ist. Das Laufbuendel dreht sichtbar hoch; wann wirklich ein
-   * Schuss faellt (Anlaufzeit, Munition, Feuerrate), entscheidet der Server.
-   */
-  public updateTrigger(delta: number): void {
-    const network = this.network;
-    const me = network?.state?.players.get(network.sessionId ?? '');
-    if (!me || !me.alive) {
-      if (this.spinHeld) {
-        this.spinHeld = false;
-        network?.sendSpin(false);
-      }
-      return;
-    }
-
-    const stats = this.currentWeaponStats();
-    // Linksklick feuert immer - auch waehrend rechts gebaut wird
-    const trigger = Boolean(this.input?.triggerHeld);
-
-    // Shift waermt die Minigun vor (Rechtsklick baut jetzt immer)
-    const preSpin = stats.spinUpMs > 0 && Boolean(this.input?.aiming);
-
-    if (preSpin !== this.spinHeld) {
-      this.spinHeld = preSpin;
-      network?.sendSpin(preSpin);
-    }
-
-    const spinning = trigger || preSpin;
-
-    if (stats.spinUpMs > 0) {
-      const targetSpeed = spinning ? 30 : 0;
-      this.spinSpeed += (targetSpeed - this.spinSpeed) * Math.min(1, delta * 9);
-    } else {
-      this.spinSpeed *= Math.exp(-10 * delta);
-      if (this.spinSpeed < 0.2) this.spinSpeed = 0;
-    }
-
-    this.spinAngle += this.spinSpeed * delta;
-    this.viewWeapon.setSpin(this.spinAngle);
-
-    // Motordrehzahl: proportional zur Spin-Geschwindigkeit
-    const motorActive =
-      this.currentWeaponId() === 'minigun' && (trigger || preSpin) && !me.isOverheated;
-    this.audio.setMotor(Math.min(1, this.spinSpeed / 30), motorActive);
-
-    if (!trigger || !stats.automatic) return;
-    this.shoot();
   }
 
   /** Rucksack des eigenen Spielers (aus dem Zustand, sonst Standard). */
@@ -1592,95 +1203,12 @@ export class GameApp {
     this.compass.resize();
   };
 
-  public static resolveDifficulty(): BotDifficultyId {
-    const configured = new URLSearchParams(window.location.search).get('difficulty');
-    return isBotDifficultyId(configured) ? configured : DEFAULT_DIFFICULTY;
-  }
-
   /** Winkel auf -PI..PI normieren (yaw springt sonst beim Uebergang). */
   public static wrapAngle(angle: number): number {
     return Math.atan2(Math.sin(angle), Math.cos(angle));
   }
 
   /** Botzahl aus der URL (?bots=0 fuer Tests ohne KI). */
-  public static resolveBotCount(): number | undefined {
-    const configured = new URLSearchParams(window.location.search).get('bots');
-    if (configured === null) return undefined;
-
-    const parsed = Number(configured);
-    return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : undefined;
-  }
-
-  /** Nur fuer automatisierte Pruefungen: ?unlock=1 gibt alle Waffen frei. */
-  public static resolveUnlockAll(): boolean | undefined {
-    const configured = new URLSearchParams(window.location.search).get('unlock');
-    if (configured === null) return undefined;
-    return configured === '1' || configured === 'true';
-  }
-
-  /** Feste Karte: ?seed=12345 (sonst wuerfelt der Server). */
-  public static resolveSeed(): number | undefined {
-    const configured = new URLSearchParams(window.location.search).get('seed');
-    if (configured === null) return undefined;
-
-    const parsed = Number(configured);
-    return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : undefined;
-  }
-
-  /**
-   * Endlosmodus aus der URL: `?endless=1` (auch `?round=endless`).
-   *
-   * Ohne Angabe bleibt der normale Rundentimer von vier Minuten.
-   */
-  public static resolveEndless(): boolean {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('round') === 'endless') return true;
-
-    const configured = params.get('endless');
-    return configured === '1' || configured === 'true';
-  }
-
-  /**
-   * Look aus der URL: ?skin=cyber&accent=yellow&pack=none.
-   * Ohne Angabe bleibt der gespeicherte Look (localStorage) stehen.
-   */
-  public static resolveLook(saved: SkinConfig): SkinConfig {
-    const params = new URLSearchParams(window.location.search);
-    return normalizeSkinConfig({
-      skinId: params.get('skin') ?? saved.skinId,
-      accentColor: params.get('accent') ?? saved.accentColor,
-      backpackId: params.get('pack') ?? saved.backpackId,
-    });
-  }
-
-  /**
-   * Spielmodus aus der URL: ?mode=team (auch ?mode=ffa).
-   * Ohne Angabe bleibt die Wahl aus dem Startmenue (localStorage).
-   */
-  public static resolveGameMode(): GameModeId | undefined {
-    const configured = new URLSearchParams(window.location.search).get('mode');
-    if (configured === null) return undefined;
-    return normalizeGameMode(configured);
-  }
-
-  /** Team-Wahl aus der URL: ?team=blue|red|auto. */
-  public static resolveTeam(): TeamChoice | undefined {
-    const configured = new URLSearchParams(window.location.search).get('team');
-    if (configured === null) return undefined;
-    return normalizeTeamChoice(configured);
-  }
-
-  public static resolveServerUrl(): string {
-    const configured = import.meta.env.VITE_SERVER_URL as string | undefined;
-    if (configured) return configured;
-
-    // Test- und Sonderbetrieb: ?server=ws://127.0.0.1:2568
-    const fromQuery = new URLSearchParams(window.location.search).get('server');
-    if (fromQuery && /^wss?:\/\//.test(fromQuery)) return fromQuery;
-
-    const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
-    return `${protocol}://${window.location.hostname}:${NETWORK.port}`;
-  }
 
   /**
    * Alles, was der Frame ins HUD schreibt (Punkte, Karten, Overlays).
@@ -1697,6 +1225,9 @@ export class GameApp {
 
   public readonly lootSync = new LootSync(this);
 
-  private readonly worldSetup = new WorldSetup(this);
+  public readonly worldSetup = new WorldSetup(this);
+
+  private readonly roomFlow = new RoomFlow(this);
+  private readonly localCombat = new LocalCombat(this);
 
 }
