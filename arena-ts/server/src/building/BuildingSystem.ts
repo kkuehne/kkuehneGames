@@ -211,6 +211,8 @@ export class BuildingSystem {
     // nimmt eine Etage tiefer an und haengt mit der hohen Kante an der Ebene
     // des Spielers (runterbauen vom Turm oder von der Mauer).
     const feetY = aim ? (descend ? aim.feetY - GRID_SIZE : aim.feetY) : undefined;
+    // `placementBaseY` traegt auch den Anker einer Abwaerts-Rampe an einer
+    // statischen Kante; als `baseY` am Bauteil erben Folgeteile ihn.
     const baseY =
       placementBaseY ?? this.baseOffsetAt(gridX, gridZ, gridY, request.type, rotationY, feetY);
 

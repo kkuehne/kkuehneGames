@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 
 const { PieceBatch } = await import('../client/src/building/PieceBatch.ts');
-const { BUILD_PIECE_SNAP_MS, getPieceConfig, gridBase, gridCenter } = await import(
+const { BUILD_FOUNDATION, BUILD_PIECE_SNAP_MS, getPieceConfig, gridBase, gridCenter } = await import(
   '../shared/building/BuildingConfig.ts'
 );
 
@@ -64,9 +64,12 @@ check(
   'Bauteil sitzt auf seiner Rasterzelle',
   Math.abs(position.x - gridCenter(0)) < 1e-4 &&
     Math.abs(position.z - gridCenter(0)) < 1e-4 &&
-    // Die Instanz ist das Mesh, nicht die Gruppe: es sitzt um die halbe
-    // Wandhoehe ueber dem Boden.
-    Math.abs(position.y - (gridBase(0) + getPieceConfig('wall').height / 2)) < 1e-4,
+    // Die Instanz ist das Mesh, nicht die Gruppe: Fundament liegt unter,
+    // die Oberkante sitzt auf der Wandhoehe.
+    Math.abs(
+      position.y -
+        (gridBase(0) + (getPieceConfig('wall').height - BUILD_FOUNDATION.wall) / 2)
+    ) < 1e-4,
   `(${position.x.toFixed(2)}, ${position.y.toFixed(2)}, ${position.z.toFixed(2)})`
 );
 
@@ -99,7 +102,8 @@ check(
 const floorMatrix = new THREE.Matrix4();
 floors.getMatrixAt(0, floorMatrix);
 const floorPosition = new THREE.Vector3().setFromMatrixPosition(floorMatrix);
-const floorTop = floorPosition.y + (getPieceConfig('floor').height - 0.05) / 2;
+const floorTop =
+  floorPosition.y + (getPieceConfig('floor').height + BUILD_FOUNDATION.floor) / 2;
 check(
   'Bodenoberkante bleibt auf der Kollision',
   Math.abs(floorTop - getPieceConfig('floor').height) < 1e-4,

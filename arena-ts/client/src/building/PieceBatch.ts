@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 import {
+  BUILD_FOUNDATION,
   BUILD_PIECE_SNAP_MS,
   GRID_SIZE,
   getPieceConfig,
@@ -54,24 +55,22 @@ interface Pool {
 /** Wie viele Teile ein Pott ohne Neuaufbau fasst. */
 const INITIAL_CAPACITY = 32;
 
-/** Bodenplatten 5 cm über dem Terrain und 5 cm dünner (Oberkante bleibt). */
-const FLOOR_LIFT = 0.05;
-
 /** Lokale Lage des Meshes in der Bauteil-Gruppe (wie `pieceMesh.ts`). */
 function localMatrix(type: BuildPieceType): THREE.Matrix4 {
   const matrix = new THREE.Matrix4();
   if (type === 'ramp') matrix.makeRotationX(Math.PI / 4);
-  const height = getPieceConfig(type).height - (type === 'floor' ? FLOOR_LIFT : 0);
-  matrix.setPosition(0, height / 2, 0);
+  const height = getPieceConfig(type).height;
+  // Das Fundament reicht unter die Standflaeche; die Oberkante bleibt oben.
+  const foundation = BUILD_FOUNDATION[type];
+  matrix.setPosition(0, (height - foundation) / 2, 0);
   return matrix;
 }
 
 function geometryFor(type: BuildPieceType): THREE.BufferGeometry {
   const config = getPieceConfig(type);
-  if (type === 'wall') return new THREE.BoxGeometry(config.width, config.height, config.depth);
-  if (type === 'floor') {
-    return new THREE.BoxGeometry(GRID_SIZE, config.height - FLOOR_LIFT, GRID_SIZE);
-  }
+  const height = config.height + BUILD_FOUNDATION[type];
+  if (type === 'wall') return new THREE.BoxGeometry(config.width, height, config.depth);
+  if (type === 'floor') return new THREE.BoxGeometry(GRID_SIZE, height, GRID_SIZE);
   // Rampe: duenne Platte, um 45 Grad gekippt - steigt zur -Z-Kante an
   return new THREE.BoxGeometry(GRID_SIZE, 0.3, GRID_SIZE * Math.SQRT2);
 }
@@ -135,11 +134,7 @@ export class PieceBatch {
       stage,
       // Bodenplatten 5 cm über die Geländekante heben: sonst z-fighten sie
       // mit dem Terrain und flimmern aus der Distanz.
-      position: new THREE.Vector3(
-        gridCenter(gridX),
-        gridBase(gridY) + baseY + (type === 'floor' ? FLOOR_LIFT : 0),
-        gridCenter(gridZ)
-      ),
+      position: new THREE.Vector3(gridCenter(gridX), gridBase(gridY) + baseY, gridCenter(gridZ)),
       rotationY: (normalizeRotation(rotationY) * Math.PI) / 180,
       scale: 0.82,
       spawnedAt: now,

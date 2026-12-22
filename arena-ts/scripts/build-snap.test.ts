@@ -155,6 +155,80 @@ console.log('');
 }
 
 console.log('');
+console.log('Bau-Snapping: Abwaerts-Rampe an ungerader statischer Kante');
+console.log('');
+
+{
+  // Statische Decks/Kartenkanten liegen nicht auf 4-m-Vielfachen. Die Rampe
+  // muss ihre Oberkante auf die Standhoehe (auf 0,25 m gerundet) setzen.
+  const feetY = 14.3;
+  const anchor = computeBuildPlacement({
+    type: 'ramp',
+    aim: aim(feetY, -40),
+    pieceAt: () => null,
+    groundY: () => 0,
+  });
+
+  check('Anker-Etage ist 2', anchor.gridY === 2, String(anchor.gridY));
+  check('Anker-Rampe fuehrt nach unten', anchor.descend === true && anchor.rampDown === true);
+  check('Oberkante sitzt auf 14,25 m', near(anchor.top, 14.25), anchor.top.toFixed(2));
+  check('Unterkante liegt 4 m darunter', near(anchor.bottom, 10.25), anchor.bottom.toFixed(2));
+  check('Offset steht als baseY am Bauteil', near(anchor.baseY, 2.25), anchor.baseY.toFixed(2));
+  check('anchorY ist die gerundete Standhoehe', anchor.anchorY === 14.25, String(anchor.anchorY));
+
+  // Folgerampe: erbt den Offset und schliesst Kante an Kante an.
+  const first: PlacementPiece = {
+    type: 'ramp',
+    gridY: anchor.gridY,
+    rotationY: anchor.rotationY,
+    baseY: anchor.baseY,
+  };
+  const next = computeBuildPlacement({
+    type: 'ramp',
+    aim: aim(12.3, -40, 0, -4),
+    pieceAt: (x, y, z) => (x === 0 && z === -1 && y === 2 ? first : null),
+    groundY: () => 0,
+  });
+
+  check('Folgerampe liegt eine Etage tiefer', next.gridY === 1, String(next.gridY));
+  check('Folgerampe erbt den Offset', near(next.baseY, 2.25), next.baseY.toFixed(2));
+  check('ihre Oberkante dockt an die erste an', near(next.top, 10.25), next.top.toFixed(2));
+
+  // Bodenplatte am Rampenfuss: Oberkante buendig an der Rampenunterkante.
+  const second: PlacementPiece = {
+    type: 'ramp',
+    gridY: next.gridY,
+    rotationY: next.rotationY,
+    baseY: next.baseY,
+  };
+  const landing = computeBuildPlacement({
+    type: 'floor',
+    aim: aim(6.3, -40, 0, -8),
+    pieceAt: (x, y, z) => (x === 0 && z === -2 && y === 1 ? second : null),
+    groundY: () => 0,
+  });
+
+  check('Boden am Fuss erbt den Offset', near(landing.baseY, 1.95), landing.baseY.toFixed(2));
+  check('Bodenoberkante ist buendig', near(landing.top, 6.25), landing.top.toFixed(2));
+
+  // Auch der Server muss den Offset am Bauteil speichern.
+  const system = new BuildingSystem();
+  const placed = system.place('tester', {
+    type: 'ramp',
+    gridX: 0,
+    gridY: 0,
+    gridZ: 0,
+    aim: aim(feetY, -40),
+  });
+  check('Server platziert die Anker-Rampe', placed.ok === true && Boolean(placed.piece));
+  check(
+    'Server speichert den Hoehen-Offset',
+    placed.piece !== undefined && near(placed.piece.baseY, 2.25),
+    placed.piece?.baseY.toFixed(2)
+  );
+}
+
+console.log('');
 console.log('Bau-Snapping: Rampen-Kette (aufwaerts 0-1-2, abwaerts 3-2-1)');
 console.log('');
 

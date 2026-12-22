@@ -22,6 +22,7 @@
  */
 
 import {
+  FLOOR_THICKNESS,
   GRID_HEIGHT,
   GRID_SIZE,
   getPieceConfig,
@@ -74,6 +75,12 @@ export interface BuildPlacement {
   bottom: number;
   /** Oberkante in Weltkoordinaten */
   top: number;
+  /**
+   * Bei einer Abwaerts-Rampe an einer statischen Kante: die angesteuerte
+   * Oberkante in Weltkoordinaten (auf 0,25 m gerundet). Sie wird als `baseY`
+   * am Bauteil gespeichert und an Folgeteile vererbt.
+   */
+  anchorY?: number;
   /** true = haengt eine Etage tiefer (Abwaerts-Rampe an der Kante) */
   descend: boolean;
   /** true = Rampe fuehrt nach unten */
@@ -119,12 +126,20 @@ export function computeBuildPlacement(input: BuildPlacementInput): BuildPlacemen
   const gridX = feetCellX + step.x;
   const gridZ = feetCellZ + step.z;
 
+  // Standhoehe des Zielfeldes und die tatsaechliche Spielebene. Beides wird
+  // schon hier gebraucht: eine Abwaerts-Rampe an einer statischen Kante
+  // richtet sich nach der Standhoehe, nicht nach der Etagenbasis.
+  const ground = input.groundY ? input.groundY(gridX, gridZ) : 0;
+  const stand = Math.max(ground, aim.feetY);
+
   const under = pieceUnderFeet(input, feetCellX, feetCellZ, feetLevel);
 
   let gridY: number;
   let rotationY: number;
   let descend = false;
   let rampDown = false;
+  /** Nur bei einer Abwaerts-Rampe ohne gebautes Teil unter den Fuessen. */
+  let anchorY: number | undefined;
 
   if (type === 'floor') {
     if (under?.type === 'ramp') {
@@ -148,8 +163,15 @@ export function computeBuildPlacement(input: BuildPlacementInput): BuildPlacemen
       rotationY = lookingDown ? rampDownRotation(yaw) : rampUpRotation(yaw);
       descend = lookingDown;
     } else {
-      // Freies Gelaende: eigene Etage hinauf, eine Etage tiefer hinunter
-      gridY = lookingDown ? feetLevel - 1 : feetLevel;
+      // Freies Gelaende oder statische Kante: hinauf auf die eigene Etage.
+      // Hinunter richtet sich die Oberkante exakt an der Standhoehe aus -
+      // statische Decks und Kartenkanten liegen selten auf einem 4-m-Vielfachen.
+      if (lookingDown) {
+        anchorY = Math.round(aim.feetY * 4) / 4;
+        gridY = Math.floor((anchorY - GRID_HEIGHT) / GRID_HEIGHT);
+      } else {
+        gridY = feetLevel;
+      }
       rotationY = lookingDown ? rampDownRotation(yaw) : rampUpRotation(yaw);
       descend = lookingDown;
     }
@@ -164,18 +186,28 @@ export function computeBuildPlacement(input: BuildPlacementInput): BuildPlacemen
     gridY = 0;
     descend = false;
     rampDown = false;
+    anchorY = undefined;
   }
 
   // Standhoehe: vom Bauteil unter mir uebernehmen (exakte Reihen), sonst aus
-  // Gelaende bzw. Spielebene.
-  const ground = input.groundY ? input.groundY(gridX, gridZ) : 0;
-  const stand = Math.max(ground, aim.feetY);
-  const baseY = under
-    ? under.baseY
-    : Math.max(0, Math.round((stand - gridBase(gridY)) * 1000) / 1000);
+  // Gelaende bzw. Spielebene. Bei der verankerten Abwaerts-Rampe kommt der
+  // Offset aus dem Anker; er landet als `baseY` am Bauteil und wird damit
+  // automatisch an jede weitere Rampe/Bodenplatte vererbt.
+  let baseY: number;
+  if (anchorY !== undefined) {
+    baseY = Math.round((anchorY - GRID_HEIGHT - gridBase(gridY)) * 1000) / 1000;
+    baseY = Math.max(0, Math.min(GRID_HEIGHT - 0.001, baseY));
+  } else if (under?.type === 'ramp' && type === 'floor' && lookingDown) {
+    // Boden am Rampenfuss: Oberkante buendig an der Rampenunterkante.
+    baseY = Math.max(0, Math.round((under.baseY - FLOOR_THICKNESS) * 1000) / 1000);
+  } else if (under) {
+    baseY = under.baseY;
+  } else {
+    baseY = Math.max(0, Math.round((stand - gridBase(gridY)) * 1000) / 1000);
+  }
 
   const bottom = gridBase(gridY) + baseY;
-  const top = bottom + (type === 'ramp' ? GRID_HEIGHT : getPieceConfig(type).height);
+  const top = anchorY ?? bottom + (type === 'ramp' ? GRID_HEIGHT : getPieceConfig(type).height);
 
   return {
     type,
@@ -186,6 +218,7 @@ export function computeBuildPlacement(input: BuildPlacementInput): BuildPlacemen
     baseY,
     bottom,
     top,
+    ...(anchorY !== undefined ? { anchorY } : {}),
     descend,
     rampDown,
     insideArena: isGridInsideArena(gridX, gridY, gridZ),

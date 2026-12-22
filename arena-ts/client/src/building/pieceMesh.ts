@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 import {
+  BUILD_FOUNDATION,
   GRID_SIZE,
   getPieceConfig,
   gridBase,
@@ -27,18 +28,19 @@ export function createPieceGroup(
 
   group.position.set(
     gridCenter(gridX),
-    gridBase(gridY) + baseY + (type === 'floor' ? 0.05 : 0),
+    gridBase(gridY) + baseY,
     gridCenter(gridZ)
   );
   group.rotation.y = (normalizeRotation(rotationY) * Math.PI) / 180;
 
   let geometry: THREE.BufferGeometry;
-  // Bodenplatten liegen 5 cm hoeher und sind 5 cm duenner - die Oberkante
-  // bleibt auf der Kollision, die Unterseite z-fightet nicht mit dem Terrain.
-  const height = config.height - (type === 'floor' ? 0.05 : 0);
+  // Fundament reicht unter die Standflaeche: keine Fuge an Gelände- und
+  // Gebaeudekanten, die Oberkante bleibt exakt auf der Kollision.
+  const foundation = BUILD_FOUNDATION[type];
+  const height = config.height + foundation;
 
   if (type === 'wall') {
-    geometry = new THREE.BoxGeometry(config.width, config.height, config.depth);
+    geometry = new THREE.BoxGeometry(config.width, height, config.depth);
   } else if (type === 'floor') {
     geometry = new THREE.BoxGeometry(GRID_SIZE, height, GRID_SIZE);
   } else {
@@ -49,9 +51,9 @@ export function createPieceGroup(
   const mesh = new THREE.Mesh(geometry);
 
   if (type === 'wall') {
-    mesh.position.y = config.height / 2;
+    mesh.position.y = (config.height - foundation) / 2;
   } else if (type === 'floor') {
-    mesh.position.y = height / 2;
+    mesh.position.y = (config.height - foundation) / 2;
   } else {
     mesh.position.y = config.height / 2;
     mesh.rotation.x = Math.PI / 4;

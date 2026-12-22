@@ -115,6 +115,19 @@ export const BUILD_PIECES: Readonly<Record<BuildPieceType, BuildPieceConfig>> = 
  * Die zuletzt gewaehlte Art bleibt gespeichert (siehe `BuildController`), der
  * naechste Rechtsklick baut sie sofort.
  */
+/**
+ * Sichtbares Fundament je Bauteil (Meter unter der Standflaeche).
+ *
+ * Nur der Client nutzt den Wert: Wand und Boden reichen damit in Gelände und
+ * feste Gebaeudekanten hinein, statt an der Aussenkante eine Fuge zu zeigen.
+ * Die Kollisionshoehe bleibt unveraendert (Oberkante = Config-Hoehe).
+ */
+export const BUILD_FOUNDATION: Readonly<Record<BuildPieceType, number>> = {
+  wall: 0.35,
+  floor: 0.3,
+  ramp: 0,
+};
+
 export const BUILD_ORDER: readonly BuildPieceType[] = ['wall', 'floor', 'ramp'];
 
 export const MAX_PIECES = 240;
