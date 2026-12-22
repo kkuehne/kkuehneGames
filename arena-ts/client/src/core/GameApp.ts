@@ -6,7 +6,6 @@ import {
   TURBO_BUILD_INTERVAL_MS,
   getPieceConfig,
   gridBase,
-  gridCenter,
   groundLevelBase,
   isBuildPieceType,
   type BuildPieceType,
@@ -39,7 +38,7 @@ import { generateOpenWorld, type OpenWorld } from '@arena/shared/world/WorldGene
 import { FoliageBuilder } from '../graphics/FoliageBuilder.ts';
 import { ChunkManager } from '../world/ChunkManager.ts';
 import { BarrelView } from '../entities/BarrelView.ts';
-import { CompassHUD, type CompassMarker } from '../ui/CompassHUD.ts';
+import { CompassHUD } from '../ui/CompassHUD.ts';
 import {
   DEFAULT_WEAPON_ID,
   getWeaponStats,
@@ -50,7 +49,6 @@ import {
 } from '@arena/shared/weapons/WeaponTypes';
 import {
   DEFAULT_DIFFICULTY,
-  getBotDifficulty,
   isBotDifficultyId,
   nextDifficultyId,
   type BotDifficultyId,
@@ -63,7 +61,7 @@ import { ChestEntity } from '../entities/ChestEntity.ts';
 import { RibbonTrail } from '../effects/RibbonTrail.ts';
 import { VfxManager } from '../effects/VfxManager.ts';
 import { AudioManager, LMG_LOW_AMMO } from '../audio/AudioManager.ts';
-import { Hud, type ActionHint } from '../ui/Hud.ts';
+import { Hud } from '../ui/Hud.ts';
 import { MatchEndOverlay } from '../ui/MatchEndOverlay.ts';
 import {
   JoinOverlay,
@@ -72,7 +70,7 @@ import {
   type JoinSelection,
 } from '../ui/JoinOverlay.ts';
 import { WorldRenderer } from '../map/WorldRenderer.ts';
-import { Minimap, type MinimapPlayer } from '../map/Minimap.ts';
+import { Minimap } from '../map/Minimap.ts';
 import { DEFAULT_ENVIRONMENT, EnvironmentBuilder } from '../graphics/EnvironmentBuilder.ts';
 import { RenderPipeline } from '../graphics/RenderPipeline.ts';
 import { BuildController, type BuildTarget } from '../building/BuildController.ts';
@@ -81,7 +79,7 @@ import { BuildingView } from '../building/BuildingView.ts';
 import { WeaponAttachment } from '../weapons/WeaponAttachment.ts';
 import { muzzleFlashColor, muzzleLightPeak } from '../weapons/WeaponMeshFactory.ts';
 import { WeaponJuice } from '../weapons/WeaponJuice.ts';
-import { LOOT, isWeaponUnlocked, rarityStyle, type LootRarity } from '@arena/shared/loot/LootTypes';
+import { LOOT } from '@arena/shared/loot/LootTypes';
 import {
   skillForPlayer,
   normalizeSkinConfig,
@@ -89,14 +87,9 @@ import {
 } from '@arena/shared/customization/SkinConfig';
 import {
   backpackDefinition,
-  hasActiveAbility,
   type BackpackDefinition,
 } from '@arena/shared/customization/BackpackConfig';
-import {
-  FALL_DAMAGE,
-  canOpenGlider,
-  teamHasGliderCarrier,
-} from '@arena/shared/customization/FallDamage';
+import { FALL_DAMAGE, canOpenGlider } from '@arena/shared/customization/FallDamage';
 import { BUILD_AIM_DISTANCE } from '@arena/shared/building/BuildSnapping';
 import {
   SUPPORT_OVERLAP_TOLERANCE,
@@ -117,6 +110,7 @@ import {
 import { CameraController } from './CameraController.ts';
 import { GameLoop } from './GameLoop.ts';
 import { GameNetworkBridge } from './GameNetworkBridge.ts';
+import { GameUiBridge } from './GameUiBridge.ts';
 import { InputController } from './InputController.ts';
 import { NetworkManager } from './NetworkManager.ts';
 
@@ -152,103 +146,136 @@ const SHADOW_FOCUS_STEP = 40;
  */
 export class GameApp {
   public readonly hud = new Hud();
+
   /** Siegerpodest zwischen zwei Runden (Top 3, 10 s) */
   public readonly matchOverlay = new MatchEndOverlay();
+
   /** Kompass-Leiste oben: Himmelsrichtungen, Mitspieler, Festungen */
-  private readonly compass = new CompassHUD();
+  public readonly compass = new CompassHUD();
+
   public readonly scene = new THREE.Scene();
+
   public readonly camera: THREE.PerspectiveCamera;
+
   /** Renderer, EffectComposer (Bloom) und ACES-Tonemapping */
   public readonly graphics: RenderPipeline;
-  /** Himmel, gebackene Environment-Map und Distanznebel */
-  private readonly environment: EnvironmentBuilder;
-  /** Richtung zur Sonne - wird beim Bau jeder neuen Karte gebraucht */
-  private readonly sunDirection: THREE.Vector3;
-  /** Welt-Renderer der aktuellen Karte (wird pro Runde neu gebaut) */
-  private world: WorldRenderer | null = null;
-  /** Generierte offene Welt der aktuellen Runde */
-  private openWorld: OpenWorld | null = null;
-  /** Landschaft der aktuellen Karte (Hoehenkarte fuer Mesh, Physik und Bauen) */
-  private terrain: TerrainGenerator | null = null;
-  /** Chunk-Loader: Gelaende, Heightfields, Wasser und Sprungpads */
-  private chunks: ChunkManager | null = null;
-  /** Explosiv-Faesser aus dem Server-Schema */
-  private barrelsView: BarrelView | null = null;
-  private foliageBuilder: FoliageBuilder | null = null;
-  /** Karte, aus der Welt, Physik, Minimap und Loot-Positionen kommen */
-  private map: ArenaMap | null = null;
-  private worldSeed = -1;
-  public readonly minimap = new Minimap();
-  /** Mittelpunkt des aktuellen Schattenfensters (x, z) - NaN = noch nie gesetzt */
-  private readonly shadowFocus = new THREE.Vector2(Number.NaN, Number.NaN);
-  /** true = die statische Schattenkarte muss im naechsten Frame neu gebacken werden */
-  private shadowDirty = true;
-  /** Waffe in der Egoperspektive (haengt an der Kamera) */
-  private readonly viewWeapon: WeaponAttachment;
-  private firstPerson = true;
 
-  private readonly buildingView: BuildingView;
-  private readonly buildPreview: BuildPreview;
-  private readonly buildController = new BuildController();
+  /** Himmel, gebackene Environment-Map und Distanznebel */
+  public readonly environment: EnvironmentBuilder;
+
+  /** Richtung zur Sonne - wird beim Bau jeder neuen Karte gebraucht */
+  public readonly sunDirection: THREE.Vector3;
+
+  /** Welt-Renderer der aktuellen Karte (wird pro Runde neu gebaut) */
+  public world: WorldRenderer | null = null;
+
+  /** Generierte offene Welt der aktuellen Runde */
+  public openWorld: OpenWorld | null = null;
+
+  /** Landschaft der aktuellen Karte (Hoehenkarte fuer Mesh, Physik und Bauen) */
+  public terrain: TerrainGenerator | null = null;
+
+  /** Chunk-Loader: Gelaende, Heightfields, Wasser und Sprungpads */
+  public chunks: ChunkManager | null = null;
+
+  /** Explosiv-Faesser aus dem Server-Schema */
+  public barrelsView: BarrelView | null = null;
+
+  public foliageBuilder: FoliageBuilder | null = null;
+
+  /** Karte, aus der Welt, Physik, Minimap und Loot-Positionen kommen */
+  public map: ArenaMap | null = null;
+
+  public worldSeed = -1;
+
+  public readonly minimap = new Minimap();
+
+  /** Mittelpunkt des aktuellen Schattenfensters (x, z) - NaN = noch nie gesetzt */
+  public readonly shadowFocus = new THREE.Vector2(Number.NaN, Number.NaN);
+
+  /** true = die statische Schattenkarte muss im naechsten Frame neu gebacken werden */
+  public shadowDirty = true;
+
+  /** Waffe in der Egoperspektive (haengt an der Kamera) */
+  public readonly viewWeapon: WeaponAttachment;
+
+  public firstPerson = true;
+
+  public readonly buildingView: BuildingView;
+
+  public readonly buildPreview: BuildPreview;
+
+  public readonly buildController = new BuildController();
+
   /** Rechte Maustaste gehalten: Vorschau laeuft, Turbo-Bau baut nach */
-  private buildHeld = false;
+  public buildHeld = false;
+
   /** Naechster Turbo-Bau (gehaltene rechte Maustaste) - performance.now() */
-  private turboBuildAt = 0;
+  public turboBuildAt = 0;
+
   /** Naechste Pruefung "stecke ich in einem Bauteil?" - performance.now() */
-  private rescueCheckAt = 0;
+  public rescueCheckAt = 0;
+
   /** Shift waermt das Laufbuendel vor (Minigun) */
-  private spinHeld = false;
+  public spinHeld = false;
 
   public network: NetworkManager | null = null;
+
   /** Startmenue mit Name, Charakter und Lobby-Browser */
-  private joinOverlay: JoinOverlay | null = null;
+  public joinOverlay: JoinOverlay | null = null;
+
   /** Wird aufgeloest, wenn der aktuelle Raum endet ("Raum verlassen", Abbruch) */
   public endSession: (() => void) | null = null;
+
   /** `?name=` springt nur beim ersten Durchlauf direkt in einen Raum */
-  private urlQuickStartUsed = false;
-  private input: InputController | null = null;
+  public urlQuickStartUsed = false;
+
+  public input: InputController | null = null;
 
   public readonly entities = new Map<string, PlayerEntity>();
-  private readonly projectiles = new Map<string, ProjectileEntity>();
+
+  public readonly projectiles = new Map<string, ProjectileEntity>();
+
   /** Schusszaehler je Schuetze fuer den hellen MG-Tracer (jeder 3. Schuss) */
-  private readonly lmgShotCounters = new Map<string, number>();
+  public readonly lmgShotCounters = new Map<string, number>();
+
   /** Loot-Items und Truhen aus dem Serverzustand */
-  private readonly lootEntities = new Map<string, LootEntity>();
-  private readonly chestEntities = new Map<string, ChestEntity>();
-  private lootTime = 0;
+  public readonly lootEntities = new Map<string, LootEntity>();
+  public readonly chestEntities = new Map<string, ChestEntity>();
+  public lootTime = 0;
   /** Naechste geschlossene Truhe in Reichweite (fuer [E]) */
-  private nearestChestId: string | null = null;
+  public nearestChestId: string | null = null;
   /** Waffe am Boden in Reichweite, waehrend die Slots voll sind (fuer [G]/[E]) */
-  private nearestWeaponLootId: string | null = null;
+  public nearestWeaponLootId: string | null = null;
   /** 3D-Baender (Tracer, Kondensstreifen) - leben nach dem Projektil weiter */
-  private readonly ribbons = new Set<RibbonTrail>();
+  public readonly ribbons = new Set<RibbonTrail>();
   public readonly vfx: VfxManager;
   /** Rueckstoss, Druckwellen-Wackeln, FOV-Punch */
   public readonly camera3d: CameraController;
   /** Physische Wucht des Waffenmodells in der Hand */
-  private readonly juice: WeaponJuice;
+  public readonly juice: WeaponJuice;
   /** Drehwinkel und -tempo des Minigun-Laufbuendels */
-  private spinAngle = 0;
-  private spinSpeed = 0;
-  private scoped = false;
+  public spinAngle = 0;
+  public spinSpeed = 0;
+  public scoped = false;
   /** Liege-Stellung (Taste C) - der Server spiegelt sie ins Schema */
-  private isProne = false;
+  public isProne = false;
   /** Stuetzt die aktuelle Waffe gerade auf? (Client-Messung fuer HUD/Optik) */
-  private weaponMounted = false;
+  public weaponMounted = false;
   /** Nach dem Aufstehen kurz gesperrt, damit Leertaste nicht sofort springt */
-  private jumpBlockedUntil = 0;
+  public jumpBlockedUntil = 0;
   /** Leertaste war beim Aufstehen noch gehalten - erst loslassen, dann springen */
-  private jumpLocked = false;
+  public jumpLocked = false;
   public readonly audio = new AudioManager();
-  private wasOverheated = false;
-  private wasReloading = false;
-  private lastWeaponId: WeaponId | null = null;
-  private lastYaw = 0;
-  private lastPitch = 0;
+  public wasOverheated = false;
+  public wasReloading = false;
+  public lastWeaponId: WeaponId | null = null;
+  public lastYaw = 0;
+  public lastPitch = 0;
   /** 0 = steht, 1 = laeuft - fuer das Wippen der Waffe */
-  private moveSpeedRatio = 0;
+  public moveSpeedRatio = 0;
 
-  private localEntity: PlayerEntity | null = null;
+  public localEntity: PlayerEntity | null = null;
 
   /**
    * Modus- und Team-Wahl aus dem Startmenue.
@@ -257,39 +284,39 @@ export class GameApp {
    * Client den Raum erstellt. Weicht sie ab, sagt `announceRoomMode()` es
    * einmal deutlich.
    */
-  private joinChoice: { gameMode: GameModeId; team: TeamChoice } | null = null;
-  private joinNoticeShown = false;
+  public joinChoice: { gameMode: GameModeId; team: TeamChoice } | null = null;
+  public joinNoticeShown = false;
   public readonly position = new THREE.Vector3();
 
-  private physics: PhysicsWorld | null = null;
-  private character: CharacterHandle | null = null;
-  private readonly pieceBodies = new Map<string, ReturnType<PhysicsWorld['addBuildingPiece']>>();
+  public physics: PhysicsWorld | null = null;
+  public character: CharacterHandle | null = null;
+  public readonly pieceBodies = new Map<string, ReturnType<PhysicsWorld['addBuildingPiece']>>();
 
-  private velocityY = 0;
-  private grounded = true;
+  public velocityY = 0;
+  public grounded = true;
   /** Schwimmzustand - unter Wasser laeuft die Figur langsamer */
-  private swimming = false;
+  public swimming = false;
   /** Nach einem Sprungpad: waagerechter Schub und reduzierte Schwerkraft */
-  private launchX = 0;
-  private launchZ = 0;
-  private launchTime = 0;
+  public launchX = 0;
+  public launchZ = 0;
+  public launchTime = 0;
   /** Wegstoss einer Explosion (Rocket-Jump) */
-  private knockX = 0;
-  private knockZ = 0;
-  private knockTime = 0;
-  private padCooldownAt = 0;
+  public knockX = 0;
+  public knockZ = 0;
+  public knockTime = 0;
+  public padCooldownAt = 0;
   /** Bis wann der Sprungpad-Flug als "Pad" gemeldet wird (Fallschutz) */
-  private padFlightUntil = 0;
+  public padFlightUntil = 0;
   /** Gleitschirm offen? (nur Paragleiter) */
-  private gliding = false;
+  public gliding = false;
   /** Nach der Landung: so lange bleibt der Schirm zu (ms, performance.now) */
-  private glideRearmAt = 0;
+  public glideRearmAt = 0;
   /** Hoechster Punkt seit dem Verlassen des Bodens (fuer die 3,5-m-Regel) */
-  private airbornePeakY = 0;
+  public airbornePeakY = 0;
   /** Letzter Schuss je Waffe - sonst blockiert die Sniper den Raketenstart */
-  private readonly lastShotAt = new Map<WeaponId, number>();
-  private sendAccumulator = 0;
-  private wasLocked = false;
+  public readonly lastShotAt = new Map<WeaponId, number>();
+  public sendAccumulator = 0;
+  public wasLocked = false;
 
   constructor() {
     this.camera = new THREE.PerspectiveCamera(
@@ -484,8 +511,6 @@ export class GameApp {
     await this.playLoop();
   }
 
-  // --- Lobby und Raumsitzung ---------------------------------------------
-
   /**
    * Startmenue -> Raum -> zurueck ins Startmenue.
    *
@@ -493,7 +518,7 @@ export class GameApp {
    * im HUD trennt die Verbindung sauber, danach steht wieder der Lobby-Browser.
    * Auch ein Abbruch durch den Server landet hier - kein toter Bildschirm.
    */
-  private async playLoop(): Promise<void> {
+  public async playLoop(): Promise<void> {
     for (;;) {
       const selection = await this.chooseRoom();
       if (!selection) return;
@@ -513,7 +538,7 @@ export class GameApp {
   }
 
   /** Auf die Wahl im Startmenue warten (beim ersten Mal ggf. der URL-Schnellstart). */
-  private async chooseRoom(): Promise<JoinSelection | null> {
+  public async chooseRoom(): Promise<JoinSelection | null> {
     const urlName = new URLSearchParams(window.location.search).get('name');
 
     if (urlName && urlName.trim().length > 0 && !this.urlQuickStartUsed) {
@@ -539,7 +564,7 @@ export class GameApp {
    * Meldung im Startmenue - das Menue bleibt offen, ein neuer Versuch ist
    * jederzeit moeglich.
    */
-  private async enterRoom(selection: JoinSelection): Promise<boolean> {
+  public async enterRoom(selection: JoinSelection): Promise<boolean> {
     const network = this.network;
     if (!network) return false;
 
@@ -633,7 +658,7 @@ export class GameApp {
    * Die alte Welt bleibt als Standbild hinter dem Menue stehen; der naechste
    * Raum baut ueber seinen Welt-Seed alles neu auf (`worldSeed = -1`).
    */
-  private prepareLobby(): void {
+  public prepareLobby(): void {
     this.matchOverlay.hide();
     this.hud.hideDeath();
     this.hud.hideOverlay();
@@ -649,7 +674,7 @@ export class GameApp {
    * `leave(true)` meldet den Abschied an den Server (kein Reconnect-Fenster);
    * die Ankunft im Startmenue erledigt `onLeave` -> `playLoop`.
    */
-  private leaveCurrentRoom(): void {
+  public leaveCurrentRoom(): void {
     if (!this.network?.connected) return;
     this.hud.setStatus('Raum wird verlassen ...');
     // Maus freigeben, damit das Startmenue bedienbar ist
@@ -658,7 +683,7 @@ export class GameApp {
   }
 
   /** Lesbare Meldung fuer ein abgelehntes Passwort bzw. einen Join-Fehler. */
-  private static joinErrorMessage(error: unknown): string {
+  public static joinErrorMessage(error: unknown): string {
     const code = (error as { code?: number } | null)?.code;
     const message = (error as { message?: string } | null)?.message ?? '';
 
@@ -677,7 +702,7 @@ export class GameApp {
   /**
    * Zuordnung Server-Ereignis -> Handler (Combat/Match/Loot/Skill).
    */
-  private readonly networkBridge = new GameNetworkBridge(this);
+  public readonly networkBridge = new GameNetworkBridge(this);
 
   /**
    * Alle Server-Nachrichten anhaengen.
@@ -686,11 +711,9 @@ export class GameApp {
    * `NetworkManager`, und nach "Raum verlassen" ist das ein neues. Die Handler
    * selbst liegen nach Domaene getrennt in `core/network/`.
    */
-  private hookRoom(): void {
+  public hookRoom(): void {
     this.networkBridge.hookRoom();
   }
-
-  // --- Hauptschleife ------------------------------------------------------
 
   /**
    * Taktgeber: requestAnimationFrame, Delta-Klemme, Rendern, FPS und HUD-Takt.
@@ -698,7 +721,7 @@ export class GameApp {
    * Die Schleife ruft `update(delta)` auf; alles andere (Uhr, Zaehler,
    * Drosselung) liegt in GameLoop.
    */
-  private readonly loop = new GameLoop(this);
+  public readonly loop = new GameLoop(this);
 
   /**
    * Ein Simulationsschritt. Wird von der GameLoop pro Frame aufgerufen.
@@ -800,38 +823,11 @@ export class GameApp {
     // Alles, was DOM oder 2D-Canvas kostet, laeuft mit 12,5 Hz statt pro Frame
     const hudDue = this.loop.hudDue(delta);
 
-    if (hudDue) {
-      this.hud.setScoreboard(players, ownId);
-      this.hud.setDifficulty(getBotDifficulty(this.currentDifficulty()).name);
-      this.hud.setTeamScore(
-        state.gameMode === 'team' ? 'team' : 'ffa',
-        state.blueScore ?? 0,
-        state.redScore ?? 0
-      );
-      this.hud.setDebugState({
-        bots: state.bots ?? 0,
-        endless: Boolean(state.endless),
-        friendlyFire: Boolean(state.friendlyFire),
-        teamMode: state.gameMode === 'team',
-      });
-
-      // Sichheitsnetz: laeuft die Phase wieder, darf das Podest nicht stehen bleiben
-      if (state.matchPhase !== 'ended' && this.matchOverlay.visible) this.matchOverlay.hide();
-
-      const me = state.players.get(ownId);
-      if (me) {
-        this.updateBackpackHud(me);
-        this.updateSkillHud(me);
-        // Eigenes Status-Badge: "Im hohen Gras getarnt"
-        this.hud.setStealth(me.concealed === true);
-        // Ausdauer-Balken direkt unter den Lebenspunkten
-        this.hud.setEndurance(me.endurance ?? 100);
-      }
-    }
+    this.ui.updateMatchHud(state, ownId, players, hudDue);
     this.updateWeaponHud(hudDue);
     this.updateScope();
     this.updateMountState();
-    if (hudDue) this.updateActionBar();
+    if (hudDue) this.ui.updateActionBar();
     this.updateTrigger(delta);
     this.viewWeapon.update(delta);
 
@@ -858,7 +854,7 @@ export class GameApp {
     this.updateTurboBuild();
     this.updateLoot(state, delta);
     this.updateChests(state, delta);
-    this.updateInteractHint();
+    this.ui.updateInteractHint();
     this.updateLocalMovement(delta);
     // Chunks folgen dem Spieler: laden, was in Sicht kommt, entladen, was weg ist.
     // Neue Chunks veraendern den Schattenwurf, deshalb fordern sie ein neues
@@ -877,11 +873,8 @@ export class GameApp {
     this.world?.update(performance.now() / 1000);
     // Schattenfenster nachziehen (selten) und die statische Karte neu backen
     this.updateShadowFocus();
-    if (hudDue) {
-      this.updateMinimap(state);
-      this.updateCompass(state);
-    }
-    this.updateOverlayState();
+    this.ui.updateWorldHud(state, hudDue);
+    this.ui.updateOverlayState();
     this.sendState(delta);
   }
 
@@ -893,7 +886,7 @@ export class GameApp {
    * neue Karte, gebautes oder zerstoertes Bauteil, geladener Chunk (`shadowDirty`)
    * oder wenn das Fenster dem Spieler nachwandert.
    */
-  private updateShadowFocus(): void {
+  public updateShadowFocus(): void {
     const world = this.world;
     if (!world) return;
 
@@ -911,8 +904,6 @@ export class GameApp {
     }
   }
 
-  // --- Karte --------------------------------------------------------------
-
   /**
    * Baut die Welt auf, wenn der Server einen neuen Welt-Seed meldet.
    *
@@ -921,7 +912,7 @@ export class GameApp {
    * vollstaendig neu generierte Open World (Terrain, Festungen, Truhen,
    * Pflanzen, Chunks, Minimap).
    */
-  private ensureWorld(seed: number): void {
+  public ensureWorld(seed: number): void {
     if (!seed || seed === this.worldSeed) return;
     this.worldSeed = seed;
     this.applyWorld(generateOpenWorld(seed));
@@ -935,7 +926,7 @@ export class GameApp {
    * Chunk-Heightfields (`ChunkManager`) - das globale Heightfield des Servers
    * waere fuer einen Client unnoetig teuer.
    */
-  private applyWorld(world: OpenWorld): void {
+  public applyWorld(world: OpenWorld): void {
     this.world?.dispose();
     this.foliageBuilder?.dispose();
     this.chunks?.dispose();
@@ -1025,99 +1016,7 @@ export class GameApp {
     );
   }
 
-  /** Minimap: eigene Position, Blickrichtung, Mitspieler, Truhen, Rundentimer. */
-  private updateMinimap(state: GameState): void {
-    if (!this.map) return;
-
-    const ownId = this.network?.sessionId ?? '';
-    const players: MinimapPlayer[] = [];
-
-    state.players.forEach((player) => {
-      players.push({
-        x: player.x,
-        z: player.z,
-        color: player.color,
-        isBot: player.isBot,
-        alive: player.alive,
-        isSelf: player.id === ownId,
-        team: normalizeTeamId(player.team),
-      });
-    });
-
-    const chests = [...(state.chests?.values() ?? [])].map((chest) => ({
-      x: chest.x,
-      z: chest.z,
-      opened: chest.isOpened,
-    }));
-
-    this.minimap.update({
-      x: this.position.x,
-      z: this.position.z,
-      yaw: this.input?.yaw ?? 0,
-      players,
-      chests,
-      round: state.round ?? 1,
-      roundEndsAt: state.roundEndsAt ?? 0,
-    });
-  }
-
-  /**
-   * Kompass: Himmelsrichtungen, Mitspieler und die naechsten Festungen.
-   *
-   * Die Festungen kommen aus den Landmarken der Welt, die Pads aus dem
-   * Weltgenerator - der Kompass kennt damit keine eigenen Koordinaten.
-   */
-  private updateCompass(state: GameState): void {
-    const ownId = this.network?.sessionId ?? '';
-    const markers: CompassMarker[] = [];
-
-    state.players.forEach((player) => {
-      if (player.id === ownId || !player.alive) return;
-      markers.push({
-        x: player.x,
-        z: player.z,
-        color: player.color,
-        kind: player.isBot ? 'bot' : 'player',
-        label: player.name,
-      });
-    });
-
-    for (const landmark of this.map?.landmarks ?? []) {
-      if (landmark.kind !== 'fortress') continue;
-      markers.push({
-        x: landmark.x,
-        z: landmark.z,
-        color: 0xffc94d,
-        kind: 'fortress',
-        label: landmark.label,
-      });
-    }
-
-    // Felsbogen-Wahrzeichen: eigener Ring-Marker mit Label
-    const arch = this.openWorld?.landmark;
-    if (arch) {
-      markers.push({
-        x: arch.x,
-        z: arch.z,
-        color: 0xffd27a,
-        kind: 'landmark',
-        label: arch.label,
-      });
-    }
-
-    for (const pad of this.openWorld?.jumpPads ?? []) {
-      markers.push({ x: pad.x, z: pad.z, color: 0x22d3ee, kind: 'pad' });
-    }
-
-    this.compass.update({
-      x: this.position.x,
-      z: this.position.z,
-      yaw: this.input?.yaw ?? 0,
-      markers,
-    });
-  }
-
-  private syncLocalPlayer(entity: PlayerEntity, player: Player): void {
+  public syncLocalPlayer(entity: PlayerEntity, player: Player): void {
     const wasAlive = entity.alive;
 
     entity.setHealth(player.hp);
@@ -1153,7 +1052,7 @@ export class GameApp {
    * Der Hinweis kommt genau einmal pro Verbindung, direkt nach dem ersten
    * Zustand mit der eigenen Figur.
    */
-  private announceRoomMode(state: GameState): void {
+  public announceRoomMode(state: GameState): void {
     if (this.joinNoticeShown || !this.joinChoice) return;
 
     const me = state.players.get(this.network?.sessionId ?? '');
@@ -1178,7 +1077,7 @@ export class GameApp {
     );
   }
 
-  private updateLocalMovement(delta: number): void {
+  public updateLocalMovement(delta: number): void {
     const entity = this.localEntity;
     const input = this.input;
     const state = this.network?.state;
@@ -1372,7 +1271,7 @@ export class GameApp {
   }
 
   /** Schwimmzustand setzen und einmalig melden (kein Status-Spam). */
-  private setSwimming(value: boolean): void {
+  public setSwimming(value: boolean): void {
     if (value === this.swimming) return;
     this.swimming = value;
     this.hud.setStatus(value ? 'Schwimmen - im Wasser langsamer' : 'Wieder an Land');
@@ -1382,7 +1281,7 @@ export class GameApp {
    * Sprungpad unter den Fuessen: starke Ladung nach oben plus Schub in
    * Richtung Ziel. Der Cooldown verhindert, dass man im Pad klebt.
    */
-  private tryJumpPad(): void {
+  public tryJumpPad(): void {
     const world = this.openWorld;
     if (!world || this.swimming) return;
 
@@ -1437,7 +1336,7 @@ export class GameApp {
     this.grounded = false;
   }
 
-  private updateCamera(delta: number): void {
+  public updateCamera(delta: number): void {
     const input = this.input;
     if (!input) return;
 
@@ -1474,7 +1373,7 @@ export class GameApp {
     });
   }
 
-  private updateProjectiles(delta: number): void {
+  public updateProjectiles(delta: number): void {
     const state = this.network?.state;
     if (!state || !state.projectiles) return;
 
@@ -1527,26 +1426,7 @@ export class GameApp {
     }
   }
 
-  private updateOverlayState(): void {
-    const input = this.input;
-    if (!input) return;
-
-    const locked = input.pointerLocked;
-    if (locked === this.wasLocked) return;
-    this.wasLocked = locked;
-
-    if (locked) {
-      this.hud.hideOverlay();
-      return;
-    }
-
-    const me = this.network?.state?.players.get(this.network.sessionId);
-    if (me && !me.alive) return; // Todesanzeige hat Vorrang
-
-    this.hud.showOverlay('Weiterklicken zum Spielen', 'Maus wird gefangen Â· ESC gibt sie wieder frei');
-  }
-
-  private sendState(delta: number): void {
+  public sendState(delta: number): void {
     const network = this.network;
     const input = this.input;
     if (!network || !input) return;
@@ -1568,8 +1448,7 @@ export class GameApp {
     });
   }
 
-  // --- Aktionen -----------------------------------------------------------
-  private shoot = (): void => {
+  public shoot = (): void => {
     const network = this.network;
     if (!network) return;
 
@@ -1623,7 +1502,7 @@ export class GameApp {
    * Rueckstoss-Multiplikator: das LMG liegt mit Zweibein deutlich ruhiger
    * (-65 %). Ausgepowerte schwere Waffen schlagen dagegen staerker zurueck.
    */
-  private recoilMultiplier(weaponId: WeaponId): number {
+  public recoilMultiplier(weaponId: WeaponId): number {
     const supported = this.isProne || this.weaponMounted;
     const me = this.network?.state?.players.get(this.network?.sessionId ?? '');
     if (weaponId === 'lmg' && supported) return WEAPON_MOUNT.recoilMultiplier;
@@ -1640,7 +1519,7 @@ export class GameApp {
    * Ansicht an der eigenen Figur - beide werden bedient, sichtbar ist immer
    * nur eines.
    */
-  private flashMuzzle(weaponId: WeaponId): void {
+  public flashMuzzle(weaponId: WeaponId): void {
     // Nur das sichtbare Modell animieren: in der Egoansicht das Kamera-Modell,
     // in der third-Person-Ansicht das Modell an der eigenen Figur. Beide
     // gleichzeitig zu triggern erzeugte ein zweites Muendungsfeuer im Bild.
@@ -1663,14 +1542,12 @@ export class GameApp {
     this.vfx.muzzleFlash(point, muzzleFlashColor(weaponId), muzzleLightPeak(weaponId));
   }
 
-  private reload = (): void => {
+  public reload = (): void => {
     this.network?.sendReload();
   };
 
-  // --- Loot und Truhen ----------------------------------------------------
-
   /** Items aus dem Zustand: erzeugen, animieren, entfernen. */
-  private updateLoot(state: GameState, delta: number): void {
+  public updateLoot(state: GameState, delta: number): void {
     this.lootTime += delta;
     const seen = new Set<string>();
 
@@ -1716,7 +1593,7 @@ export class GameApp {
   }
 
   /** Truhen: Deckel animieren und die naechste fuer [E] finden. */
-  private updateChests(state: GameState, delta: number): void {
+  public updateChests(state: GameState, delta: number): void {
     const seen = new Set<string>();
     let nearest: string | null = null;
     let nearestDistance: number = LOOT.chestInteractRadius;
@@ -1758,28 +1635,8 @@ export class GameApp {
     this.nearestChestId = nearest;
   }
 
-  /**
-   * Hinweis ueber dem Fadenkreuz.
-   *
-   * Truhen haben Vorrang; liegt daneben eine Waffe und alle Slots sind voll,
-   * steht dort der Ablege-Hinweis aus der Aufgabe.
-   */
-  private updateInteractHint(): void {
-    if (this.nearestChestId) {
-      this.hud.setInteractHint('Loot-Kiste öffnen', 'E');
-      return;
-    }
-
-    if (this.nearestWeaponLootId) {
-      this.hud.setInteractHint('Waffe ablegen, um aufzunehmen', 'G');
-      return;
-    }
-
-    this.hud.setInteractHint(null);
-  }
-
   /** E-Taste: Truhe oeffnen oder Waffe mit vollen Slots tauschen. */
-  private interact = (): void => {
+  public interact = (): void => {
     this.audio.ensure();
 
     if (!this.nearestChestId && !this.nearestWeaponLootId) {
@@ -1791,13 +1648,12 @@ export class GameApp {
   };
 
   /** G-Taste: die Waffe in der Hand ablegen (Server legt sie vor den Spieler). */
-  private dropWeapon = (): void => {
+  public dropWeapon = (): void => {
     this.audio.ensure();
     this.network?.sendDropWeapon();
   };
 
-  // --- Bau-System ---------------------------------------------------------
-  private updateBuilding(state: GameState, delta = 1 / 60): void {
+  public updateBuilding(state: GameState, delta = 1 / 60): void {
     // Bodenkontakt, Blickneigung und Blickrichtung fuer das Runterbauen (mit
     // Hysterese, damit die Vorschau an der Kante nicht zittert)
     this.buildController.updateBuildState(
@@ -1853,7 +1709,7 @@ export class GameApp {
    * nichts mehr klemmt. Der neue Stand geht im naechsten `state`-Paket an den
    * Server, damit beide Seiten dieselbe Hoehe haben.
    */
-  private rescueFromPieces(state: GameState): void {
+  public rescueFromPieces(state: GameState): void {
     const now = performance.now();
     if (now < this.rescueCheckAt) return;
     this.rescueCheckAt = now + 300;
@@ -1920,7 +1776,7 @@ export class GameApp {
    * Damit dockt die Vorschau an das Bauteil unter dem Spieler an (Rampe,
    * Platte) und uebernimmt dessen Standhoehe.
    */
-  private buildNeighbourhood() {
+  public buildNeighbourhood() {
     return {
       pieceAt: (gridX: number, gridY: number, gridZ: number) => {
         const buildings = this.network?.state?.buildings;
@@ -1948,7 +1804,7 @@ export class GameApp {
    * Boden/Gelaende/statisches Bauwerk oder ein angrenzendes Bauteil. Ohne Halt
    * ist die Vorschau rot und der Turbo-Bau ueberspringt das Feld.
    */
-  private placementSupport(target: BuildTarget): SupportKind | null {
+  public placementSupport(target: BuildTarget): SupportKind | null {
     const pieceType = this.buildController.pieceType;
 
     return findSupport(pieceType, target.gridX, target.gridY, target.gridZ, {
@@ -1981,7 +1837,7 @@ export class GameApp {
    * Der Client haelt dieselben Karten-Collider wie der Server - ein kurzer
    * Strahl durch die Zellsaeule beantwortet die Frage lokal, ohne Rundreise.
    */
-  private hasStaticSupport(
+  public hasStaticSupport(
     gridX: number,
     gridY: number,
     gridZ: number,
@@ -2010,7 +1866,7 @@ export class GameApp {
   }
 
   /** Darf an diesem Feld gebaut werden? (Arena, frei, Stuetzpunkt) */
-  private canBuildTarget(target: BuildTarget): boolean {
+  public canBuildTarget(target: BuildTarget): boolean {
     if (!target.insideArena) return false;
     if (this.buildingView.isCellOccupied(target.gridX, target.gridY, target.gridZ)) return false;
     // Nicht in die eigene Kapsel bauen - eine Platte ueber dem Kopf oder im
@@ -2020,7 +1876,7 @@ export class GameApp {
   }
 
   /** Steckt die eigene Figur in dem geplanten Bauteil? (dieselbe Probe wie im Server) */
-  private targetHitsOwnCapsule(target: BuildTarget): boolean {
+  public targetHitsOwnCapsule(target: BuildTarget): boolean {
     const type = this.buildController.pieceType;
     const height = this.isProne ? MOVEMENT.prone.capsuleHeight : 1.8;
 
@@ -2049,7 +1905,7 @@ export class GameApp {
    * Wand oder ein Boden ohne Einzelklicks. Ungueltige Felder (belegt, ohne
    * Halt, ausserhalb) werden uebersprungen; der Server hoert nur echte Auftraege.
    */
-  private updateTurboBuild(): void {
+  public updateTurboBuild(): void {
     const input = this.input;
     // Turbo-Bau laeuft nur, solange die **mittlere** Maustaste haelt
     if (!input || !input.turboHeld) {
@@ -2084,7 +1940,7 @@ export class GameApp {
   }
 
   /** Bauteile als echte Collider in die lokale Physik uebernehmen. */
-  private syncPieceColliders(state: GameState): void {
+  public syncPieceColliders(state: GameState): void {
     const physics = this.physics;
     if (!physics) return;
 
@@ -2119,7 +1975,7 @@ export class GameApp {
   }
 
   /** Baut das gewaehlte Teil vor der Figur. true = Auftrag ging an den Server. */
-  private placeBuild = (turbo = true): boolean => {
+  public placeBuild = (turbo = true): boolean => {
     const network = this.network;
     const me = network?.state?.players.get(network.sessionId ?? '');
     if (!network || !me || !me.alive) return false;
@@ -2170,7 +2026,7 @@ export class GameApp {
    * nicht am Mausrad gedreht wurde. Turbo-Bauen liegt auf der mittleren
    * Maustaste (`turboStart`).
    */
-  private buildStart = (): void => {
+  public buildStart = (): void => {
     this.audio.ensure();
     // Bau-Strich-Sperre: Runterbau-Wunsch und Hauptrichtung einfrieren
     this.buildController.beginStroke();
@@ -2184,7 +2040,7 @@ export class GameApp {
    *
    * Wurde am Mausrad gedreht, bleibt es bei der Vorwahl: nichts wird gesetzt.
    */
-  private buildEnd = (): void => {
+  public buildEnd = (): void => {
     if (this.buildHeld && this.buildController.shouldBuildOnRelease()) {
       this.placeBuild(true);
     }
@@ -2198,7 +2054,7 @@ export class GameApp {
   };
 
   /** Rechtsklick abgebrochen (Fokus/Pointer Lock weg): Vorschau aus, kein Fehlklick. */
-  private buildCancel = (): void => {
+  public buildCancel = (): void => {
     this.buildController.endStroke();
     this.turboBuildAt = 0;
     this.buildHeld = this.input?.turboHeld === true;
@@ -2211,7 +2067,7 @@ export class GameApp {
    * Der erste Auftrag geht in diesem Frame raus, danach alle 85 ms, solange
    * die Taste haelt (`updateTurboBuild`). Vorschau ist dabei an.
    */
-  private turboStart = (): void => {
+  public turboStart = (): void => {
     this.audio.ensure();
     this.buildController.beginTurbo();
     this.buildHeld = true;
@@ -2223,7 +2079,7 @@ export class GameApp {
   };
 
   /** Mittlere Maustaste losgelassen: Turbo aus, Vorschau nur bei Rechtsklick. */
-  private turboEnd = (): void => {
+  public turboEnd = (): void => {
     this.buildController.endTurbo();
     this.turboBuildAt = 0;
     this.buildHeld = this.input?.previewHeld === true;
@@ -2231,7 +2087,7 @@ export class GameApp {
   };
 
   /** Mittlere Maustaste abgebrochen (Fokus/Pointer Lock weg): nichts bauen. */
-  private turboCancel = (): void => {
+  public turboCancel = (): void => {
     this.buildController.endTurbo();
     this.turboBuildAt = 0;
     this.buildHeld = this.input?.previewHeld === true;
@@ -2244,7 +2100,7 @@ export class GameApp {
    * Die Wahl bleibt gespeichert (auch im Browser), der naechste Rechtsklick
    * baut sie sofort. Ohne Rechtsklick wechselt dasselbe Rad die Waffe.
    */
-  private buildCycle = (direction: 1 | -1): void => {
+  public buildCycle = (direction: 1 | -1): void => {
     // Mausrad im Zug = reine Auswahl: Teil wechseln, aber nichts bauen, bis die
     // rechte Maustaste neu gedrueckt wird.
     this.buildController.cyclePiece(direction);
@@ -2254,7 +2110,7 @@ export class GameApp {
   };
 
   /** Taste C: Hinlegen/Aufstehen (Bauen hat keine Tasten mehr). */
-  private toggleProne = (): void => {
+  public toggleProne = (): void => {
     const network = this.network;
     const me = network?.state?.players.get(network?.sessionId ?? '');
     if (!me?.alive) return;
@@ -2263,7 +2119,7 @@ export class GameApp {
   };
 
   /** Liege-Stellung umschalten: Kapsel, Kamera und Statuszeile ziehen mit. */
-  private setProne(value: boolean): void {
+  public setProne(value: boolean): void {
     if (value === this.isProne) return;
     this.isProne = value;
     this.localEntity?.setProne(value);
@@ -2296,26 +2152,24 @@ export class GameApp {
     );
   }
 
-  // --- Eingaben -----------------------------------------------------------
-
   /**
    * Linksklick: schiessen - immer und ohne Ausnahme.
    *
    * Fuer den Bau gibt es nur noch die rechte Taste, damit mitten im Gefecht
    * niemand versehentlich Deckung statt Blei bekommt.
    */
-  private primaryAction = (): void => {
+  public primaryAction = (): void => {
     // Erste echte Nutzer-Geste: AudioContext aufwecken
     this.audio.ensure();
     this.shoot();
   };
 
   /** R: nachladen - Bauen hat keine Tasten mehr. */
-  private secondaryAction = (): void => {
+  public secondaryAction = (): void => {
     this.reload();
   };
 
-  private selectSlot = (index: number): void => {
+  public selectSlot = (index: number): void => {
     // Waehrend der Bau-Vorschau waehlen 1-3 das Bauteil - nicht die Waffe
     const building = Boolean(this.input?.previewHeld) || Boolean(this.input?.turboHeld);
     if (building) {
@@ -2338,7 +2192,7 @@ export class GameApp {
    * Waffenreihenfolge - leere Slots werden uebersprungen, doppelte Waffen sind
    * eigene Stationen.
    */
-  private cycleWeapon = (direction: 1 | -1): void => {
+  public cycleWeapon = (direction: 1 | -1): void => {
     const network = this.network;
     const me = network?.state?.players.get(network.sessionId);
     if (!me || !me.weapons || me.weapons.length === 0) return;
@@ -2364,7 +2218,7 @@ export class GameApp {
    * geschrieben. Das Waffenmodell, die Nachlade-Animation und der Ton laufen
    * weiter in jedem Frame - Spielgefuehl bleibt bei 60 Hz.
    */
-  private updateWeaponHud(writeHud: boolean): void {
+  public updateWeaponHud(writeHud: boolean): void {
     const network = this.network;
     const me = network?.state?.players.get(network.sessionId);
     if (!me) return;
@@ -2447,7 +2301,7 @@ export class GameApp {
     this.wasOverheated = overheated;
   }
 
-  private currentWeaponId(): WeaponId {
+  public currentWeaponId(): WeaponId {
     const network = this.network;
     const me = network?.state?.players.get(network.sessionId ?? '');
     return me && isWeaponId(me.currentWeaponId) ? me.currentWeaponId : DEFAULT_WEAPON_ID;
@@ -2459,7 +2313,7 @@ export class GameApp {
    * Der Server haelt fuenf Slots; Index 0 startet mit der Spitzhacke. Was hier steht,
    * zeigt das HUD - doppelte Waffen erscheinen als zwei Slots.
    */
-  private static readWeaponSlots(player: Player): Array<WeaponId | null> {
+  public static readWeaponSlots(player: Player): Array<WeaponId | null> {
     const slots: Array<WeaponId | null> = [];
     const source = player.weapons;
     if (!source) return slots;
@@ -2471,7 +2325,7 @@ export class GameApp {
     return slots;
   }
 
-  private currentWeaponStats(): WeaponStats {
+  public currentWeaponStats(): WeaponStats {
     return getWeaponStats(this.currentWeaponId());
   }
 
@@ -2482,7 +2336,7 @@ export class GameApp {
    * Abzug gehalten ist. Das Laufbuendel dreht sichtbar hoch; wann wirklich ein
    * Schuss faellt (Anlaufzeit, Munition, Feuerrate), entscheidet der Server.
    */
-  private updateTrigger(delta: number): void {
+  public updateTrigger(delta: number): void {
     const network = this.network;
     const me = network?.state?.players.get(network.sessionId ?? '');
     if (!me || !me.alive) {
@@ -2528,7 +2382,7 @@ export class GameApp {
   }
 
   /** Zielfernrohr nur mit Sniper, in der Egoperspektive und auf Shift. */
-  private updateScope(): void {
+  public updateScope(): void {
     const network = this.network;
     const me = network?.state?.players.get(network.sessionId ?? '');
     const stats = this.currentWeaponStats();
@@ -2551,7 +2405,7 @@ export class GameApp {
    * die Messung vor der Brust dazu. Der Server rechnet unabhaengig dieselbe
    * Entscheidung - fuer Schaden und Streuung ist seine Antwort massgeblich.
    */
-  private updateMountState(): void {
+  public updateMountState(): void {
     const network = this.network;
     const me = network?.state?.players.get(network?.sessionId ?? '');
     const weaponId = this.currentWeaponId();
@@ -2575,7 +2429,7 @@ export class GameApp {
   }
 
   /** Kurzer Strahl vor der Brust: Kante in Reichweite und ihre Hoehe. */
-  private probeMountSurface(): WallProbe | null {
+  public probeMountSurface(): WallProbe | null {
     const physics = this.physics;
     const input = this.input;
     if (!physics || !input) return null;
@@ -2609,65 +2463,14 @@ export class GameApp {
     return best;
   }
 
-  /**
-   * Aktionsleiste unten: zeigt die Tasten, die im aktuellen Zustand gelten.
-   * Waffenmodus und Baumodus haben bewusst unterschiedliche Belegungen.
-   */
-  private updateActionBar(): void {
-    const network = this.network;
-    const me = network?.state?.players.get(network.sessionId ?? '');
-    if (!me) return;
-
-    const stats = this.currentWeaponStats();
-    const hints: ActionHint[] = [
-      { keys: ['Shift'], label: 'Sprint', active: Boolean(this.input?.sprinting) },
-      { keys: ['C'], label: this.isProne ? 'Aufstehen' : 'Hinlegen', active: this.isProne },
-      { keys: ['Leertaste'], label: 'Springen' },
-      { keys: ['R'], label: 'Nachladen' },
-      { keys: ['V'], label: 'Perspektive' },
-      // Reines Maus-Bauen: rechts = Vorschau + Einzelbau, Mitte = Turbo
-      { keys: ['Rechtsklick'], label: 'Bauen (loslassen)', active: this.buildHeld },
-      { keys: ['Mausrad'], label: 'Turbo-Bau', active: Boolean(this.input?.turboHeld) },
-    ];
-
-    // Ablegen gibt es nur fuer Schusswaffen - die Spitzhacke bleibt im Gepaeck
-    if (!stats.melee) hints.push({ keys: ['G'], label: 'Waffe ablegen' });
-
-    if (stats.zoomFov > 0) {
-      hints.push({ keys: ['F'], label: 'Zielfernrohr', active: this.scoped });
-    }
-
-    if (stats.spinUpMs > 0) {
-      hints.push({ keys: ['F'], label: 'Vorwärmen', active: this.spinHeld });
-    }
-
-    // Rucksack-Faehigkeit: F wirkt zusaetzlich zum Zielfernrohr/Vorwaermen
-    const backpack = this.ownBackpack();
-    if (hasActiveAbility(backpack.id)) {
-      const ready = Date.now() >= (me.abilityCooldownEndsAt ?? 0);
-      hints.push({ keys: ['F'], label: backpack.ability.label, active: ready });
-    } else if (backpack.hasGlider) {
-      hints.push({ keys: ['Leertaste'], label: 'Gleitschirm im Fall', active: this.gliding });
-    }
-
-    // Spezialangriff des Charakters: Q
-    const skill = skillForPlayer(me);
-    const skillReady = Date.now() >= (me.characterSkillCooldownUntil ?? 0);
-    hints.push({ keys: ['Q'], label: skill.label, active: skillReady });
-
-    this.hud.setActions(hints);
-  }
-
-  // --- Rucksack -----------------------------------------------------------
-
   /** Rucksack des eigenen Spielers (aus dem Zustand, sonst Standard). */
-  private ownBackpack(): BackpackDefinition {
+  public ownBackpack(): BackpackDefinition {
     const me = this.network?.state?.players.get(this.network.sessionId ?? '');
     return backpackDefinition(me?.backpackId ?? 'ammo_pack');
   }
 
   /** Bau-Reichweite inklusive Bau-Rucksack (+2 m). */
-  private buildReach(): number {
+  public buildReach(): number {
     return BUILD_AIM_DISTANCE + this.ownBackpack().buildReachBonus;
   }
 
@@ -2678,7 +2481,7 @@ export class GameApp {
    * den Wunsch. Bauen liegt auf der rechten Maustaste und kommt F nie in die
    * Quere.
    */
-  private useAbility = (): void => {
+  public useAbility = (): void => {
     const me = this.network?.state?.players.get(this.network.sessionId ?? '');
     if (!me || !me.alive) return;
 
@@ -2691,7 +2494,7 @@ export class GameApp {
    * Der Client schickt nur Ziel und Blickrichtung mit - Schaden, Radius und
    * Abklingzeit rechnet der Server (`server/skills/CharacterSkillSystem.ts`).
    */
-  private useCharacterSkill = (): void => {
+  public useCharacterSkill = (): void => {
     const me = this.network?.state?.players.get(this.network.sessionId ?? '');
     if (!me || !me.alive) return;
 
@@ -2705,7 +2508,7 @@ export class GameApp {
    * `x/y/z` ist der Punkt in Blickrichtung auf Reichweite (Ranger markiert
    * dort den Boden), `dx/dy/dz` die normierte Blickrichtung (Scout-Laser).
    */
-  private characterSkillAim(range: number): {
+  public characterSkillAim(range: number): {
     x: number;
     y: number;
     z: number;
@@ -2731,62 +2534,8 @@ export class GameApp {
     };
   }
 
-  /** HUD-Zeile: Rucksack, Passiv-Bonus und [F]-Countdown. */
-  private updateBackpackHud(me: Player): void {
-    const definition = backpackDefinition(me.backpackId);
-    const teamGlider =
-      this.network?.state?.gameMode === 'team' &&
-      teamHasGliderCarrier(
-        this.network.state.players.values(),
-        normalizeTeamId(me.team),
-        me.id
-      );
-    this.hud.setBackpack({
-      name: definition.name,
-      color: definition.css,
-      passive: teamGlider
-        ? `${definition.passive} · Team: 11 m sicher`
-        : definition.passive,
-      hasAbility: hasActiveAbility(definition.id),
-      cooldownRemainingMs: Math.max(0, (me.abilityCooldownEndsAt ?? 0) - Date.now()),
-      cooldownMs: me.abilityCooldownMs || definition.ability.cooldownMs || 1,
-      teamGliderBuff: teamGlider,
-    });
-
-    this.hud.setBuffs({
-      buildBuff: (me.buildBuffEndsAt ?? 0) > Date.now(),
-      gliding: Boolean(me.isGliding),
-      teamGlider,
-      medic: definition.id === 'medic_pack' && me.alive && me.hp < 50,
-    });
-  }
-
-  /**
-   * HUD-Zeile: [Q] Spezialangriff mit Icon, Name und Live-Countdown.
-   *
-   * Der Klick-Sound kommt genau einmal - naemlich im Frame des Wechsels von
-   * Cooldown auf bereit (`setSkill` meldet das).
-   */
-  private updateSkillHud(me: Player): void {
-    const skill = skillForPlayer(me);
-    const remaining = Math.max(0, (me.characterSkillCooldownUntil ?? 0) - Date.now());
-
-    const becameReady = this.hud.setSkill({
-      name: skill.label,
-      icon: skill.icon,
-      description: skill.description,
-      cooldownRemainingMs: remaining,
-      cooldownMs: me.characterSkillCooldownMs || skill.cooldownMs,
-    });
-
-    if (becameReady) {
-      this.audio.skillReady();
-      this.hud.setStatus(`${skill.label} bereit - Q`);
-    }
-  }
-
   /** Schwierigkeit der KI durchschalten (Taste N). */
-  private cycleDifficulty = (): void => {
+  public cycleDifficulty = (): void => {
     const next = nextDifficultyId(this.currentDifficulty());
     this.network?.sendSetDifficulty(next);
   };
@@ -2797,7 +2546,7 @@ export class GameApp {
    * Der Server legt Bots nach oder nimmt sie heraus; die Zahl steht im
    * Zustand, damit auch Mitspieler sie sehen.
    */
-  private changeBotCount = (delta: number): void => {
+  public changeBotCount = (delta: number): void => {
     const current = this.network?.state?.bots ?? 0;
     const next = Math.max(0, Math.min(24, current + delta));
     if (next === current) return;
@@ -2807,7 +2556,7 @@ export class GameApp {
   };
 
   /** Endlosmodus umschalten (Taste T): kein Rundentimer, Karte bleibt stehen. */
-  private toggleEndless = (): void => {
+  public toggleEndless = (): void => {
     const current = Boolean(this.network?.state?.endless);
     this.network?.sendSetEndless(!current);
     this.hud.setStatus(!current ? 'Endlosmodus an - kein Zeitlimit' : 'Rundentimer an');
@@ -2819,7 +2568,7 @@ export class GameApp {
    * Im FFA gibt es keine Teams - dort bleibt der Schalter gesperrt. Der
    * Server entscheidet, der Client schickt nur den Wunsch.
    */
-  private toggleFriendlyFire = (): void => {
+  public toggleFriendlyFire = (): void => {
     if (this.network?.state?.gameMode !== 'team') return;
     const current = Boolean(this.network.state.friendlyFire);
     this.network.sendSetFriendlyFire(!current);
@@ -2830,13 +2579,13 @@ export class GameApp {
     );
   };
 
-  private currentDifficulty(): BotDifficultyId {
+  public currentDifficulty(): BotDifficultyId {
     const value = this.network?.state?.difficulty;
     return isBotDifficultyId(value) ? value : DEFAULT_DIFFICULTY;
   }
 
   /** Perspektive wechseln (Taste V). */
-  private toggleView = (): void => {
+  public toggleView = (): void => {
     this.firstPerson = !this.firstPerson;
     this.scoped = false;
     this.hud.setScope(false);
@@ -2889,7 +2638,7 @@ export class GameApp {
   }
 
   /** Fertige Baender entsorgen (sie leben laenger als ihr Projektil). */
-  private updateRibbons(delta: number): void {
+  public updateRibbons(delta: number): void {
     for (const ribbon of [...this.ribbons]) {
       if (ribbon.update(delta)) continue;
       this.ribbons.delete(ribbon);
@@ -2897,25 +2646,25 @@ export class GameApp {
     }
   }
 
-  private handleResize = (): void => {
+  public handleResize = (): void => {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
     this.graphics.resize(window.innerWidth, window.innerHeight);
     this.compass.resize();
   };
 
-  private static resolveDifficulty(): BotDifficultyId {
+  public static resolveDifficulty(): BotDifficultyId {
     const configured = new URLSearchParams(window.location.search).get('difficulty');
     return isBotDifficultyId(configured) ? configured : DEFAULT_DIFFICULTY;
   }
 
   /** Winkel auf -PI..PI normieren (yaw springt sonst beim Uebergang). */
-  private static wrapAngle(angle: number): number {
+  public static wrapAngle(angle: number): number {
     return Math.atan2(Math.sin(angle), Math.cos(angle));
   }
 
   /** Botzahl aus der URL (?bots=0 fuer Tests ohne KI). */
-  private static resolveBotCount(): number | undefined {
+  public static resolveBotCount(): number | undefined {
     const configured = new URLSearchParams(window.location.search).get('bots');
     if (configured === null) return undefined;
 
@@ -2924,14 +2673,14 @@ export class GameApp {
   }
 
   /** Nur fuer automatisierte Pruefungen: ?unlock=1 gibt alle Waffen frei. */
-  private static resolveUnlockAll(): boolean | undefined {
+  public static resolveUnlockAll(): boolean | undefined {
     const configured = new URLSearchParams(window.location.search).get('unlock');
     if (configured === null) return undefined;
     return configured === '1' || configured === 'true';
   }
 
   /** Feste Karte: ?seed=12345 (sonst wuerfelt der Server). */
-  private static resolveSeed(): number | undefined {
+  public static resolveSeed(): number | undefined {
     const configured = new URLSearchParams(window.location.search).get('seed');
     if (configured === null) return undefined;
 
@@ -2944,7 +2693,7 @@ export class GameApp {
    *
    * Ohne Angabe bleibt der normale Rundentimer von vier Minuten.
    */
-  private static resolveEndless(): boolean {
+  public static resolveEndless(): boolean {
     const params = new URLSearchParams(window.location.search);
     if (params.get('round') === 'endless') return true;
 
@@ -2956,7 +2705,7 @@ export class GameApp {
    * Look aus der URL: ?skin=cyber&accent=yellow&pack=none.
    * Ohne Angabe bleibt der gespeicherte Look (localStorage) stehen.
    */
-  private static resolveLook(saved: SkinConfig): SkinConfig {
+  public static resolveLook(saved: SkinConfig): SkinConfig {
     const params = new URLSearchParams(window.location.search);
     return normalizeSkinConfig({
       skinId: params.get('skin') ?? saved.skinId,
@@ -2969,20 +2718,20 @@ export class GameApp {
    * Spielmodus aus der URL: ?mode=team (auch ?mode=ffa).
    * Ohne Angabe bleibt die Wahl aus dem Startmenue (localStorage).
    */
-  private static resolveGameMode(): GameModeId | undefined {
+  public static resolveGameMode(): GameModeId | undefined {
     const configured = new URLSearchParams(window.location.search).get('mode');
     if (configured === null) return undefined;
     return normalizeGameMode(configured);
   }
 
   /** Team-Wahl aus der URL: ?team=blue|red|auto. */
-  private static resolveTeam(): TeamChoice | undefined {
+  public static resolveTeam(): TeamChoice | undefined {
     const configured = new URLSearchParams(window.location.search).get('team');
     if (configured === null) return undefined;
     return normalizeTeamChoice(configured);
   }
 
-  private static resolveServerUrl(): string {
+  public static resolveServerUrl(): string {
     const configured = import.meta.env.VITE_SERVER_URL as string | undefined;
     if (configured) return configured;
 
@@ -2993,4 +2742,11 @@ export class GameApp {
     const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
     return `${protocol}://${window.location.hostname}:${NETWORK.port}`;
   }
+
+  /**
+   * Alles, was der Frame ins HUD schreibt (Punkte, Karten, Overlays).
+   */
+  private readonly ui = new GameUiBridge(this);
+
+
 }

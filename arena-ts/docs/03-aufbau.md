@@ -69,7 +69,12 @@ arena-ts/
 ├── client/
 │   └── src/
 │       ├── main.ts             Einstiegspunkt
-│       ├── core/GameApp.ts     Orchestrierung: Szene, Loop, Kamera, Netzwerk
+│       ├── core/GameApp.ts     Orchestrierung: Szene, Aufbau, Spielzustand
+│       ├── core/GameLoop.ts    Frame-Takt, Delta-Klemme, FPS, HUD-Drosselung
+│       ├── core/GameNetworkBridge.ts  Server-Ereignis -> Handler
+│       ├── core/GameUiBridge.ts       HUD-Takt: Punkte, Karten, Overlays
+│       ├── core/network/       CombatEvents, MatchEvents, LootEvents,
+│       │                       SkillEvents, NetworkMessages (Ereignis-Typen)
 │       ├── core/CameraController.ts  Kamera, Trauma-Shake, FOV-Punch
 │       ├── core/NetworkManager.ts  die einzige Stelle mit Colyseus-Kontakt
 │       ├── core/InputController.ts Tastatur, Maus, Pointer Lock
