@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-import { CAMERA, NETWORK, PLAYER, WORLD } from '@arena/shared/config/GameConfig';
+import { CAMERA, NETWORK, PLAYER } from '@arena/shared/config/GameConfig';
 import {
   GRID_HEIGHT,
   TURBO_BUILD_INTERVAL_MS,
@@ -15,19 +15,12 @@ import { PhysicsWorld, type CharacterHandle } from '@arena/shared/physics/Physic
 import { explosionImpulseAt, EXPLOSION_FEEL } from '@arena/shared/physics/ExplosionImpulse';
 import type { Player } from '@arena/shared/schema/GameState';
 import type { GameState } from '@arena/shared/schema/GameState';
-import { clampToArena } from '@arena/shared/utils/ArenaMath';
 import { buildMapChests, buildMapPhysics } from '@arena/shared/map/MapGenerator';
 import type { ArenaMap } from '@arena/shared/map/MapTemplates';
 import { TerrainGenerator, pieceGroundHeight } from '@arena/shared/terrain/TerrainGenerator';
 import { generateFoliage } from '@arena/shared/terrain/FoliageGenerator';
-import {
-  MOVEMENT,
-  isInWater,
-  moveSpeedFactor,
-  swimVerticalSpeed,
-} from '@arena/shared/movement/MovementConfig';
-import { jumpPadAt, jumpPadLaunch } from '@arena/shared/movement/JumpPads';
 import { canSprint, isExhausted, isHeavyWeapon } from '@arena/shared/movement/Endurance';
+import { MOVEMENT } from '@arena/shared/movement/MovementConfig';
 import { WEAPON_MOUNT } from '@arena/shared/weapons/WeaponMount';
 
 import { generateOpenWorld, type OpenWorld } from '@arena/shared/world/WorldGenerator';
@@ -85,7 +78,6 @@ import {
   backpackDefinition,
   type BackpackDefinition,
 } from '@arena/shared/customization/BackpackConfig';
-import { FALL_DAMAGE, canOpenGlider } from '@arena/shared/customization/FallDamage';
 import { BUILD_AIM_DISTANCE } from '@arena/shared/building/BuildSnapping';
 import {
   SUPPORT_OVERLAP_TOLERANCE,
@@ -107,6 +99,7 @@ import { CameraController } from './CameraController.ts';
 import { GameLoop } from './GameLoop.ts';
 import { GameNetworkBridge } from './GameNetworkBridge.ts';
 import { GameUiBridge } from './GameUiBridge.ts';
+import { LocalMovement } from './LocalMovement.ts';
 import { readWeaponSlots } from './weaponSlots.ts';
 import { WeaponViewSync } from './WeaponViewSync.ts';
 import { InputController } from './InputController.ts';
@@ -853,7 +846,7 @@ export class GameApp {
     this.updateLoot(state, delta);
     this.updateChests(state, delta);
     this.ui.updateInteractHint();
-    this.updateLocalMovement(delta);
+    this.localMovement.update(delta);
     // Chunks folgen dem Spieler: laden, was in Sicht kommt, entladen, was weg ist.
     // Neue Chunks veraendern den Schattenwurf, deshalb fordern sie ein neues
     // Standbild der Schattenkarte an.
@@ -1073,231 +1066,6 @@ export class GameApp {
     this.hud.setStatus(
       'Dieser Raum läuft im Modus Jeder gegen jeden - die Team-Wahl gilt erst in einem neuen Raum.'
     );
-  }
-
-  public updateLocalMovement(delta: number): void {
-    const entity = this.localEntity;
-    const input = this.input;
-    const state = this.network?.state;
-    const physics = this.physics;
-    const character = this.character;
-    if (!entity || !input || !state) return;
-
-    const me = state.players.get(this.network?.sessionId ?? '');
-    const canMove = Boolean(me?.alive);
-
-    // Erst loslassen, dann wieder springen duerfen (Aufstehen per Leertaste).
-    if (!input.jumpRequested) this.jumpLocked = false;
-
-    // See? Dann wird geschwommen, nicht gelaufen.
-    const groundY = this.terrain ? this.terrain.getHeightAt(this.position.x, this.position.z) : 0;
-    const inWater = isInWater(groundY, this.position.y);
-    this.setSwimming(inWater);
-
-    if (canMove && physics && character) {
-      const backpack = this.ownBackpack();
-      const movement = input.movement;
-      const length = Math.hypot(movement.x, movement.z);
-
-      let desiredX = 0;
-      let desiredZ = 0;
-
-      if (length > 0) {
-        const dirX = movement.x / length;
-        const dirZ = movement.z / length;
-        const cos = Math.cos(input.yaw);
-        const sin = Math.sin(input.yaw);
-        // Sprint (Shift) auf dem Land, schwere Waffen bremsen
-        // (Sniper 0.8x, Minigun 0.68x). Unter Wasser gilt das Schwimmtempo -
-        // Sprinten schwimmt nicht schneller, das macht den See zur Barriere.
-        // Liegen laesst nur 35 % Tempo zu; unter 15 % Ausdauer ist Sprint tabu.
-        const meEndurance = me?.endurance ?? 100;
-        const sprint =
-          input.sprinting && !inWater && !this.isProne && canSprint(meEndurance)
-            ? PLAYER.sprintMultiplier
-            : 1;
-        const stance = this.isProne ? MOVEMENT.prone.speedFactor : 1;
-        const step =
-          PLAYER.moveSpeed *
-          this.currentWeaponStats().moveSpeedMultiplier *
-          sprint *
-          stance *
-          (this.gliding ? FALL_DAMAGE.gliderSpeedMultiplier : 1) *
-          moveSpeedFactor(inWater, this.position.y) *
-          delta;
-
-        desiredX = (dirX * cos + dirZ * sin) * step;
-        desiredZ = (-dirX * sin + dirZ * cos) * step;
-      }
-
-      // Sprungpad: der seitliche Schub klingt im Flug ab
-      if (this.launchTime > 0) {
-        desiredX += this.launchX * delta;
-        desiredZ += this.launchZ * delta;
-        const drag = Math.exp(-MOVEMENT.jumpPad.glideDrag * delta);
-        this.launchX *= drag;
-        this.launchZ *= drag;
-        this.launchTime = Math.max(0, this.launchTime - delta);
-      }
-
-      // Explosions-Wegstoss (Rocket-Jump): seitlich plus einmaliger Schub nach oben
-      if (this.knockTime > 0) {
-        desiredX += this.knockX * delta;
-        desiredZ += this.knockZ * delta;
-        const drag = Math.exp(-4.5 * delta);
-        this.knockX *= drag;
-        this.knockZ *= drag;
-        this.knockTime = Math.max(0, this.knockTime - delta);
-        if (this.knockTime === 0) {
-          this.knockX = 0;
-          this.knockZ = 0;
-        }
-      }
-
-      // Wippen der Waffe: weich zwischen Stehen und Laufen ueberblenden
-      const moveTarget = length > 0 && this.grounded ? 1 : 0;
-      this.moveSpeedRatio += (moveTarget - this.moveSpeedRatio) * Math.min(1, delta * 8);
-
-      // Leertaste im Liegen steht auf (und springt nicht sofort).
-      if (this.isProne && input.jumpRequested) this.setProne(false);
-
-      if (inWater) {
-        // Schwimmen: Auftrieb zieht zur Oberflaeche, Leertaste hebt an
-        this.grounded = false;
-        this.gliding = false;
-        this.launchTime = 0;
-        this.launchX = 0;
-        this.launchZ = 0;
-        this.knockTime = 0;
-        this.knockX = 0;
-        this.knockZ = 0;
-        this.velocityY = swimVerticalSpeed(this.position.y, input.jumpRequested);
-      } else {
-        // Gleitschirm: Leertaste im freien Fall ab 3,5 m oeffnet das Segel.
-        // Danach sinkt die Figur konstant mit 3,5 m/s statt zu fallen.
-        if (
-          canOpenGlider({
-            backpackId: backpack.id,
-            airborne: !this.grounded,
-            fallDistance: this.airbornePeakY - this.position.y,
-            rearmAt: this.glideRearmAt,
-            now: performance.now(),
-          }) &&
-          input.jumpRequested
-        ) {
-          this.gliding = true;
-          this.velocityY = -FALL_DAMAGE.gliderSinkRate;
-          this.hud.setStatus('Gleitschirm offen - sanft sinken');
-        }
-
-        if (input.jumpRequested && this.grounded && !this.jumpLocked && performance.now() >= this.jumpBlockedUntil) {
-          this.velocityY = PLAYER.jumpSpeed;
-          this.grounded = false;
-          this.airbornePeakY = this.position.y;
-        }
-
-        // Nur in der Luft wirkt Schwerkraft - sonst wuerde die Figur bei
-        // Bodenkontakt langsam in den Boden sinken.
-        if (this.grounded) {
-          this.velocityY = 0;
-        } else if (this.gliding) {
-          this.velocityY = -FALL_DAMAGE.gliderSinkRate;
-        } else {
-          const gravity =
-            this.launchTime > 0
-              ? PLAYER.gravity * MOVEMENT.jumpPad.glideGravityScale
-              : PLAYER.gravity;
-          this.velocityY += gravity * delta;
-        }
-      }
-
-      // Die Physik entscheidet ueber Rampen, Waende, Kanten und Bodenkontakt
-      const result = physics.moveCharacter(character, {
-        x: desiredX,
-        y: this.velocityY * delta,
-        z: desiredZ,
-      });
-
-      // Landung: vor dem Nullsetzen der Fallgeschwindigkeit merken
-      const fallSpeed = -this.velocityY;
-      const wasGrounded = this.grounded;
-      const wasGliding = this.gliding;
-
-      this.grounded = result.grounded && !inWater;
-      if (this.grounded) {
-        if (this.velocityY <= 0) this.velocityY = 0;
-        this.launchTime = 0;
-        this.launchX = 0;
-        this.launchZ = 0;
-        this.knockTime = 0;
-        this.knockX = 0;
-        this.knockZ = 0;
-
-        if (wasGliding) {
-          this.gliding = false;
-          this.glideRearmAt = performance.now() + FALL_DAMAGE.gliderRearmMs;
-          this.hud.setStatus('Gelandet - Gleitschirm in 3 s bereit');
-        }
-      }
-
-      if (!wasGrounded && result.grounded && fallSpeed > 2) {
-        this.juice.onLand(fallSpeed);
-      }
-
-      this.position.set(result.x, result.y, result.z);
-
-      // Hoechster Punkt seit dem Verlassen des Bodens - Grundlage der 3,5-m-Regel
-      if (this.grounded) this.airbornePeakY = this.position.y;
-      else this.airbornePeakY = Math.max(this.airbornePeakY, this.position.y);
-
-      const beforeX = this.position.x;
-      const beforeZ = this.position.z;
-      clampToArena(this.position, PLAYER.radius, WORLD.halfSize);
-
-      if (beforeX !== this.position.x || beforeZ !== this.position.z) {
-        physics.setCharacterPosition(character, this.position.x, this.position.y, this.position.z);
-      }
-
-      // Steht die Figur auf einem Sprungpad?
-      this.tryJumpPad();
-    }
-
-    entity.setLocalTransform(this.position.x, this.position.y, this.position.z, input.yaw);
-    entity.setGliding(this.gliding);
-
-    physics?.step(delta);
-  }
-
-  /** Schwimmzustand setzen und einmalig melden (kein Status-Spam). */
-  public setSwimming(value: boolean): void {
-    if (value === this.swimming) return;
-    this.swimming = value;
-    this.hud.setStatus(value ? 'Schwimmen - im Wasser langsamer' : 'Wieder an Land');
-  }
-
-  /**
-   * Sprungpad unter den Fuessen: starke Ladung nach oben plus Schub in
-   * Richtung Ziel. Der Cooldown verhindert, dass man im Pad klebt.
-   */
-  public tryJumpPad(): void {
-    const world = this.openWorld;
-    if (!world || this.swimming) return;
-
-    const now = performance.now();
-    if (now < this.padCooldownAt) return;
-
-    const pad = jumpPadAt(world.jumpPads, this.position.x, this.position.y, this.position.z);
-    if (!pad) return;
-
-    const launch = jumpPadLaunch(pad);
-    this.velocityY = launch.up;
-    this.launchX = launch.x;
-    this.launchZ = launch.z;
-    this.launchTime = 6;
-    this.grounded = false;
-    this.padFlightUntil = now + 6000;
-    this.padCooldownAt = now + MOVEMENT.jumpPad.cooldownMs;
-    this.hud.setStatus(`Sprungpad: ${pad.label}`);
   }
 
   /**
@@ -2555,5 +2323,7 @@ export class GameApp {
    */
   public readonly ui = new GameUiBridge(this);
 
-  private readonly weaponViewSync = new WeaponViewSync(this);
+  public readonly weaponViewSync = new WeaponViewSync(this);
+
+  private readonly localMovement = new LocalMovement(this);
 }
