@@ -1,4 +1,8 @@
 import type { GameApp } from './GameApp.ts';
+import type { BuildPieceType } from '@arena/shared/building/BuildingConfig';
+import type { BuildTarget } from '../building/BuildController.ts';
+
+const DEG = Math.PI / 180;
 
 /**
  * Debug-Haken fuer automatisierte Pruefungen (`window.__arena`).
@@ -10,7 +14,83 @@ import type { GameApp } from './GameApp.ts';
  * Aus GameApp ausgelagert: gleiche Werte, gleiche Struktur.
  */
 export function installDebugHooks(app: GameApp): void {
+  // --- Test-Haken Bauen ---------------------------------------------------
+  // Antworten des Servers mitschreiben, damit ein Skript Vorschau und echtes
+  // Bauteil vergleichen kann. Der Listener wird beim ersten Zugriff gehaengt.
+  const buildLog: string[] = [];
+  let buildHooked = false;
+  const ensureBuildHooks = (): void => {
+    if (buildHooked || !app.network) return;
+    buildHooked = true;
+    app.network.onBuildRejected((message) => buildLog.push(`rejected:${message.reason}`));
+    app.network.onBuildPlaced((message) => buildLog.push(`placed:${message.id}`));
+  };
+
+  const buildings = () => {
+    ensureBuildHooks();
+    const list = app.network?.state?.buildings;
+    if (!list) return [];
+    return [...list.values()].map((piece) => ({
+      id: piece.id,
+      type: piece.type,
+      gridX: piece.gridX,
+      gridY: piece.gridY,
+      gridZ: piece.gridZ,
+      rotationY: piece.rotationY,
+      baseY: piece.baseY,
+      hp: piece.hp,
+    }));
+  };
+
   (window as unknown as Record<string, unknown>).__arena = {
+    /** Test-Haken: bauen wie ein Klick (ohne Maus), Zustand setzen, messen. */
+    build: {
+      pieces: buildings,
+      log: (): string[] => {
+        ensureBuildHooks();
+        return [...buildLog];
+      },
+      /** Ein Bauauftrag wie ein Rechtsklick (turbo = 85-ms-Takt). */
+      place: (turbo = false): boolean => app.buildPlacement.placeBuild(turbo),
+      /** Zielfeld der aktuellen Vorschau (dieselbe Rechnung wie der Klick). */
+      target: (): BuildTarget =>
+        app.buildController.computeTarget(
+          app.body.position,
+          app.input?.yaw ?? 0,
+          app.input?.pitch ?? 0,
+          app.buildReach(),
+          app.buildPlacement.buildNeighbourhood()
+        ),
+      /** Darf dort gebaut werden? (Halt + Kapsel + Arena) */
+      canBuild: (target: BuildTarget): boolean => app.buildPlacement.canBuildTarget(target),
+      /** Warum nicht? (Stuetzpunkt-Label oder null) */
+      support: (target: BuildTarget) => app.buildPlacement.placementSupport(target),
+      /** Blick und Teil setzen (Grad, positiv = nach unten wie im Input). */
+      aim: (yawDeg: number, pitchDownDeg: number): void => {
+        if (!app.input) return;
+        app.input.yaw = yawDeg * DEG;
+        app.input.pitch = pitchDownDeg * DEG;
+      },
+      piece: (type: BuildPieceType): void => app.buildController.choose(type),
+      /** Figur an eine Stelle setzen (nur fuer Messungen, Server bleibt autoritativ). */
+      warp: (x: number, y: number, z: number): void => {
+        app.body.position.set(x, y, z);
+      },
+      /** Standflaeche an einer Stelle (Kartenbauwerk/Gelaende) in Metern. */
+      surface: (x: number, z: number): number | null => {
+        const hit = app.physics?.raycast({ x, y: 160, z }, { x: 0, y: -1, z: 0 }, 320);
+        return hit ? hit.y : null;
+      },
+      /** Statischer Halt fuer eine Zelle? (Raycast-Ring wie im Server) */
+      hasStatic: (gridX: number, gridY: number, gridZ: number, type: BuildPieceType): boolean =>
+        app.buildPlacement.hasStaticSupport(gridX, gridY, gridZ, type),
+      /** Bodenkontakt wie im Frame melden, damit die Hysterese nicht blockt. */
+      grounded: (value: boolean): void => {
+        app.body.grounded = value;
+        app.buildController.updateBuildState(value, app.input?.pitch ?? 0, app.input?.yaw ?? 0);
+      },
+    },
+
     /** Das Ego-Waffenmodell - nur fuer optische Pruefungen (Winkel/Framing). */
     viewWeapon: app.viewWeapon.group,
     /** Szene und Kamera fuer Bildpruefungen (nur lesen). */

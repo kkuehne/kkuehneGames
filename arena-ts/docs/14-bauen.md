@@ -133,6 +133,21 @@ am Bauteil und wird an alle Folgeteile vererbt. Auf freiem Hanggelände erhalten
 Wand und Rampe einen **1,20 m** tiefen Fundament-Sockel (`FOUNDATION_DEPTH`),
 damit unter dem Bauteil keine Fuge zum abfallenden Boden entsteht.
 
+### An der Kante stehen und bauen
+
+Zwei Dinge hielten die Vorschau bisher genau dort rot, wo gebaut werden soll:
+
+- **Die eigene Kapsel.** Eine Wand steht auf der Zellkante - also dort, wo der
+  Spieler oft selbst steht. Sie ist 0,28 m dünn und schiebt ihn beim nächsten
+  Schritt 0,14 m zur Seite; sie klemmt ihn nicht ein. Deshalb zählt eine Wand
+  **nie** als Einklemmen, nur Böden (Decke über dem Kopf, Platte im Körper).
+- **Der Bodenkontakt.** An Kanten, auf Rampen und im Sprint fällt `grounded`
+  für einen Frame weg. `BUILD_GROUND_COYOTE_MS` (160 ms) hält „steht" kurz
+  fest, damit die Vorschau nicht flackert und der Klick nicht ins Leere geht.
+
+Vorschau und Server benutzen dieselbe Kapselprobe (`capsuleInsidePiece`) und
+dieselbe Standzelle (`findSupport`) - was grün leuchtet, wird gebaut.
+
 ## Ausrichtung ohne Dreh-Taste
 
 Weil Rechtsklick selbst baut, gibt es kein „R dreht das Bauteil“ mehr — das

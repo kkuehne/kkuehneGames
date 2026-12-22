@@ -776,10 +776,10 @@ console.log('');
     const system = new BuildingSystem();
     const inBody = system.place(
       'tester',
-      // Wand steht 4 m hoch im Koerper - die Platte auf Fusshoehe waere nur
-      // ein Trittbrett.
-      { type: 'wall', gridX: 0, gridY: 1, gridZ: 0, rotationY: 0 },
-      { requireSupport: true, bodies: [{ x: 0, feetY: 4, z: -2, height: 1.8 }] }
+      // Bodenplatte im Koerper (Decke 0,5 m ueber dem Kopf) - eine duenne Wand
+      // an der Standkante schiebt die Figur nur 0,14 m zur Seite und ist erlaubt.
+      { type: 'floor', gridX: 0, gridY: 1, gridZ: 0, rotationY: 0 },
+      { requireSupport: true, bodies: [{ x: 0, feetY: 3.5, z: 0, height: 1.8 }] }
     );
     check(
       'Server lehnt Bauen in eine Figur ab (kein-platz)',

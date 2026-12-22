@@ -135,7 +135,7 @@ export class BuildPlacement {
         x: this.app.body.position.x,
         z: this.app.body.position.z,
         feetY: this.app.body.position.y,
-        grounded: this.app.body.grounded,
+        grounded: this.app.buildController.grounded,
       },
     });
   }

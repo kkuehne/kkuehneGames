@@ -19,7 +19,12 @@ import {
   gridCenter,
 } from '../shared/building/BuildingConfig.ts';
 import { degreesToPitchUp, type BuildAim } from '../shared/building/BuildSnapping.ts';
-import { pieceBounds, pieceSurfaceHeight, type PlacedPiece } from '../shared/building/BuildingMath.ts';
+import {
+  capsuleInsidePiece,
+  pieceBounds,
+  pieceSurfaceHeight,
+  type PlacedPiece,
+} from '../shared/building/BuildingMath.ts';
 import { getPieceConfig } from '../shared/building/BuildingConfig.ts';
 import {
   BuildSocketGraph,
@@ -272,6 +277,32 @@ console.log('');
     'der Dach-Socket zeigt auch rueckwaerts auf die Box',
     roofSocket !== null && roofSocket.baseY === 0,
     roofSocket === null ? '-' : roofSocket.role
+  );
+
+  // An der Kante stehen und bauen: die Wand liegt auf der Standlinie, ist aber
+  // nur 0,28 m dick - sie klemmt die Figur nicht ein (nur Boeden tun das).
+  const wallOnEdge: PlacedPiece = {
+    type: 'wall',
+    gridX: 0,
+    gridY: 0,
+    gridZ: 0,
+    rotationY: 180,
+    baseY: 0,
+  };
+  check(
+    'Wand auf der Standkante blockiert die eigene Kapsel nicht',
+    capsuleInsidePiece(wallOnEdge, getPieceConfig('wall'), 0, 0, 2) === false,
+    'Kapsel bei z = 2 (Wandmitte z = 2)'
+  );
+  check(
+    'Decke ueber dem Kopf bleibt gesperrt',
+    capsuleInsidePiece(
+      { type: 'floor', gridX: 0, gridY: 1, gridZ: 0, rotationY: 0, baseY: 0 },
+      getPieceConfig('floor'),
+      0,
+      3.5,
+      0
+    ) === true
   );
 }
 

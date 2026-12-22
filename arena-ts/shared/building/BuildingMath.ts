@@ -306,6 +306,11 @@ export function capsuleInsidePiece(
   radius = 0.25
 ): boolean {
   if (piece.type === 'ramp') return false;
+  // Eine Wand ist 0,28 m duenn: wer an ihrer Kante steht, wird beim naechsten
+  // Schritt 0,14 m zur Seite geschoben (`resolvePieceCollisions`). Sie klemmt
+  // niemanden fest - und genau an der Kante will man bauen. Nur Boeden (Decke
+  // ueber dem Kopf, Platte im Koerper) blockieren.
+  if (piece.type === 'wall') return false;
 
   // Eigene, exakte Grundflaeche: `pieceBounds` weitet die duenne Wandachse
   // fuer Trefferpruefungen auf 0,3 m auf - hier wuerde das "an der Wand
@@ -328,15 +333,15 @@ export function capsuleInsidePiece(
   };
 
   const mid = feetY + capsuleHeight * 0.5;
-  const samples: ReadonlyArray<readonly [number, number, number]> = [
-    [0, feetY + 0.12, 0],
-    [0, mid, 0],
-    [0, feetY + capsuleHeight - 0.05, 0],
-    [radius, mid, 0],
-    [-radius, mid, 0],
-    [0, mid, radius],
-    [0, mid, -radius],
-  ];
+  // Achse entlang der Figur: Schritte von hoechstens 0,25 m, damit eine duenne
+  // Decke (0,25 m) zwischen zwei Proben nicht durchrutscht.
+  const samples: Array<readonly [number, number, number]> = [];
+  const steps = Math.max(2, Math.ceil(capsuleHeight / 0.25));
+  for (let index = 0; index <= steps; index += 1) {
+    const y = feetY + 0.05 + (capsuleHeight - 0.1) * (index / steps);
+    samples.push([0, y, 0]);
+  }
+  samples.push([radius, mid, 0], [-radius, mid, 0], [0, mid, radius], [0, mid, -radius]);
 
   return samples.some(([dx, y, dz]) => inside(dx, y, dz));
 }

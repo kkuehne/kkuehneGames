@@ -52,6 +52,12 @@ export interface BuildPlacementContext {
 /** So lange bleibt eine frisch gebaute Zelle (und die Etage darueber) gesperrt. */
 export const BUILD_PLACE_LOCK_MS = 180;
 
+/**
+ * So lange gilt die Figur nach dem letzten Bodenkontakt noch als stehend (ms).
+ * Ohne den Puffer flackert die Vorschau an Kanten und Rampen rot.
+ */
+export const BUILD_GROUND_COYOTE_MS = 160;
+
 /** Abstand zwischen zwei Turbo-Teilen (ms) - erster Auftrag sofort. */
 export const TURBO_REPEAT_MS = 85;
 
@@ -98,26 +104,15 @@ export class BuildController {
    * Nur dann baut ein steiler Blick nach unten eine Etage tiefer - im Fall
    * faengt eine Platte den Sturz auf der eigenen Etage ab.
    */
-  public grounded = true;
-  /**
-   * Runterbauen an/aus, mit **Hysterese**.
-   *
-   * Ohne sie springt die Vorschau bei jedem Grad um die 30-Grad-Schwelle
-   * zwischen zwei Etagen ("zittern"). An geht es ab 36 Grad Blick nach unten,
-   * aus erst wieder unter 24 Grad - und nur auf festem Grund.
-   */
+  public grounded = true;  /** Runterbauen an/aus, mit Hysterese (an ab 36 Grad, aus unter 24 Grad). */
   private descendLatch = false;
   /** Blick nach unten (rad), ab dem runtergebaut wird */
   private static readonly DESCEND_ON_RAD = (36 * Math.PI) / 180;
+  /** Letzter Frame mit Bodenkontakt (performance.now) */
+  private lastGroundedAt = -Infinity;
   /** Blick nach unten (rad), unter dem das Runterbauen wieder aufhoert */
   private static readonly DESCEND_OFF_RAD = (24 * Math.PI) / 180;
-  /**
-   * So lange muss ein Wechsel anhalten, bevor er greift (ms).
-   *
-   * Ohne diese Haltezeit flackert die Vorschau, wenn der Bodenkontakt an einer
-   * Kante fuer einen Frame wegfaellt: der Wunsch kippt dann jeden Frame
-   * zwischen zwei Etagen ("zittern").
-   */
+  /** Haltezeit, bis ein Wechsel greift (gegen Zittern an der Schwelle) */
   private static readonly DESCEND_HOLD_MS = 140;
   /** Wunsch, der gerade auf seine Haltezeit wartet */
   private pendingDescend: boolean | null = null;
@@ -128,12 +123,7 @@ export class BuildController {
   private yaw = 0;
   /** Laeuft gerade ein Zug (rechte Maustaste gedrueckt)? */
   private strokeActive = false;
-  /**
-   * Wurde waehrend der gehaltenen rechten Maustaste am Mausrad gedreht?
-   *
-   * Nur eine Information fuer HUD/Tests: gebaut wird beim Loslassen trotzdem -
-   * und zwar das zuletzt gewaehlte Teil.
-   */
+  /** Wurde waehrend der gehaltenen rechten Maustaste am Mausrad gedreht? */
   private scrolledWhileRightHeld = false;
   /** Naechster Turbo-Takt (performance.now); 0 = noch keiner gelaufen */
   private turboNextAt = 0;
@@ -157,9 +147,13 @@ export class BuildController {
     yaw = this.yaw,
     now = performance.now()
   ): void {
-    this.grounded = grounded;
     this.yaw = yaw;
     this.pitchDown = pitch;
+
+    // Kurzer Puffer: an Kanten faellt der Kontakt fuer einen Frame weg - die
+    // Vorschau soll dort trotzdem "steht" melden.
+    if (grounded) this.lastGroundedAt = now;
+    this.grounded = grounded || now - this.lastGroundedAt <= BUILD_GROUND_COYOTE_MS;
 
     // Wunsch von diesem Frame: an nur auf festem Grund und steil genug,
     // aus bei flachem Blick oder ohne Grund - dazwischen bleibt es, wie es ist.

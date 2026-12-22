@@ -182,6 +182,25 @@ check(
 );
 controller.endStroke();
 
+// ---------------------------------------------------------------------------
+console.log('');
+console.log('Bodenkontakt an der Kante: kurzer Puffer statt Flackern');
+console.log('');
+
+// An einer Deckkante faellt der Kontakt fuer einen Frame weg. Ohne Puffer
+// meldet die Vorschau dort "kein Halt" und der Klick baut nichts.
+{
+  const latch = new BuildController();
+  latch.updateBuildState(true, 0, 0, 9000);
+  check('stehend: grounded', latch.grounded === true);
+
+  latch.updateBuildState(false, 0, 0, 9060);
+  check('ein Frame ohne Kontakt: gilt weiter als stehend', latch.grounded === true);
+
+  latch.updateBuildState(false, 0, 0, 9200);
+  check('nach 200 ms Fall: nicht mehr stehend', latch.grounded === false);
+}
+
 console.log('');
 if (failures.length > 0) {
   console.log(`FEHLGESCHLAGEN (${failures.length}):`);
