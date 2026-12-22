@@ -134,6 +134,19 @@ Geometrie liegt bei den Buildern:
 | `weapons/mesh/MeshParts.ts` | Kisten, Rohre, Ringe, Rails, Lueftungsschlitze |
 | `weapons/mesh/WeaponMaterials.ts` | geteilte PBR-Materialien und Texturen |
 
+## Welt, Figur und Projektile
+
+| Datei | Aufgabe |
+| --- | --- |
+| `map/WorldRenderer.ts` | Aufbau-Reihenfolge, Update, Dispose, Geometrie-Helfer |
+| `map/WorldLights.ts` | Sonne, Schatten-Fokus, Tunnellampen |
+| `map/WorldStructures.ts` | Rand, Mauern, Tuerme |
+| `map/WorldProps.ts` | Requisiten (Felsen, Baeume, Faesser) als InstancedMesh |
+| `entities/CharacterRig.ts` | Figur: Farben, Team, Glühen, Glider-Zustand |
+| `entities/CharacterRigParts.ts` | Koerperteile (Becken, Torso, Schultern, Kopf, Rucksack, Beine, Arme) |
+| `entities/ProjectileEntity.ts` | Projektil-Optik: Spur, Flamme, Rauch, Lebenszyklus |
+| `entities/ProjectileMeshes.ts` | Meshes je Geschossart (Kugel, Leuchtspur, Shuriken, Plasma, Rakete) |
+
 ## Dokumentation
 
 | Thema | Datei |
