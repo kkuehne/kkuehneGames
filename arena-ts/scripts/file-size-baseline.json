@@ -4,11 +4,8 @@
   "files": {
     "client/src/core/GameApp.ts": 3462,
     "client/src/weapons/WeaponMeshFactory.ts": 1977,
-    "client/src/effects/VfxManager.ts": 1560,
     "shared/map/ArenaLayout.ts": 1541,
     "client/src/graphics/TextureFactory.ts": 1132,
-    "client/src/audio/AudioManager.ts": 1007,
-    "client/src/ui/Hud.ts": 972,
     "shared/world/WorldGenerator.ts": 875,
     "client/src/ui/JoinOverlay.ts": 862,
     "shared/building/BuildSnapping.ts": 779,
@@ -30,7 +27,9 @@
     "client/src/ui/CompassHUD.ts": 433,
     "server/src/ai/BotController.ts": 427,
     "shared/terrain/FoliageGenerator.ts": 424,
+    "client/src/audio/AudioManager.ts": 421,
     "client/src/building/BuildController.ts": 412,
+    "client/src/effects/ExplosionVfx.ts": 411,
     "server/src/ai/NavGrid.ts": 408
   }
 }

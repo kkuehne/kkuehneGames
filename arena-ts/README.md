@@ -85,6 +85,40 @@ Die KI ist ebenfalls geteilt: `BotBrain` (Entscheidung) mit `BotBrainAssault`,
 `BotBrainBuild` und `BotBrainMovement`, `BotController` (Ausfuehrung) mit `BotMotion`
 und `BotWeapons`, `NavGrid` (Raster) mit `NavGridPieces` und `NavGridTerrain`.
 
+## HUD-Aufbau (ui/hud/)
+
+`client/src/ui/Hud.ts` ist nur noch Koordinator: es holt die DOM-Elemente, haelt den
+Lebenszyklus und reicht jede Anzeige an ein Widget weiter. Die Widgets kennen ihre
+Elemente selbst (`ui/hud/dom.ts` liefert `requireElement`):
+
+| Datei | Aufgabe |
+| --- | --- |
+| `ui/hud/StatusBarsWidget.ts` | HP, Schild, Ruestungs-Segmente, Ausdauer, Buff-Badges, Tarn-/Zweibein-Hinweis |
+| `ui/hud/InventoryBarWidget.ts` | Waffenpanel mit Munition, Waffen- und Bau-Slots, Rucksack, Spezialangriff [Q], Hitze, Zielfernrohr |
+| `ui/hud/TopMatchWidget.ts` | Scoreboard, Team-Punktestand, Kill-Feed, KI-Stufe, FPS, Debug-Schalter |
+| `ui/hud/HudTypes.ts` | gemeinsame Typen (ActionHint, BuffState, DebugState, WeaponSlotInfo) |
+
+Die oeffentliche API von `Hud` bleibt unveraendert - jedes Widget hat dort eine
+Delegationsmethode, `GameApp` muss nichts wissen.
+
+## Effekte und Sound
+
+Auch hier gilt: die Manager halten nur Pools und den Lebenszyklus, die einzelnen
+Effekte stecken in eigenen Dateien.
+
+| Datei | Aufgabe |
+| --- | --- |
+| `effects/VfxManager.ts` | Pools, Update-Schleife, Dispose; oeffentliche API wie bisher |
+| `effects/WeaponVfx.ts` | Muendungsfeuer, Lichtblitze, Strahlen, Einschlag, Huelsen |
+| `effects/ExplosionVfx.ts` | Explosion, Funken, Gestein, Staub, Decals, Truemmer |
+| `effects/SkillVfx.ts` | Luftschlag-Warnung und -Raketen, Shuriken |
+| `effects/UltimateVfx.ts` | Bodenschlag, EMP-Strahl, EMP-Kugel, Markierung |
+| `effects/TeamVfx.ts` | Team-Pakete, Sanitaeter-Strahl, Heilpuls |
+| `audio/AudioManager.ts` | Context, Master, Schuesse/Nachladen, Loot, Treffer |
+| `audio/WeaponSynth.ts` | Klangdaten (`SHOTS`, `RELOADS`) und die MG-Renderschleifen |
+| `audio/SkillAudio.ts` | Klaenge der Spezialangriffe (Q) |
+| `audio/WeaponAudio.ts` | Minigun-Motor (schon vorher eigenstaendig) |
+
 ## Dokumentation
 
 | Thema | Datei |
