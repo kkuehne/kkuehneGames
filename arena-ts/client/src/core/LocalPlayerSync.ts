@@ -23,7 +23,7 @@ export class LocalPlayerSync {
     this.app.hud.setHealth(player.hp);
 
     // In der Egoperspektive sieht man den eigenen Koerper nicht
-    entity.group.visible = player.alive && !this.app.firstPerson;
+    entity.setBodyVisible(player.alive && !this.app.firstPerson);
     // Haltung kommt aus der lokalen Vorhersage, nicht aus dem Server-Echo
     entity.setProne(this.app.isProne);
 

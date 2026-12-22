@@ -130,6 +130,18 @@ const color = new THREE.Color();
 cloth.getColorAt(0, color);
 check('setColor faerbt die Instanzen der Klasse', color.r > 0.9 && color.g < 0.3, color.getHexString());
 
+// --- Treffer-Gluehen ---------------------------------------------------
+batch.setGlow(rigHandle, 1);
+glow.getColorAt(0, color);
+check(
+  'setGlow skaliert die Instanzfarbe der glow-Teile (grau, nicht farbig)',
+  color.r > 2 && Math.abs(color.r - color.g) < 1e-4 && Math.abs(color.g - color.b) < 1e-4,
+  `${color.r.toFixed(2)}/${color.g.toFixed(2)}/${color.b.toFixed(2)}`
+);
+batch.setGlow(rigHandle, 0);
+glow.getColorAt(0, color);
+check('setGlow(0) stellt den Ruhewert her', Math.abs(color.r - 1) < 1e-3, color.r.toFixed(3));
+
 // --- Abmelden ----------------------------------------------------------
 const second = buildRig();
 const secondHandle = batch.addRig(second.root, second.parts);

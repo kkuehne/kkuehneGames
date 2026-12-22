@@ -10,9 +10,15 @@ import * as THREE from 'three';
  *
  * | Klasse | Inhalt | Werte |
  * | --- | --- | --- |
- * | `cloth` | primary, secondary, trim, boots | roughness 0.7, metalness 0.1 |
+ * | `cloth` | primary, secondary, boots | roughness 0.7, metalness 0.1 |
+ * | `trim` | trim (Guertel, Helmrand, Schulterleisten) | roughness 0.42, metalness 0.7 |
  * | `metal` | metal, Visierrahmen | roughness 0.32, metalness 0.9 |
  * | `glow` | visor, accent, Rucksack-Leuchten | Emissive aus der Vertex-Farbe |
+ *
+ * `trim` ist eine eigene Klasse, weil die Teamfarbe diese Teile **ersetzt**
+ * statt sie zu toenen: die Geometrie bringt Weiss mit, die Instanzfarbe sagt
+ * Skin-Trim oder Teamfarbe. Mit einer gemeinsamen `cloth`-Klasse wuerde
+ * `setColorAt` die Teamfarbe mit der Skin-Farbe multiplizieren (zu dunkel).
  *
  * Die Farben kommen als Vertex-Farben in die Geometrie (Werte duerfen ueber
  * 1.0 liegen - das Composer-Ziel ist HalfFloat, Bloom greift wie bisher).
@@ -26,9 +32,9 @@ import * as THREE from 'three';
  */
 
 /** Materialklassen einer Figur - je Klasse ein Batch (ein Draw-Call). */
-export type RigMaterialClass = 'cloth' | 'metal' | 'glow';
+export type RigMaterialClass = 'cloth' | 'trim' | 'metal' | 'glow';
 
-export const RIG_MATERIAL_CLASSES: readonly RigMaterialClass[] = ['cloth', 'metal', 'glow'];
+export const RIG_MATERIAL_CLASSES: readonly RigMaterialClass[] = ['cloth', 'trim', 'metal', 'glow'];
 
 export function createRigMaterials(): Record<RigMaterialClass, THREE.MeshStandardMaterial> {
   const cloth = new THREE.MeshStandardMaterial({
@@ -42,6 +48,14 @@ export function createRigMaterials(): Record<RigMaterialClass, THREE.MeshStandar
     color: 0xffffff,
     roughness: 0.32,
     metalness: 0.9,
+    vertexColors: true,
+  });
+
+  // Vertex-Farbe ist immer Weiss; die Farbe kommt je Instanz (Skin oder Team).
+  const trim = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.42,
+    metalness: 0.7,
     vertexColors: true,
   });
 
@@ -63,5 +77,5 @@ export function createRigMaterials(): Record<RigMaterialClass, THREE.MeshStandar
   // Sonst teilen sich gepatchtes und ungepatchtes Standardmaterial ein Programm.
   glow.customProgramCacheKey = () => 'rig-glow';
 
-  return { cloth, metal, glow };
+  return { cloth, trim, metal, glow };
 }

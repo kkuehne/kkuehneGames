@@ -125,7 +125,7 @@ export class InputActions {
     this.app.isProne = value;
     this.app.localEntity?.setProne(value);
     // Eigene Figur bleibt in der Egoansicht unsichtbar (auch nach dem Umschalten).
-    if (this.app.localEntity) this.app.localEntity.group.visible = !this.app.firstPerson;
+    this.app.localEntity?.setBodyVisible(!this.app.firstPerson);
 
     const character = this.app.body.character;
     const physics = this.app.physics;

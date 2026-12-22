@@ -19,6 +19,7 @@ import { Nameplate3D } from '../components/Nameplate3D.ts';
 import { HealthBar3D } from './HealthBar3D.ts';
 import { CharacterRig } from './CharacterRig.ts';
 import { CharacterAnimator, type CharacterMotion } from './CharacterAnimator.ts';
+import type { RigBatch } from './RigBatch.ts';
 
 /** Was der Aufrufer ueber die Bewegung weiss (fehlt bei Mitspielern). */
 export interface PlayerVisualMotion {
@@ -66,6 +67,8 @@ export class PlayerEntity {
 
   private rig: CharacterRig;
   private animator: CharacterAnimator;
+  /** Batch aller Figuren - die Teile der eigenen Figur gehoeren ihm. */
+  private readonly rigBatch: RigBatch;
 
   private color = 0xffffff;
   /** Sichtbarkeit der eigenen Anzeigen, unabhaengig von der Tarnung */
@@ -78,12 +81,13 @@ export class PlayerEntity {
   private readonly previousPosition = new THREE.Vector3();
   private visualSpeed = 0;
 
-  constructor(player: Player, isLocal: boolean) {
+  constructor(player: Player, isLocal: boolean, rigBatch: RigBatch) {
     this.id = player.id;
     this.isLocal = isLocal;
     this.hp = player.hp;
     this.alive = player.alive;
     this.name = player.name;
+    this.rigBatch = rigBatch;
 
     this.group = new THREE.Group();
     this.group.position.set(player.x, player.y, player.z);
@@ -95,7 +99,7 @@ export class PlayerEntity {
       backpackId: player.backpackId,
     });
 
-    this.rig = new CharacterRig(this.look, player.color);
+    this.rig = new CharacterRig(this.look, player.color, this.rigBatch);
     this.group.add(this.rig.group);
     this.animator = new CharacterAnimator(this.rig);
 
@@ -125,6 +129,7 @@ export class PlayerEntity {
     this.setWeapon(player.currentWeaponId);
 
     this.syncFromState(player, true);
+    this.applyVisibility();
   }
 
   public setName(name: string, isBot = this.isBot): void {
@@ -186,23 +191,27 @@ export class PlayerEntity {
    * genuegt als Materialwechsel. Die Waffe wandert mit.
    */
   public setLook(next: SkinConfig): void {
-    const skinChanged = next.skinId !== this.look.skinId || next.backpackId !== this.look.backpackId;
-    const accentChanged = next.accentColor !== this.look.accentColor;
+    // Die Farben stecken in den Vertex-Farben der Geometrie: eine andere
+    // Akzentfarbe ist deshalb ein Neuaufbau, kein Materialwechsel.
+    const skinChanged =
+      next.skinId !== this.look.skinId ||
+      next.backpackId !== this.look.backpackId ||
+      next.accentColor !== this.look.accentColor;
 
     this.look = { ...next };
     if (skinChanged) {
       this.weapon.group.removeFromParent();
       this.rig.dispose();
-      this.rig = new CharacterRig(this.look, this.color);
+      this.rig = new CharacterRig(this.look, this.color, this.rigBatch);
       this.group.add(this.rig.group);
       this.rig.weaponMount.add(this.weapon.group);
       // Neuer Rig startet neutral - Teamfarbe wieder aufsetzen
       this.rig.setTeam(this.team);
+      // ... und die Sichtbarkeit der Figur (tot, getarnt) ebenfalls
+      this.applyVisibility();
       this.animator = new CharacterAnimator(this.rig);
       return;
     }
-
-    if (accentChanged) this.rig.setAccent(next.accentColor);
   }
 
   /** Waffe anhand der Serverangabe wechseln (unbekannte Werte werden ignoriert). */
@@ -229,7 +238,18 @@ export class PlayerEntity {
   /** Sichtbarkeit der Figur: tot oder liegend-getarnt = weg. */
   private applyVisibility(): void {
     const hiddenByGrass = this.concealed && this.isProne && !this.isLocal;
-    this.group.visible = this.alive && !hiddenByGrass;
+    this.setBodyVisible(this.alive && !hiddenByGrass);
+  }
+
+  /**
+   * Ganze Figur ein-/ausblenden (auch Egoansicht, Tod, Tarnung).
+   *
+   * Die Teile zeichnet der Batch der Szene, nicht die Gruppe - `group.visible`
+   * allein wuerde einen Toten oder den eigenen Koerper stehen lassen.
+   */
+  public setBodyVisible(visible: boolean): void {
+    this.group.visible = visible;
+    this.rig.setVisible(visible);
   }
 
   /** Namensschild und Lebensbalken nach allen Regeln zusammenschalten. */

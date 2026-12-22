@@ -10,6 +10,7 @@ import { BuildingView } from '../building/BuildingView.ts';
 import { BuildPreview } from '../building/BuildPreview.ts';
 import { DEFAULT_ENVIRONMENT, EnvironmentBuilder } from '../graphics/EnvironmentBuilder.ts';
 import { RenderPipeline } from '../graphics/RenderPipeline.ts';
+import { RigBatch } from '../entities/RigBatch.ts';
 
 /**
  * Sichtweite in Metern.
@@ -49,6 +50,8 @@ export interface BootstrappedScene {
   juice: WeaponJuice;
   buildingView: BuildingView;
   buildPreview: BuildPreview;
+  /** Figuren-Teile aller Spieler (vier Batches, ein Draw-Call je Klasse) */
+  rigBatch: RigBatch;
 }
 
 export function bootstrapScene(): BootstrappedScene {
@@ -106,5 +109,6 @@ export function bootstrapScene(): BootstrappedScene {
     juice: new WeaponJuice(viewWeapon),
     buildingView: new BuildingView(scene),
     buildPreview: new BuildPreview(scene),
+    rigBatch: new RigBatch(scene),
   };
 }

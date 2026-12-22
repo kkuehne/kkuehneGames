@@ -49,11 +49,11 @@ halten die Frame-Zeit klein:
 Die FPS-Box zeigt etwas mehr (101 bzw. 215), weil sie `renderer.info` über
 **alle** Composer-Durchgänge zählt (RenderPass + fünf Bloom-Stufen +
 OutputPass). Beide Zahlen zählen dasselbe Bild, nur unterschiedlich streng.
-Was übrig bleibt, sind die Figuren: eine Figur mit Waffe besteht aus ~43
-Meshes, davon sind im Blickfeld ~20–45 sichtbar. Wer die Zahl weiter drücken
-will, muss die Figuren selbst instanzieren (`THREE.BatchedMesh`: eine
-Geometrie je Materialklasse für **alle** Spieler) – das ist ein eigener
-Umbau, kein Nachziehen.
+Was damals übrig blieb, waren die Figuren: eine Figur mit Waffe bestand aus
+~43 Meshes, davon waren im Blickfeld ~20–45 sichtbar. Genau das ist inzwischen
+gebaut (`entities/RigBatch.ts`, vier `BatchedMesh` je Materialklasse für
+**alle** Spieler) – was jetzt noch übrig ist, sind die **Waffen** (4–28 Meshes
+je Figur) und die Bauteile.
 
 **Verschmelzen statt instanzieren.** `WorldRenderer.buildStructures()` hängt
 jede Box mit `applyMatrix4` in Weltkoordinaten und fügt sie je Material mit
@@ -69,15 +69,20 @@ Teile, die vorher jedes Exemplar einzeln gebaut hat: Gelaende-Chunks
 (`world/TerrainBatch.ts`, je Reihe ein Mesh), Sprungpads
 (`world/JumpPadView.ts`, zwei `InstancedMesh`), Explosiv-Fässer
 (`entities/BarrelView.ts`, vier) und Truhen (`loot/ChestBatch.ts`, acht).
-Figuren und Waffen verschmelzen ihre statischen Teile je Gelenk und Material
-(`graphics/MeshMerge.ts`). `pnpm test:meshcount` hält die Grenzen fest,
-`pnpm census:world` zählt, was ein Seed überhaupt baut.
+Figuren zeichnet `RigBatch` (vier `BatchedMesh`, ein Multi-Draw je
+Materialklasse); nur die Bodenmarkierung bleibt ein eigenes Mesh. Die
+Waffenmodelle verschmelzen ihre statischen Teile je Baugruppe
+(`mergeGeometries`). `pnpm test:meshcount` hält die Grenzen fest und zählt
+die Teile je Figur, `pnpm test:rigbatch` prüft Matrizen, Sichtbarkeit und
+Puffer, `pnpm census:world` zählt, was ein Seed überhaupt baut.
 
 **Nachmessen statt schätzen.** `pnpm audit:drawcalls` startet einen headless
 Browser gegen den laufenden Client und liest `window.__arena.metrics().drawCalls`
 (dieselbe Zahl, die die FPS-Box zeigt) plus die Meshes je Szene-Teil. Stand
-2026-12-22: 101 DC allein, 231 mit drei Bots, 363 mit acht Bots – der Rest
-steckt in den Figuren, siehe [plan-batched-characters.md](plan-batched-characters.md).
+2026-12-22 nach dem Figuren-Umbau: **88 DC allein, 135 mit drei Bots, 190 mit
+acht Bots** (vorher 101 / 231 / 363). Der Rest steckt in den Waffen, siehe
+[plan-batched-characters.md](plan-batched-characters.md). Mit
+`AUDIT_SHOT=pfad.png` legt dasselbe Lauf ein Bild ohne HUD ab.
 
 **Statische Schatten.** `RenderPipeline.refreshShadows()` fordert ein neues
 Standbild an; aufgerufen wird es nur bei Kartenstart, gebauten oder zerstörten

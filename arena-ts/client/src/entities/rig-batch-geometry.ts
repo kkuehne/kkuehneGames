@@ -27,6 +27,7 @@ export type RigBatchCapacity = Record<RigMaterialClass, BatchCapacity>;
 
 export const DEFAULT_CAPACITY: RigBatchCapacity = {
   cloth: { instances: 512, vertices: 64_000, indices: 128_000 },
+  trim: { instances: 256, vertices: 16_000, indices: 32_000 },
   metal: { instances: 192, vertices: 24_000, indices: 48_000 },
   glow: { instances: 128, vertices: 12_000, indices: 24_000 },
 };
@@ -46,5 +47,22 @@ export function prepareGeometry(geometry: THREE.BufferGeometry): THREE.BufferGeo
     const colors = new Float32Array(vertexCount(geometry) * 3).fill(1);
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   }
+  return geometry;
+}
+
+/**
+ * Vertex-Farbe eines Teils backen - ein Wert fuer alle Vertices.
+ *
+ * Die Werte duerfen ueber 1.0 liegen: das Composer-Ziel ist HalfFloat, Bloom
+ * greift damit wie bei den alten Materialien (`emissive` + Intensity).
+ */
+export function tintGeometry(geometry: THREE.BufferGeometry, color: THREE.Color): THREE.BufferGeometry {
+  const colors = new Float32Array(vertexCount(geometry) * 3);
+  for (let index = 0; index < vertexCount(geometry); index += 1) {
+    colors[index * 3] = color.r;
+    colors[index * 3 + 1] = color.g;
+    colors[index * 3 + 2] = color.b;
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   return geometry;
 }

@@ -30,7 +30,10 @@ const BROWSERS = [
 
 const URL_TO_LOAD = process.argv[2] ?? 'http://localhost:5173/spike/batched-mesh.html';
 const PORT = Number(process.env.SPIKE_PORT ?? 9398);
-const SHOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'client', 'spike', 'batched-mesh.png');
+const PAGE = (new URL(URL_TO_LOAD).pathname.split('/').pop() ?? 'spike').replace(/\.html$/, '');
+const SHOT =
+  process.env.SPIKE_SHOT ??
+  join(dirname(fileURLToPath(import.meta.url)), '..', 'client', 'spike', `${PAGE || 'spike'}.png`);
 
 const browserPath = BROWSERS.find((candidate) => candidate && existsSync(candidate));
 if (!browserPath) {
@@ -146,30 +149,39 @@ writeFileSync(SHOT, Buffer.from(shot.data, 'base64'));
 const tick = (ok) => (ok ? 'OK ' : '!! ');
 console.log(`URL: ${URL_TO_LOAD}`);
 console.log('');
-console.log(`WebGL2: ${report.webgl2}   WEBGL_multi_draw: ${report.multiDrawAvailable}`);
-console.log(
-  `Draw-Calls mit ${report.drawCalls.instances} Instanzen / ${report.drawCalls.geometryVariants} Geometrien: ` +
-    `Batch ${report.drawCalls.batched}  |  einzelne Meshes ${report.drawCalls.separate}`
-);
-console.log('');
-for (const entry of report.pixels) {
-  console.log(`${tick(entry.ok)} ${entry.label}  ->  ${entry.note}`);
-}
-const glow = report.glow;
-console.log(
-  `${tick(glow.ok)} Emissive aus Vertex-Farbe: heute ${glow.today}, Batch ${glow.batched}, ` +
-    `gedimmte Vertex-Farbe ${glow.dimmed} (Summe RGB, 0-765)`
-);
-console.log(`   Pipeline-Draw-Calls im Vergleichsbild (2 Mock-Figuren): ${report.pipelineDrawCalls}`);
-if (report.shaderErrors?.length) {
+
+// Die Figuren-Seite liefert nur Zeilen zum Ablesen (`lines`), der
+// BatchedMesh-Spike den vollen Messbericht.
+if (Array.isArray(report.lines)) {
+  for (const line of report.lines) console.log(line);
+} else {
+  console.log(`WebGL2: ${report.webgl2}   WEBGL_multi_draw: ${report.multiDrawAvailable}`);
+  console.log(
+    `Draw-Calls mit ${report.drawCalls.instances} Instanzen / ${report.drawCalls.geometryVariants} Geometrien: ` +
+      `Batch ${report.drawCalls.batched}  |  einzelne Meshes ${report.drawCalls.separate}`
+  );
   console.log('');
-  console.log('Shader-/Konsolenfehler:');
-  for (const line of report.shaderErrors) console.log('  ' + line.slice(0, 400));
+  for (const entry of report.pixels) {
+    console.log(`${tick(entry.ok)} ${entry.label}  ->  ${entry.note}`);
+  }
+  const glow = report.glow;
+  console.log(
+    `${tick(glow.ok)} Emissive aus Vertex-Farbe: heute ${glow.today}, Batch ${glow.batched}, ` +
+      `gedimmte Vertex-Farbe ${glow.dimmed} (Summe RGB, 0-765)`
+  );
+  console.log(`   Pipeline-Draw-Calls im Vergleichsbild (2 Mock-Figuren): ${report.pipelineDrawCalls}`);
+  if (report.shaderErrors?.length) {
+    console.log('');
+    console.log('Shader-/Konsolenfehler:');
+    for (const line of report.shaderErrors) console.log('  ' + line.slice(0, 400));
+  }
 }
 console.log('');
 console.log(`Vergleichsbild: ${SHOT}`);
 
-const failed = report.pixels.some((entry) => !entry.ok) || !glow.ok || report.shaderErrors?.length;
+const failed = Array.isArray(report.lines)
+  ? report.ok === false
+  : report.pixels.some((entry) => !entry.ok) || !report.glow.ok || report.shaderErrors?.length;
 socket.close();
 browser.kill();
 process.exit(failed ? 2 : 0);

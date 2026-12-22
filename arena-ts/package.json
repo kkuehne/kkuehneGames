@@ -53,6 +53,7 @@
     "census:world": "tsx --tsconfig ./tsconfig.base.json scripts/world-census.ts",
     "audit:drawcalls": "node scripts/draw-call-audit.mjs",
     "spike:batch": "node scripts/spike-batched-mesh.mjs",
+    "spike:rig": "node scripts/spike-batched-mesh.mjs \"http://localhost:5173/spike/rig-batch.html\"",
     "test:terrain": "tsx --tsconfig ./tsconfig.base.json scripts/terrain.test.ts",
     "test:openworld": "tsx --tsconfig ./tsconfig.base.json scripts/openworld.test.ts",
     "test:stealth": "tsx --tsconfig ./tsconfig.base.json scripts/stealth.test.ts",

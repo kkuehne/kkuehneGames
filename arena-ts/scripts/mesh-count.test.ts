@@ -4,10 +4,10 @@
  *
  * Die Draw-Calls des Clients haengen fast nur an der Zahl der Meshes (jedes
  * Mesh ist ein Draw-Call, solange es im Bild ist). Dieses Skript baut die
- * Modelle ohne Browser (Canvas wird gestubbt) und prueft, dass die
- * Verschmelzung aus `graphics/MeshMerge.ts` greift:
+ * Modelle ohne Browser (Canvas wird gestubbt) und prueft:
  *
- * - eine Figur bleibt unter 45 Meshes
+ * - eine Figur zeichnet nur noch ihre Bodenmarkierung selbst; ihre Teile
+ *   liegen in vier Batches (cloth | trim | metal | glow)
  * - keine Waffe reisst die Obergrenze (das LMG hat einen beweglichen Gurt,
  *   dessen Glieder einzeln ausgeblendet werden - deshalb die Ausnahme)
  *
@@ -54,6 +54,7 @@ const { createWeaponModel, WeaponMaterials } = await import(
   '../client/src/weapons/WeaponMeshFactory.ts'
 );
 const { CharacterRig } = await import('../client/src/entities/CharacterRig.ts');
+const { RigBatch } = await import('../client/src/entities/RigBatch.ts');
 const { ChestGeometries } = await import('../client/src/loot/ChestGeometries.ts');
 
 /** Obergrenzen je Waffe - Stand nach dem Verschmelzen der statischen Teile. */
@@ -88,15 +89,26 @@ for (const [weaponId, limit] of Object.entries(LIMITS)) {
   console.log(`${ok ? 'ok  ' : 'FAIL'} Waffe ${weaponId.padEnd(8)} ${String(meshes).padStart(3)} Meshes (Grenze ${limit})`);
 }
 
+const rigScene = new THREE.Group();
+const rigBatch = new RigBatch(rigScene);
 const rig = new CharacterRig(
   { skinId: 'ranger', accentColor: 'cyan', backpackId: 'ammo_pack' } as never,
-  0x38bdf8
+  0x38bdf8,
+  rigBatch
 );
 const rigMeshes = countMeshes(rig.group);
-const rigLimit = 45;
-if (rigMeshes > rigLimit) failures += 1;
+const rigParts =
+  rigBatch.stats.instances.cloth +
+  rigBatch.stats.instances.trim +
+  rigBatch.stats.instances.metal +
+  rigBatch.stats.instances.glow;
+const rigBatches = countMeshes(rigBatch.root);
+// Nur die Bodenmarkierung bleibt ein eigenes Mesh - die Teile sind gebatcht.
+const rigLimit = 1;
+if (rigMeshes > rigLimit || rigParts < 30 || rigBatches > 4) failures += 1;
 console.log(
-  `${rigMeshes <= rigLimit ? 'ok  ' : 'FAIL'} Figur           ${String(rigMeshes).padStart(3)} Meshes (Grenze ${rigLimit})`
+  `${rigMeshes <= rigLimit && rigParts >= 30 && rigBatches <= 4 ? 'ok  ' : 'FAIL'} Figur           ` +
+    `${String(rigMeshes).padStart(3)} Mesh(s) + ${rigParts} Teile in ${rigBatches} Batches`
 );
 
 if (failures > 0) {

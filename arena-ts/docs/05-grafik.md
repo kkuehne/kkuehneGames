@@ -57,7 +57,8 @@ in der Lage unterscheidet, wird instanziert.**
 | Sprungpads (15) | zwei `InstancedMesh` (`world/JumpPadView.ts`) | 2 |
 | Explosiv-Fässer | vier `InstancedMesh` (`entities/BarrelView.ts`) | 4 |
 | Truhen (22) | acht `InstancedMesh` (`loot/ChestBatch.ts`) | 8 |
-| Figur und Waffe | Teile je Gelenk und Material verschmolzen (`graphics/MeshMerge.ts`) | ~39 + 4–28 |
+| Figur (Skin, Rucksack, 55 Teile) | vier `BatchedMesh` je Materialklasse (`entities/RigBatch.ts`) | **4** (alle Figuren zusammen) |
+| Waffe in der Hand | statische Teile verschmolzen, Animation über Knoten (`weapons/mesh/`) | 4–28 |
 
 **Gelaende in Reihen.** Ein Chunk ist 64 m breit, sichtbar sind 5 × 5. Jeder
 Chunk als eigenes Mesh kostete 25 Draw-Calls für ein Material. `TerrainBatch`
@@ -73,11 +74,25 @@ Matrix pro Frame. Die Farben der Truhenbaender liegen als Vertex-Farben in der
 Geometrie – deshalb genügen zwei Materialien (Holz, Metall).
 
 **Figuren.** Die Gelenkkette (`hips` → `torso` → `head`, Arme, Knie) bleibt
-getrennt, weil dort jedes Gelenk seine eigene Transformation braucht.
-Innerhalb eines Gelenks bewegt sich nichts gegeneinander, also verschmilzt
-`mergeSiblingMeshes()` dort alle Teile mit demselben Material. Die
-Waffenmodelle machen dasselbe, schützen aber alles, was die Animation anfasst
-(Schlitten, Magazin, Kammer, Leuchtkern, Mündungsfeuer, Gurt).
+`THREE.Group`, weil jedes Gelenk seine eigene Transformation braucht. Die
+Teile selbst existieren nicht mehr als Mesh: `CharacterRigParts` baut nur noch
+Geometrien und meldet sie mit Gelenk und lokaler Matrix beim `RigBatch` der
+Szene an. Vier Materialklassen – `cloth`, `trim`, `metal`, `glow` – ergeben
+**vier Draw-Calls für alle Figuren zusammen**, egal wie viele Bots laufen. Pro
+Frame schreibt `writeMatrices()` `node.matrixWorld × local` je Teil; das
+Instanz-Culling blendet Teile außerhalb des Bildes aus.
+
+Zwei Feinheiten: `trim` ist eine eigene Klasse, weil die Teamfarbe diese Teile
+*ersetzt* statt sie zu tönen (weiße Vertex-Farbe, Farbe je Instanz). Und das
+Emissive der `glow`-Teile kommt aus der Vertex-Farbe
+(`totalEmissiveRadiance = emissive * vColor`), damit Visier, Akzentleisten und
+Rucksack-Lampen ihre HDR-Farbe behalten und der Bloom greift; das
+Treffer-Glühen skaliert nur die Instanzfarben des getroffenen Spielers.
+
+Die Waffenmodelle verschmelzen ihre statischen Teile weiterhin
+(`mergeGeometries`) und schützen alles, was die Animation anfasst (Schlitten,
+Magazin, Kammer, Leuchtkern, Mündungsfeuer, Gurt) – das Batchen der Waffen ist
+der nächste Schritt aus `plan-batched-characters.md`.
 
 ## Texturen ohne Bilddateien
 

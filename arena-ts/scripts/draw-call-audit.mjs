@@ -19,7 +19,7 @@
  * Voraussetzung: Chrome oder Edge ist installiert (Pfad wird gesucht).
  */
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const BROWSERS = [
@@ -196,6 +196,23 @@ console.log(
 console.log('');
 console.log(`Draw-Calls  Median ${median}   Mittel ${mean}   p95 ${p95}   min ${sorted[0]}   max ${sorted[sorted.length - 1]}`);
 console.log('(p95/max enthalten Frames, in denen die statische Schattenkarte neu gebacken wird.)');
+
+// Optionaler Screenshot ohne HUD (`AUDIT_SHOT=pfad.png`) - die Figuren sollen
+// ohne Overlays beurteilt werden.
+const shotPath = process.env.AUDIT_SHOT;
+if (shotPath) {
+  await evaluate(`(() => {
+    const style = document.createElement('style');
+    // !important: die HUD-Regeln in index.html haengen an IDs und gewinnen sonst.
+    style.textContent = 'body > *:not(canvas){display:none !important}';
+    document.head.appendChild(style);
+    return true;
+  })()`);
+  await sleep(600);
+  const shot = await send('Page.captureScreenshot', { format: 'png' });
+  writeFileSync(shotPath, Buffer.from(shot.data, 'base64'));
+  console.log(`Screenshot: ${shotPath}`);
+}
 
 socket.close();
 browser.kill();

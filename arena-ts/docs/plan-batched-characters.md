@@ -1,7 +1,7 @@
 # Plan: Figuren und Bauteile batchen (Draw-Calls unter 80)
 
-Stand: 2026-12-22 · **Schritt 0 (Spike) und Schritt 1 (`RigBatch`) sind erledigt.**
-Naechster Schritt: `CharacterRigParts` auf Part-Registrierung umstellen (Schritt 2).
+Stand: 2026-12-22 · **Schritte 0-3 sind erledigt** (Spike, `RigBatch`, Figuren
+am Batch, `PlayerEntity`). Naechster Schritt: Waffen batchen (Schritt 4).
 Grundlage: der abgeschlossene Umbau „Draw-Calls gebuendelt" (Commit `18f64e1`).
 
 ## Ziel
@@ -84,21 +84,68 @@ Zwei Funde, die im Umbau beruecksichtigt sind:
 
 | Datei | Zeilen | Inhalt |
 | --- | --- | --- |
-| `client/src/entities/RigBatch.ts` | 370 | Puffer, `addRig`, `removeRig`, `writeMatrices`, `setVisible`, `setColor`, `dispose` |
-| `client/src/entities/RigMaterials.ts` | 67 | die drei geteilten Materialien, Glow-Patch (`totalEmissiveRadiance = emissive * vColor`) |
-| `client/src/entities/rig-batch-geometry.ts` | 50 | Puffergroessen, Vertex-/Index-Zaehlung, `color`-Attribut ergaenzen |
+| `client/src/entities/RigBatch.ts` | 396 | Puffer, `addRig`, `removeRig`, `writeMatrices`, `setVisible`, `setColor`, `setGlow`, `dispose` |
+| `client/src/entities/RigMaterials.ts` | 74 | die vier geteilten Materialien, Glow-Patch (`totalEmissiveRadiance = emissive * vColor`) |
+| `client/src/entities/rig-batch-geometry.ts` | 57 | Puffergroessen, Vertex-/Index-Zaehlung, `color`-Attribut backen |
 | `scripts/rig-batch.test.ts` | 197 | `pnpm test:rigbatch`: Matrix, Gelenk-Sichtbarkeit, Figur-Sichtbarkeit, Farbe, Pufferwachstum |
 
 Wichtig fuer Schritt 2: **die Batches haengen in der Szene** (`RigBatch.root`),
 nicht in `CharacterRig.group`. Sonst wuerde `matrixWorld` die Figur doppelt
 anwenden. `CharacterRig` haelt nur den `RigHandle`.
 
+## Schritt 2+3: Figuren am Batch (erledigt 2026-12-22)
+
+`CharacterRigParts` baut keine Meshes mehr, sondern registriert Teile
+(`geometry`, `node`, `local`) beim `RigBatch`; Drehungen wandern in einen
+`rotation`-Parameter. `SceneBootstrap` legt den `RigBatch` an, `GameApp` ruft
+einmal pro Frame `writeMatrices()`, `PlayerEntity` schaltet Sichtbarkeit,
+Teamfarbe und Treffer-Gluehen ueber den `RigHandle`.
+
+| Datei | Zeilen | Aenderung |
+| --- | --- | --- |
+| `entities/CharacterRig.ts` | 345 | `tones` (Klasse + Farbe je Teil), `addPart`, `handle`, kein `mergeSiblingMeshes` mehr |
+| `entities/CharacterRigParts.ts` | 332 | registriert statt baut, `rotation`-Parameter fuer die sechs Drehstellen |
+| `entities/CharacterBackpackParts.ts` | 148 | Rucksaecke + Gleitschirmsegel (ausgelagert, Regel 2) |
+| `entities/PlayerEntity.ts` | 375 | `rigBatch` im Konstruktor, `setBodyVisible`, `setLook` baut bei Akzentwechsel neu |
+| `core/SceneBootstrap.ts` | 114 | besitzt den `RigBatch` |
+| `core/GameApp.ts` | 397 | reicht ihn weiter, `writeMatrices()` nach der Animationsschleife |
+
+Drei Dinge, die der Umbau gekostet hat (alle geloest):
+
+- **`group.visible` erreicht den Batch nicht.** Zwei Stellen blendeten die
+  eigene Figur in der Egoperspektive ueber `entity.group.visible` aus
+  (`LocalPlayerSync`, `InputActions`) - die Figur blieb sichtbar (Visier direkt
+  vor der Kamera, Arme unten im Bild). Jetzt setzt
+  `PlayerEntity.setBodyVisible()` Gruppe **und** Instanzen.
+- **Teamfarbe multipliziert, statt zu ersetzen.** Deshalb ist `trim` eine
+  eigene Klasse mit weisser Vertex-Farbe; die Instanzfarbe traegt Skin- oder
+  Teamfarbe. Vier Batches statt drei.
+- **Treffer-Gluehen skaliert grau, nicht farbig.** Die Instanzfarbe
+  multipliziert die Vertex-Farbe - ein Faktor `1 + amount * 1.3` genuegt; die
+  HDR-Farbe steckt schon in der Geometrie.
+
+**Messung** (`pnpm audit:drawcalls`, gleiche Szenen wie oben):
+
+| Szene | vorher | nachher |
+| --- | --- | --- |
+| allein (`?bots=0`) | 101 DC | **88 DC** |
+| drei Bots | 231 DC | **135 DC** |
+| acht Bots (`?bots=8`) | 363 DC | **190 DC** |
+
+Sichtpruefung ohne Spiel: `pnpm spike:rig` baut fuenf echte Figuren
+(Team-Trim, Gleitschirm, Treffer-Gluehen, Waffe in der Hand, eine ausgeblendete)
+und legt `client/spike/rig-batch.png` ab. Im Spiel: `AUDIT_SHOT=bild.png
+pnpm audit:drawcalls ...` blendet das HUD aus und fotografiert.
+
+Naechster Hebel ist **Schritt 4 (Waffen)**: je Figur haengen 4-28 Meshes am
+`weaponMount`, bei acht Bots ist das der groesste Rest der 190 DC.
+
 ## Architektur
 
 ```
 CharacterRig (unveraendert: Gelenke, IK, Glyder)
    └─ registriert "Parts": { geometry, klasse, knoten, lokale Matrix }
-RigBatch (neu): 3 BatchedMeshes (cloth | metal | glow) fuer ALLE Figuren
+RigBatch: 4 BatchedMeshes (cloth | trim | metal | glow) fuer ALLE Figuren
    └─ pro Frame: node.matrixWorld * lokal -> setMatrixAt
 ```
 
@@ -114,7 +161,8 @@ RigBatch (neu): 3 BatchedMeshes (cloth | metal | glow) fuer ALLE Figuren
   Figuren):
   | Klasse | Inhalt | Material |
   | --- | --- | --- |
-  | `cloth` | primary, secondary, trim, boots | `vertexColors`, roughness 0.7, metalness 0.1 |
+  | `cloth` | primary, secondary, boots | `vertexColors`, roughness 0.7, metalness 0.1 |
+  | `trim` | trim (Guertel, Helmrand, Schulterleisten) | weisse Vertex-Farbe, Farbe je Instanz (Skin/Team) |
   | `metal` | metal, Visierrahmen | `vertexColors`, roughness 0.32, metalness 0.9 |
   | `glow` | visor, accent, Rucksack-Leuchten | `vertexColors` + Emissive aus Vertex-Farbe (`onBeforeCompile`: `totalEmissiveRadiance = emissive * vColor`) |
   Die Farben kommen als Vertex-Farben aus dem Skin; Glow-Farben duerfen ueber
@@ -140,12 +188,10 @@ RigBatch (neu): 3 BatchedMeshes (cloth | metal | glow) fuer ALLE Figuren
    Zurueckfallen auf gebackene Vertex-Farben noetig.
 1. ~~`client/src/entities/RigBatch.ts`~~ - **erledigt 2026-12-22** (370 Zeilen;
    Materialien und Geometrie-Helfer ausgelagert, `pnpm test:rigbatch` gruen).
-2. `CharacterRigParts` auf Part-Registrierung umstellen; `CharacterRig` meldet
-   die Teile bei dem `RigBatch` an, das `GameApp`/`SceneBootstrap` mit der Szene
-   besitzt, und merkt sich den `RigHandle`; der `mergeSiblingMeshes`-Aufruf in
-   `CharacterRig` entfaellt dann.
-3. `PlayerEntity`: Sichtbarkeit (tot/getarnt/LOD) ueber `setVisibleAt`,
-   Teamfarbe ueber `setColorAt`/`setColor`, `dispose()` raeumt die Instanzen ab.
+2. ~~`CharacterRigParts` auf Part-Registrierung~~ - **erledigt 2026-12-22**
+   (inkl. `trim`-Klasse, Rucksack in eigener Datei).
+3. ~~`PlayerEntity`: Sichtbarkeit, Teamfarbe, `dispose()`~~ - **erledigt
+   2026-12-22**; zusaetzlich `setBodyVisible()` fuer die Egoperspektive.
 4. `WeaponMeshFactory`/`WeaponAttachment`: Waffen-Batches je Material,
    Animation weiter ueber die Knoten (`slide`, `magazine`, `bolt`, `pump`,
    `charge`, `belt.links`, `warhead`, `flash`).

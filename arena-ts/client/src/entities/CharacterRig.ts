@@ -1,18 +1,19 @@
 import { CharacterRigParts } from './CharacterRigParts.ts';
+import { CharacterBackpackParts } from './CharacterBackpackParts.ts';
 import * as THREE from 'three';
-
-import { mergeSiblingMeshes } from '../graphics/MeshMerge.ts';
 
 import {
   ACCENT_COLORS,
   SKINS,
-  type AccentColorId,
-  type BackpackId,
   type SkinConfig,
   type SkinDefinition,
 } from '@arena/shared/customization/SkinConfig';
-import { backpackDefinition } from '@arena/shared/customization/BackpackConfig';
 import { teamColor, type TeamId } from '@arena/shared/teams/TeamConfig';
+
+import { tintGeometry } from './rig-batch-geometry.ts';
+import type { RigMaterialClass } from './RigMaterials.ts';
+import type { RigBatch, RigHandle, RigPartSpec } from './RigBatch.ts';
+import type { PartRotation } from './CharacterRigParts.ts';
 
 /**
  * CharacterRig - die Spielfigur aus Einzelteilen.
@@ -22,6 +23,11 @@ import { teamColor, type TeamId } from '@arena/shared/teams/TeamConfig';
  * mit Ellbogen sowie einem Rucksack. Nur die Teile, die sich bewegen, sind
  * eigene Gruppen - der `CharacterAnimator` dreht sie, der Rig kennt keine
  * Animation.
+ *
+ * Gezeichnet wird nicht mehr je Teil: die Gelenke bleiben `THREE.Group`, die
+ * Geometrien wandern in den `RigBatch` der Szene (vier Draw-Calls fuer alle
+ * Figuren). Der Rig haelt dafuer nur noch seinen `RigHandle`; die Teile sind
+ * je Materialklasse registriert.
  *
  * Die Rapier-Kapsel (Radius 0.42, Hoehe 1.8) bleibt unveraendert; der Rig ist
  * reine Darstellung. Gelenkpositionen sind fuer alle Skins gleich, nur die
@@ -49,6 +55,14 @@ export const WEAPON_MOUNT = { x: 0.12, y: 0.06, z: -0.38, yaw: -0.04 } as const;
 /** Handpositionen (Torso-Raum): rechte Hand am Griff, linke am Vorderschaft. */
 const HAND_RIGHT = new THREE.Vector3(0.1, 0.02, -0.3);
 const HAND_LEFT = new THREE.Vector3(0.05, 0.1, -0.5);
+
+/** Farbsinn der Figur: welche Klasse und welche Farbe ein Teil bekommt. */
+export type RigTone = 'primary' | 'secondary' | 'trim' | 'boots' | 'metal' | 'visor' | 'accent';
+
+interface ToneEntry {
+  kind: RigMaterialClass;
+  color: THREE.Color;
+}
 
 /** Ellbogen zeigen nach aussen, unten und leicht nach hinten. */
 export function armPole(side: number): THREE.Vector3 {
@@ -101,7 +115,7 @@ export function poseArm(
 
   shoulder.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis));
 
-  // Beugung im Ellbogen: lokale -Y nach cos(θ)·oben − sin(θ)·zAxis drehen
+  // Beugung im Ellbogen: lokale -Y nach cos(theta) oben, sin(theta) * zAxis drehen
   const cosTheta = clamp(upperDir.dot(foreDir), -1, 1);
   const sinTheta = -zAxis.dot(foreDir);
   elbow.rotation.set(Math.atan2(sinTheta, cosTheta), 0, 0);
@@ -128,15 +142,8 @@ export class CharacterRig {
 
   public readonly config: SkinConfig;
   public readonly skin: SkinDefinition;
-
-  public readonly primary: THREE.MeshStandardMaterial;
-  public readonly secondary: THREE.MeshStandardMaterial;
-  public readonly trim: THREE.MeshStandardMaterial;
-  public readonly boots: THREE.MeshStandardMaterial;
-  public readonly metal: THREE.MeshStandardMaterial;
-  public readonly visor: THREE.MeshStandardMaterial;
-  public readonly accent: THREE.MeshStandardMaterial;
-  public readonly teamRing: THREE.MeshStandardMaterial;
+  /** Klasse und Farbe je Farbsinn (Teile fragen hier nach). */
+  public readonly tones: Record<RigTone, ToneEntry>;
 
   /** Grundfarbe der Bodenmarkierung (Spielerfarbe) - Teamfarbe geht vor. */
   public baseColor = 0xffffff;
@@ -144,8 +151,10 @@ export class CharacterRig {
   /** Urspruengliche Ruestungsfarbe, damit "kein Team" sauber zurueckfaerbt. */
   public readonly trimHex: number;
 
+  /** Griff beim Batch der Szene (Sichtbarkeit, Farbe, Gluehen). */
+  public readonly handle: RigHandle;
+  /** Quellgeometrien der Teile (der Batch haelt eigene Kopien). */
   public readonly geometries: THREE.BufferGeometry[] = [];
-  public readonly materials: THREE.Material[] = [];
 
   // --- Gleitschirm (nur glider_pack) ------------------------------------
   public gliderSail: THREE.Group | null = null;
@@ -154,22 +163,46 @@ export class CharacterRig {
   public gliderOpen = 0;
   public gliderTarget = 0;
 
-  constructor(config: SkinConfig, color: number) {
+  private readonly batch: RigBatch;
+  private readonly parts: Record<RigMaterialClass, RigPartSpec[]> = {
+    cloth: [],
+    trim: [],
+    metal: [],
+    glow: [],
+  };
+  private readonly partsBuilder = new CharacterRigParts(this);
+  private readonly backpackBuilder = new CharacterBackpackParts(this, this.partsBuilder);
+  private readonly teamRing: THREE.MeshStandardMaterial;
+  private readonly euler = new THREE.Euler();
+
+  public constructor(config: SkinConfig, color: number, batch: RigBatch) {
+    this.batch = batch;
     this.config = { ...config };
     this.skin = SKINS[config.skinId];
-    const accentHex = ACCENT_COLORS[config.accentColor].hex;
+    const accent = new THREE.Color(ACCENT_COLORS[config.accentColor].hex);
 
-    this.primary = this.material(this.skin.palette.primary, 0.55, 0.45);
-    this.secondary = this.material(this.skin.palette.secondary, 0.78, 0.2);
-    this.trim = this.material(this.skin.palette.trim, 0.42, 0.7);
+    this.tones = {
+      primary: { kind: 'cloth', color: new THREE.Color(this.skin.palette.primary) },
+      secondary: { kind: 'cloth', color: new THREE.Color(this.skin.palette.secondary) },
+      // Trim: Geometrie weiss, die Farbe kommt je Instanz (Skin oder Team).
+      trim: { kind: 'trim', color: new THREE.Color(0xffffff) },
+      boots: { kind: 'cloth', color: new THREE.Color(this.skin.palette.boots) },
+      metal: { kind: 'metal', color: new THREE.Color(this.skin.palette.metal) },
+      // Glow-Farben duerfen ueber 1.0 liegen - Bloom greift wie bisher.
+      visor: { kind: 'glow', color: accent.clone().multiplyScalar(2.1) },
+      accent: { kind: 'glow', color: accent.clone().multiplyScalar(1.35) },
+    };
     this.trimHex = this.skin.palette.trim;
-    this.boots = this.material(this.skin.palette.boots, 0.7, 0.35);
-    this.metal = this.material(this.skin.palette.metal, 0.32, 0.9);
-    this.visor = this.material(0x0a1220, 0.22, 0.55, accentHex, 2.1);
-    this.accent = this.material(accentHex, 0.35, 0.6, accentHex, 1.35);
-    this.teamRing = this.material(color, 0.6, 0.1, color, 1.1);
-    this.teamRing.transparent = true;
-    this.teamRing.opacity = 0.5;
+
+    this.teamRing = new THREE.MeshStandardMaterial({
+      color,
+      roughness: 0.6,
+      metalness: 0.1,
+      emissive: color,
+      emissiveIntensity: 1.1,
+      transparent: true,
+      opacity: 0.5,
+    });
 
     this.group = new THREE.Group();
     this.body = new THREE.Group();
@@ -192,14 +225,14 @@ export class CharacterRig {
     this.weaponMount.rotation.y = WEAPON_MOUNT.yaw;
     this.torso.add(this.weaponMount);
 
-    this.characterRigParts.buildPelvis();
-    this.characterRigParts.buildTorso();
-    this.characterRigParts.buildHead();
-    this.characterRigParts.buildBackpack(config.backpackId);
-    this.characterRigParts.buildLegs();
+    this.partsBuilder.buildPelvis();
+    this.partsBuilder.buildTorso();
+    this.partsBuilder.buildHead();
+    this.backpackBuilder.build(config.backpackId);
+    this.partsBuilder.buildLegs();
 
-    this.rightArmSway = this.characterRigParts.buildArm(1, HAND_RIGHT);
-    this.leftArmSway = this.characterRigParts.buildArm(-1, HAND_LEFT);
+    this.rightArmSway = this.partsBuilder.buildArm(1, HAND_RIGHT);
+    this.leftArmSway = this.partsBuilder.buildArm(-1, HAND_LEFT);
 
     // Bodenmarkierung in der Teamfarbe (Bots bleiben so als rote Figuren lesbar)
     const ringGeometry = new THREE.TorusGeometry(0.46, 0.014, 6, 40);
@@ -209,22 +242,37 @@ export class CharacterRig {
     ring.position.y = 0.02;
     this.group.add(ring);
 
-    // Innerhalb jedes Gelenks sind die vielen kleinen Teile bewegungslos:
-    // sie werden je Material zu einer Geometrie verschmolzen. Aus ~50 Meshes
-    // werden so ~25 - sichtbar aendert sich nichts, die Gelenke (und damit
-    // die Animation) bleiben getrennt.
-    mergeSiblingMeshes(this.group);
+    this.handle = batch.addRig(this.group, this.parts);
+    batch.setColor(this.handle, 'trim', this.trimHex);
   }
 
-  /** Akzentfarbe wechseln (Visier, Leisten, Duesen) ohne Neuaufbau. */
-  public setAccent(accentColor: AccentColorId): void {
-    const hex = ACCENT_COLORS[accentColor].hex;
-    this.config.accentColor = accentColor;
+  /**
+   * Ein Teil anmelden: Geometrie, Farbe (als Vertex-Farbe) und Lage im Gelenk.
+   *
+   * `rotation` gehoert hierher, weil es kein Mesh mehr gibt, an dem man
+   * `rotation.z` setzen koennte.
+   */
+  public addPart(
+    kind: RigMaterialClass,
+    geometry: THREE.BufferGeometry,
+    color: THREE.Color,
+    node: THREE.Object3D,
+    x: number,
+    y: number,
+    z: number,
+    rotation?: PartRotation
+  ): void {
+    tintGeometry(geometry, color);
 
-    this.visor.color.setHex(0x0a1220);
-    this.visor.emissive.setHex(hex);
-    this.accent.color.setHex(hex);
-    this.accent.emissive.setHex(hex);
+    const local = new THREE.Matrix4();
+    if (rotation) {
+      this.euler.set(rotation[0], rotation[1], rotation[2]);
+      local.makeRotationFromEuler(this.euler);
+    }
+    local.setPosition(x, y, z);
+
+    this.geometries.push(geometry);
+    this.parts[kind].push({ geometry, node, local });
   }
 
   /** Teamfarbe (Spielerfarbe aus dem Schema) auf die Bodenmarkierung. */
@@ -245,11 +293,7 @@ export class CharacterRig {
     this.team = team;
 
     const active = team !== 'none';
-    const hex = active ? teamColor(team) : this.trimHex;
-    this.trim.color.setHex(hex);
-    this.trim.emissive.setHex(active ? hex : 0x000000);
-    this.trim.emissiveIntensity = active ? 0.3 : 0;
-
+    this.batch.setColor(this.handle, 'trim', active ? teamColor(team) : this.trimHex);
     this.applyRingColor();
   }
 
@@ -261,35 +305,20 @@ export class CharacterRig {
 
   /** Treffer-Zucken: Visier und Akzentleisten gluehen kurz auf. */
   public setHitGlow(amount: number): void {
-    const glow = clamp(amount, 0, 1);
-    this.visor.emissiveIntensity = 2.1 + glow * 2.6;
-    this.accent.emissiveIntensity = 1.35 + glow * 1.4;
+    this.batch.setGlow(this.handle, clamp(amount, 0, 1));
+  }
+
+  /** Ganze Figur ein-/ausblenden (Tod, Tarnung, LOD). */
+  public setVisible(visible: boolean): void {
+    this.batch.setVisible(this.handle, visible);
   }
 
   public dispose(): void {
+    this.batch.removeRig(this.handle);
     for (const geometry of this.geometries) geometry.dispose();
-    for (const material of this.materials) material.dispose();
     this.geometries.length = 0;
-    this.materials.length = 0;
+    this.teamRing.dispose();
     this.group.removeFromParent();
-  }
-
-  public material(
-    color: number,
-    roughness: number,
-    metalness: number,
-    emissive = 0x000000,
-    emissiveIntensity = 0
-  ): THREE.MeshStandardMaterial {
-    const material = new THREE.MeshStandardMaterial({
-      color,
-      roughness,
-      metalness,
-      emissive,
-      emissiveIntensity,
-    });
-    this.materials.push(material);
-    return material;
   }
 
   /** Segel auf- oder zuklappen (Zielzustand, wird weich nachgezogen). */
@@ -313,8 +342,4 @@ export class CharacterRig {
     left.rotation.z = -1.4 + amount * 1.28;
     right.rotation.z = 1.4 - amount * 1.28;
   }
-
-  private readonly characterRigParts = new CharacterRigParts(this);
-
-
 }

@@ -11,7 +11,7 @@ import {
 } from './rig-batch-geometry.ts';
 
 /**
- * RigBatch - zeichnet die Teile aller Figuren in drei Draw-Calls.
+ * RigBatch - zeichnet die Teile aller Figuren in vier Draw-Calls.
  *
  * Eine Figur besteht aus ~39 Teilen an beweglichen Gelenken (Huefte, Torso,
  * Kopf, Arme mit IK, Knie, Rucksack). Jedes Teil war bisher ein eigenes Mesh,
@@ -20,19 +20,11 @@ import {
  * `THREE.Group`, `CharacterAnimator`, `poseArm()` und `updateGlider()`
  * funktionieren unveraendert.
  *
- * ```
- * CharacterRigParts registriert Parts { geometry, node, local }
- *        |
- * RigBatch (3 x BatchedMesh: cloth | metal | glow)
- *        |  pro Frame: node.matrixWorld * local -> setMatrixAt
- *        v
- * ein Multi-Draw je Klasse
- * ```
- *
- * Gemessen (Spike `client/spike/batched-mesh.html`): 40 Instanzen mit drei
- * verschiedenen Geometrien kosten **einen** Draw-Call, 40 einzelne Meshes
- * kosten 40. `setColorAt` faerbt ohne `vertexColors` (three nutzt
- * `USE_BATCHING_COLOR`), `setVisibleAt` und `setMatrixAt` wirken je Instanz.
+ * `CharacterRigParts` registriert Parts { geometry, node, local }; hier wird
+ * pro Frame `node.matrixWorld * local` geschrieben. Gemessen (Spike
+ * `client/spike/batched-mesh.html`): 40 Instanzen mit drei Geometrien kosten
+ * **einen** Draw-Call (einzeln: 40), `setColorAt` faerbt ohne `vertexColors`
+ * (`USE_BATCHING_COLOR`), `setVisibleAt` und `setMatrixAt` wirken je Instanz.
  *
  * Fallstricke, die hier behandelt sind:
  *
@@ -101,6 +93,8 @@ interface RigRecord {
   root: THREE.Object3D;
   parts: RigPartRecord[];
   visible: boolean;
+  /** Zuletzt geschriebenes Treffer-Gluehen (spart Textur-Uploads pro Frame). */
+  glow: number;
 }
 
 export class RigBatch {
@@ -123,6 +117,7 @@ export class RigBatch {
     this.materials = createRigMaterials();
     this.batches = {
       cloth: this.createBatch('cloth', this.capacityFor('cloth', options)),
+      trim: this.createBatch('trim', this.capacityFor('trim', options)),
       metal: this.createBatch('metal', this.capacityFor('metal', options)),
       glow: this.createBatch('glow', this.capacityFor('glow', options)),
     };
@@ -132,7 +127,7 @@ export class RigBatch {
   public addRig(root: THREE.Object3D, parts: RigPartSet): RigHandle {
     const key = this.nextKey;
     this.nextKey += 1;
-    const record: RigRecord = { root, parts: [], visible: true };
+    const record: RigRecord = { root, parts: [], visible: true, glow: 0 };
 
     for (const kind of RIG_MATERIAL_CLASSES) {
       const specs = parts[kind];
@@ -226,6 +221,35 @@ export class RigBatch {
     }
   }
 
+  /**
+   * Treffer-Gluehen einer Figur (0 = aus, 1 = voll).
+   *
+   * Ein geteiltes Material kann seine `emissiveIntensity` nicht je Figur
+   * aendern - deshalb skaliert die Instanzfarbe der `glow`-Teile die
+   * (HDR-)Vertex-Farbe. Der Faktor ist bewusst **grau** (nicht die
+   * Basisfarbe): die Instanzfarbe multipliziert die Vertex-Farbe, sonst
+   * waere das Ergebnis quadriert. Nur die Instanzen des getroffenen Spielers
+   * werden geschrieben.
+   */
+  public setGlow(handle: RigHandle, amount: number): void {
+    const rig = this.rigs.get(handle.key);
+    if (!rig) return;
+
+    const value = Math.max(0, Math.min(1, amount));
+    // Der Animator ruft das jeden Frame - ohne Aenderung nichts schreiben.
+    if (Math.abs(value - rig.glow) < 1e-3) return;
+    rig.glow = value;
+
+    this.tint.setScalar(1 + value * 1.3);
+    const batch = this.batches.glow;
+    for (const part of rig.parts) {
+      if (part.kind !== 'glow') continue;
+      part.color = part.color ?? new THREE.Color();
+      part.color.copy(this.tint);
+      batch.mesh.setColorAt(part.instanceId, this.tint);
+    }
+  }
+
   /** Batch einer Klasse (Debug, Tests, Messungen). */
   public batch(kind: RigMaterialClass): THREE.BatchedMesh {
     return this.batches[kind].mesh;
@@ -236,6 +260,7 @@ export class RigBatch {
       rigs: this.rigs.size,
       instances: {
         cloth: this.batches.cloth.used.instances,
+        trim: this.batches.trim.used.instances,
         metal: this.batches.metal.used.instances,
         glow: this.batches.glow.used.instances,
       },
