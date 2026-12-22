@@ -115,6 +115,7 @@ import {
   type TeamChoice,
 } from '@arena/shared/teams/TeamConfig';
 import { CameraController } from './CameraController.ts';
+import { GameLoop } from './GameLoop.ts';
 import { InputController } from './InputController.ts';
 import { NetworkManager } from './NetworkManager.ts';
 
@@ -139,15 +140,6 @@ const FOG_FAR = 240;
  */
 const SHADOW_FOCUS_STEP = 40;
 
-/**
- * Taktrate fuer alles, was DOM oder 2D-Canvas kostet (12,5 Hz).
- *
- * Minimap, Kompass, Punkte-Liste, Munition und Aktionsleiste aendern sich
- * hoechstens ein paar Mal pro Sekunde. Bei 60 Hz waren das 60 Layout- und
- * Canvas-Durchlaeufe fuer Zahlen, die stillstanden.
- */
-const HUD_INTERVAL = 0.08;
-
 /** Klartext fuer die Ablehnungsgruende des Servers (Statuszeile). */
 const BUILD_REJECTION_LABELS: Readonly<Record<string, string>> = {
   'kein-halt': 'kein Halt - erst Boden, Gelaende oder Bauteil darunter',
@@ -169,15 +161,15 @@ const BUILD_REJECTION_LABELS: Readonly<Record<string, string>> = {
  * Lebenspunkte, Tod und Respawn ausschliesslich aus dem Serverzustand.
  */
 export class GameApp {
-  private readonly hud = new Hud();
+  public readonly hud = new Hud();
   /** Siegerpodest zwischen zwei Runden (Top 3, 10 s) */
   private readonly matchOverlay = new MatchEndOverlay();
   /** Kompass-Leiste oben: Himmelsrichtungen, Mitspieler, Festungen */
   private readonly compass = new CompassHUD();
-  private readonly scene = new THREE.Scene();
-  private readonly camera: THREE.PerspectiveCamera;
+  public readonly scene = new THREE.Scene();
+  public readonly camera: THREE.PerspectiveCamera;
   /** Renderer, EffectComposer (Bloom) und ACES-Tonemapping */
-  private readonly graphics: RenderPipeline;
+  public readonly graphics: RenderPipeline;
   /** Himmel, gebackene Environment-Map und Distanznebel */
   private readonly environment: EnvironmentBuilder;
   /** Richtung zur Sonne - wird beim Bau jeder neuen Karte gebraucht */
@@ -197,16 +189,10 @@ export class GameApp {
   private map: ArenaMap | null = null;
   private worldSeed = -1;
   private readonly minimap = new Minimap();
-  private readonly clock = new THREE.Clock();
   /** Mittelpunkt des aktuellen Schattenfensters (x, z) - NaN = noch nie gesetzt */
   private readonly shadowFocus = new THREE.Vector2(Number.NaN, Number.NaN);
   /** true = die statische Schattenkarte muss im naechsten Frame neu gebacken werden */
   private shadowDirty = true;
-  /** Sammelzeit fuer den HUD-Takt (siehe HUD_INTERVAL) */
-  private hudTick = 0;
-  /** FPS-Messung: gezaehlte Frames und verstrichene Zeit */
-  private fpsFrames = 0;
-  private fpsTime = 0;
   /** Waffe in der Egoperspektive (haengt an der Kamera) */
   private readonly viewWeapon: WeaponAttachment;
   private firstPerson = true;
@@ -492,7 +478,7 @@ export class GameApp {
     });
     this.hud.setHealth(PLAYER.maxHp);
 
-    this.animate();
+    this.loop.start();
 
     this.network = new NetworkManager(GameApp.resolveServerUrl());
 
@@ -1139,35 +1125,19 @@ export class GameApp {
   }
 
   // --- Hauptschleife ------------------------------------------------------
-  private animate = (): void => {
-    requestAnimationFrame(this.animate);
-
-    const delta = Math.min(this.clock.getDelta(), 0.05);
-    this.update(delta);
-    // Durch die Nachbearbeitung: RenderPass -> Bloom -> OutputPass (ACES)
-    this.graphics.beginFrame();
-    this.graphics.render(this.scene, this.camera);
-    this.measureFps(delta);
-  };
 
   /**
-   * Kleine FPS-Anzeige oben links.
+   * Taktgeber: requestAnimationFrame, Delta-Klemme, Rendern, FPS und HUD-Takt.
    *
-   * Gezaehlt wird alle 0,5 s - ein Wert pro Frame wuerde selbst wieder DOM
-   * schreiben. Die Draw-Calls kommen aus `renderer.info` und zeigen direkt,
-   * ob das Verschmelzen der Bauwerke gewirkt hat.
+   * Die Schleife ruft `update(delta)` auf; alles andere (Uhr, Zaehler,
+   * Drosselung) liegt in GameLoop.
    */
-  private measureFps(delta: number): void {
-    this.fpsFrames += 1;
-    this.fpsTime += delta;
-    if (this.fpsTime < 0.5) return;
+  private readonly loop = new GameLoop(this);
 
-    this.hud.setFps(this.fpsFrames / this.fpsTime, this.graphics.drawCalls);
-    this.fpsFrames = 0;
-    this.fpsTime = 0;
-  }
-
-  private update(delta: number): void {
+  /**
+   * Ein Simulationsschritt. Wird von der GameLoop pro Frame aufgerufen.
+   */
+  public update(delta: number): void {
     const state = this.network?.state;
     if (!state || !this.network) return;
 
@@ -1262,9 +1232,7 @@ export class GameApp {
     }
 
     // Alles, was DOM oder 2D-Canvas kostet, laeuft mit 12,5 Hz statt pro Frame
-    this.hudTick += delta;
-    const hudDue = this.hudTick >= HUD_INTERVAL;
-    if (hudDue) this.hudTick = 0;
+    const hudDue = this.loop.hudDue(delta);
 
     if (hudDue) {
       this.hud.setScoreboard(players, ownId);
