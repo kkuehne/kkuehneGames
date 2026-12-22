@@ -204,6 +204,7 @@ Klasse; gemalt wird daneben:
 | Testen | [18-tests.md](docs/18-tests.md) |
 | Hinweise, Performance, Ideen | [19-hinweise.md](docs/19-hinweise.md) |
 | Planung: KI-Navigation | [plan-ai-navigation.md](docs/plan-ai-navigation.md) |
+| **Planung: Figuren batchen (Draw-Calls < 80)** | **[plan-batched-characters.md](docs/plan-batched-characters.md)** |
 
 ## Die wichtigsten Befehle
 
@@ -213,6 +214,7 @@ pnpm typecheck      # alle drei Pakete
 pnpm lint:size      # Anti-Monolith-Check: keine Datei ueber 400 Zeilen (AGENTS.md §2)
 pnpm test:meshcount # Draw-Call-Bremse: Meshes je Figur und Waffe
 pnpm census:world   # was ein Seed an Bauwerken, Requisiten und Pflanzen baut
+pnpm audit:drawcalls # Draw-Calls im echten Browser messen (headless, ohne Screenshot)
 pnpm build          # Client bauen
 pnpm test           # Smoke-Test gegen einen laufenden Server
 pnpm test:world     # Karte, Spawns, Truhen, Laufwege (ohne Server)

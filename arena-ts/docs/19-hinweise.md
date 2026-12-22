@@ -73,6 +73,12 @@ Figuren und Waffen verschmelzen ihre statischen Teile je Gelenk und Material
 (`graphics/MeshMerge.ts`). `pnpm test:meshcount` hält die Grenzen fest,
 `pnpm census:world` zählt, was ein Seed überhaupt baut.
 
+**Nachmessen statt schätzen.** `pnpm audit:drawcalls` startet einen headless
+Browser gegen den laufenden Client und liest `window.__arena.metrics().drawCalls`
+(dieselbe Zahl, die die FPS-Box zeigt) plus die Meshes je Szene-Teil. Stand
+2026-12-22: 101 DC allein, 231 mit drei Bots, 363 mit acht Bots – der Rest
+steckt in den Figuren, siehe [plan-batched-characters.md](plan-batched-characters.md).
+
 **Statische Schatten.** `RenderPipeline.refreshShadows()` fordert ein neues
 Standbild an; aufgerufen wird es nur bei Kartenstart, gebauten oder zerstörten
 Bauteilen, neuen Truhen, nachgeladenen Chunks und wenn das Schattenfenster
