@@ -3,6 +3,22 @@
 Modulares 3D-Multiplayer-Spiel als TypeScript-Monorepo.
 **Colyseus** im Backend, **Vite + Three.js** im Frontend, geteilte Konstanten in `shared/`.
 
+> **Verbindliche Architektur-Richtlinie: [AGENTS.md](AGENTS.md)**
+>
+> Gilt fuer **jede** Aenderung, jeden Commit und jede neue Session in diesem Repo. Kurzfassung:
+>
+> 1. **Domaenen statt Sammelordner** - `shared/`, `server/`, `client/` strikt nach Fachgebiet
+>    (`combat/`, `weapons/`, `building/`, `world/`, `loot/`, `skills/`, `ui/hud/`, `vfx/`, `audio/`).
+> 2. **Max. 400 Zeilen pro Datei** - beim Erweitern wird ausgelagert, nicht angehaengt
+>    (Pruefung: `pnpm lint:size`).
+> 3. **OOP + SOLID** - neue Waffen, Items, Skills und HUD-Widgets entstehen als neue Datei
+>    hinter `BaseWeapon`, `BaseLootItem`, `BaseSkill`, `HudWidget`, `VfxEmitter` - keine
+>    wachsenden `if/else`-Ketten in `GameRoom.ts` oder `Hud.ts`.
+> 4. **Selbst-Check vor dem Abschluss** - Zeilen-Check, `pnpm typecheck`, `pnpm test`,
+>    `pnpm build` muessen gruen sein.
+>
+> Volltext mit Bestandsaufnahme, Checkliste und Ausnahmen: **[AGENTS.md](AGENTS.md)**.
+
 Eine 480 x 480 m offene Welt aus einem Seed: vier Festungen, ein Felsbogen ueber dem
 See, eine Plateau-Arena im Zentrum. Dazu Loot-Truhen, Explosiv-Faesser, hohes Gras
 mit Tarnung, Bau-System, Rucksaecke, Teammodus, Lobby mit Raum-Browser und Bots,
@@ -43,6 +59,7 @@ die Aufgaben der Klassen in [docs/04-klassen.md](docs/04-klassen.md).
 
 | Thema | Datei |
 | --- | --- |
+| **Architektur-Richtlinie (verbindlich)** | **[AGENTS.md](AGENTS.md)** |
 | Starten, Netzwerk, Keep-Awake | [01-starten.md](docs/01-starten.md) |
 | Lobby und Raum-Browser | [02-lobby.md](docs/02-lobby.md) |
 | Aufbau des Monorepos | [03-aufbau.md](docs/03-aufbau.md) |
@@ -69,6 +86,7 @@ die Aufgaben der Klassen in [docs/04-klassen.md](docs/04-klassen.md).
 ```bash
 pnpm dev            # Server + Client + Keep-Awake
 pnpm typecheck      # alle drei Pakete
+pnpm lint:size      # Anti-Monolith-Check: keine Datei ueber 400 Zeilen (AGENTS.md §2)
 pnpm build          # Client bauen
 pnpm test           # Smoke-Test gegen einen laufenden Server
 pnpm test:world     # Karte, Spawns, Truhen, Laufwege (ohne Server)

@@ -10,6 +10,8 @@
     "dev:server": "concurrently -k -n awake,server -c green,cyan \"node scripts/keep-awake.mjs\" \"pnpm --filter @arena/server dev\"",
     "dev:client": "concurrently -k -n awake,client -c green,magenta \"node scripts/keep-awake.mjs\" \"pnpm --filter @arena/client dev\"",
     "keep-awake": "node scripts/keep-awake.mjs",
+    "lint:size": "node scripts/check-file-size.mjs",
+    "lint:size:update": "node scripts/check-file-size.mjs --update",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "node scripts/smoke-test.mjs",
