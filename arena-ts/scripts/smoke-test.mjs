@@ -44,6 +44,25 @@ const SHOT_A = { x: 8, z: 0 };
 const SHOT_B = { x: 8, z: -6 };
 const SHOT_DIRECTION = { dx: 0, dy: 0, dz: -1 };
 
+/**
+ * Magazingroessen fuer die Waffenpruefungen.
+ *
+ * Jeder Spieler startet mit dem Munitions-Rucksack (`ammo_pack`, siehe
+ * shared/customization/BackpackConfig.ts), und der vergroessert jedes Magazin
+ * auf 175 %. Basiswerte stehen in shared/weapons/WeaponTypes.ts:
+ * Pistole 12, Schrotflinte 6, Blaster 24.
+ */
+const AMMO_MULTIPLIER = 1.75;
+const magazine = (base) => Math.round(base * AMMO_MULTIPLIER);
+const MAG = { pistol: magazine(12), shotgun: magazine(6), blaster: magazine(24) };
+
+/**
+ * Bau-Takt des Servers: 180 ms ohne Baupaket-Buff (GameRoom-Handler).
+ * Zwei Auftraege im selben Takt werden als 'cooldown' abgelehnt, deshalb
+ * brauchen die Baupruefungen unten etwas Abstand.
+ */
+const BUILD_GAP_MS = 220;
+
 // Notbremse: offene Socket-Verbindungen halten Node sonst am Leben,
 // wenn ein Fehler mitten im Test auftritt.
 const watchdog = setTimeout(() => {
@@ -146,7 +165,7 @@ async function main() {
   await sleep(250);
 
   check('Startwaffe ist die Pistole', playerA.currentWeaponId === 'pistol', playerA.currentWeaponId);
-  check('Pistole startet mit 12 Schuss', playerA.ammo === 12, String(playerA.ammo));
+  check(`Pistole startet mit ${MAG.pistol} Schuss`, playerA.ammo === MAG.pistol, String(playerA.ammo));
 
   // Aus dem freien Nordfeld schiessen: im Kern steht der Tunnel, dessen
   // niedrige Waende eine Kugel auf Augenhoehe sofort abfangen wuerden.
@@ -156,7 +175,7 @@ async function main() {
   roomA.send('state', { x: 0, y: SKY_Y, z: 24, ry: 0 });
   roomA.send('shoot', { x: SHOT_A.x, y: SKY_Y + 1.15, z: 24, dx: 0, dy: 0, dz: -1 });
 
-  await waitFor('Munition sinkt auf 11', () => roomA.state.players.get(roomA.sessionId).ammo === 11, 2000);
+  await waitFor(`Munition sinkt auf ${MAG.pistol - 1}`, () => roomA.state.players.get(roomA.sessionId).ammo === MAG.pistol - 1, 2000);
 
   const pistolShots = collectProjectiles(roomA.state);
   check('Pistole erzeugt ein Projektil', pistolShots.length === 1, String(pistolShots.length));
@@ -175,7 +194,7 @@ async function main() {
   // Waffenwechsel: Schrotflinte
   roomA.send('switch-weapon', { weaponId: 'shotgun' });
   await waitFor('Schrotflinte aktiv', () => roomA.state.players.get(roomA.sessionId).currentWeaponId === 'shotgun', 2000);
-  check('Schrotflinte hat 6 Schuss Magazin', roomA.state.players.get(roomA.sessionId).ammo === 6,
+  check(`Schrotflinte hat ${MAG.shotgun} Schuss Magazin`, roomA.state.players.get(roomA.sessionId).ammo === MAG.shotgun,
     String(roomA.state.players.get(roomA.sessionId).ammo));
 
   await sleep(300);
@@ -197,7 +216,7 @@ async function main() {
     `${shotgunShots[0]?.kind} / ${shotgunShots[0]?.gravityScale}`);
   check('Schrot kommt nicht durch Waende', shotgunShots.every((shot) => shot.pierce === 0),
     String(shotgunShots[0]?.pierce));
-  check('Munition nach Schrotschuss ist 5', roomA.state.players.get(roomA.sessionId).ammo === 5,
+  check(`Munition nach Schrotschuss ist ${MAG.shotgun - 1}`, roomA.state.players.get(roomA.sessionId).ammo === MAG.shotgun - 1,
     String(roomA.state.players.get(roomA.sessionId).ammo));
 
   // Nachladen
@@ -208,14 +227,14 @@ async function main() {
 
   await waitFor('Nachladen beendet', () => {
     const me = roomA.state.players.get(roomA.sessionId);
-    return me.isReloading === false && me.ammo === 6;
+    return me.isReloading === false && me.ammo === MAG.shotgun;
   }, 4000);
-  check('nach dem Nachladen wieder 6 Schuss', roomA.state.players.get(roomA.sessionId).ammo === 6);
+  check(`nach dem Nachladen wieder ${MAG.shotgun} Schuss`, roomA.state.players.get(roomA.sessionId).ammo === MAG.shotgun);
 
   // Blaster: schnelle Feuerrate
   roomA.send('switch-weapon', { weaponId: 'blaster' });
   await waitFor('Blaster aktiv', () => roomA.state.players.get(roomA.sessionId).currentWeaponId === 'blaster', 2000);
-  check('Blaster hat 24 Schuss', roomA.state.players.get(roomA.sessionId).ammo === 24,
+  check(`Blaster hat ${MAG.blaster} Schuss`, roomA.state.players.get(roomA.sessionId).ammo === MAG.blaster,
     String(roomA.state.players.get(roomA.sessionId).ammo));
 
   roomA.send('shoot', { x: SHOT_A.x, y: SKY_Y + 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
@@ -223,7 +242,7 @@ async function main() {
   roomA.send('shoot', { x: SHOT_A.x, y: SKY_Y + 1.15, z: 0, dx: 0, dy: 0, dz: -1 });
   await sleep(150);
   check('Blaster bremst drei Klicks auf einen Schuss',
-    roomA.state.players.get(roomA.sessionId).ammo === 23,
+    roomA.state.players.get(roomA.sessionId).ammo === MAG.blaster - 1,
     String(roomA.state.players.get(roomA.sessionId).ammo));
 
   // Zurueck auf Pistole mit voller Munition fuer die folgenden Tests
@@ -231,9 +250,9 @@ async function main() {
   roomA.send('reload', {});
   await waitFor('Pistole wieder voll', () => {
     const me = roomA.state.players.get(roomA.sessionId);
-    return me.currentWeaponId === 'pistol' && me.ammo === 12 && me.isReloading === false;
+    return me.currentWeaponId === 'pistol' && me.ammo === MAG.pistol && me.isReloading === false;
   }, 4000);
-  check('zurueck auf Pistole mit 12 Schuss', roomA.state.players.get(roomA.sessionId).ammo === 12);
+  check(`zurueck auf Pistole mit ${MAG.pistol} Schuss`, roomA.state.players.get(roomA.sessionId).ammo === MAG.pistol);
 
   // --- Bau-System ---
   console.log('');
@@ -256,53 +275,69 @@ async function main() {
     wallPiece ? `${wallPiece.gridX}/${wallPiece.gridY}/${wallPiece.gridZ}` : 'fehlt');
 
   // belegtes Feld
+  await sleep(BUILD_GAP_MS);
   const occupiedPromise = once(roomA, 'build-rejected', 2500).catch((error) => ({ error: error.message }));
   roomA.send('build', { type: 'floor', gridX: 2, gridY: 0, gridZ: -1, rotationY: 0 });
   const occupied = await occupiedPromise;
   check('belegtes Feld wird abgelehnt', occupied.reason === 'belegt', JSON.stringify(occupied));
 
   // ausserhalb der Arena
+  await sleep(BUILD_GAP_MS);
   const outsidePromise = once(roomA, 'build-rejected', 2500).catch((error) => ({ error: error.message }));
   roomA.send('build', { type: 'wall', gridX: 999, gridY: 0, gridZ: 0, rotationY: 0 });
   const outside = await outsidePromise;
   check('Feld ausserhalb der Arena wird abgelehnt', outside.reason === 'ausserhalb', JSON.stringify(outside));
 
   // Boden daneben
+  await sleep(BUILD_GAP_MS);
   roomA.send('build', { type: 'floor', gridX: 3, gridY: 0, gridZ: -1, rotationY: 0 });
   await waitFor('Boden erscheint', () => collectBuildings(roomA.state).some((p) => p.type === 'floor'), 2500);
   const floorPiece = collectBuildings(roomA.state).find((p) => p.type === 'floor');
   check('Boden hat 240 HP', floorPiece?.hp === 240 && floorPiece?.maxHp === 240,
     floorPiece ? `${floorPiece.hp}/${floorPiece.maxHp}` : 'fehlt');
 
-  // Beschuss der Wand: 6 x 18 Schaden zerstoeren sie (108 > 100)
+  // Nahkampf gegen die Wand: 60 Schaden je Treffer, 300 HP -> 5 Schlaege
   console.log('');
-  console.log('-- ProjekTile beschaedigen Bauteile --');
+  console.log('-- Spitzhacke beschaedigt Bauteile --');
 
-  // 13 Schaden je Treffer; das Magazin laedt automatisch nach, deshalb
-  // zeitbasiert schiessen, bis die Wand faellt (hoechstens 10 s).
+  // Nur die Spitzhacke macht Strukturschaden (60 pro Treffer, siehe
+  // shared/weapons/WeaponTypes.ts) - Schusswaffen haben structureDamage 0.
+  // Die Wand hat 300 HP, also 5 Treffer im Nahkampf (Strahl 2,6 m).
+  roomA.send('switch-weapon', { weaponId: 'pickaxe' });
+  await waitFor('Spitzhacke ist in der Hand',
+    () => roomA.state.players.get(roomA.sessionId).currentWeaponId === 'pickaxe', 2000);
+
   const wallDeadline = Date.now() + 14000;
   while (findWall(roomA.state) && Date.now() < wallDeadline) {
-    const shooter = roomA.state.players.get(roomA.sessionId);
-    if (shooter && shooter.ammo === 0) roomA.send('reload', {});
-
-    // Die Wand steht auf dem Gelaende (baseY); geschossen wird auf ihrer
-    // Hoehe, sonst fliegt die Kugel ueber sie hinweg oder in den Hang.
+    // Die Wand steht auf dem Gelaende (baseY); geschlagen wird auf ihrer
+    // Hoehe, sonst geht der Strahl ueber sie hinweg oder in den Hang.
     const wall = findWall(roomA.state);
     const aimY = (wall?.baseY ?? 0) + 1.2;
 
-    await sleep(260);
-    // Projektil entsteht an der Spielerposition: Schuetze steht vor der Wand
-    roomA.send('state', { x: 8, y: wall?.baseY ?? 0, z: 0, ry: 0 });
-    roomA.send('shoot', { x: 8, y: aimY, z: 0, dx: 0, dy: 0, dz: -1 });
+    // Nur waagerecht versetzen: die Hoehe des Spielers bleibt, wie sie ist.
+    // Ein Sprung auf die Gelaendehoehe wuerde als Sturz zaehlen und den
+    // Schuetzen umbringen (Fallschaden), dann faellt der Schlag aus.
+    const me = roomA.state.players.get(roomA.sessionId);
+
+    // Zwei Meter vor der Wand stehen: Feld 2/0/-1 liegt rund 4 m vor dem Start
+    roomA.send('state', { x: 8, y: me.y, z: -2, ry: 0 });
+    roomA.send('shoot', { x: 8, y: aimY, z: -2, dx: 0, dy: 0, dz: -1 });
+    await sleep(480);
   }
 
   await waitFor('Wand verschwindet nach genug Treffern', () => !findWall(roomA.state), 6000);
-  check('Wand ist nach genug Schaden zerstoert', !findWall(roomA.state));
+  check('Wand ist nach genug Spitzhacken-Treffern zerstoert', !findWall(roomA.state));
   check('Boden bleibt stehen', collectBuildings(roomA.state).some((p) => p.type === 'floor'));
+
+  // Zurueck auf die Pistole: die naechsten Pruefungen schiessen auf Spieler
+  roomA.send('switch-weapon', { weaponId: 'pistol' });
+  await waitFor('Pistole wieder in der Hand',
+    () => roomA.state.players.get(roomA.sessionId).currentWeaponId === 'pistol', 2000);
 
   // Bauen weit draussen: die Karte ist 120 m breit, das Raster reicht bis zum Rand.
   // Erst nach dem Beschuss, damit die zusaetzliche Wand die Suche oben nicht stoert.
   const farBuildPromise = once(roomA, 'build-placed', 2500).catch((error) => ({ error: error.message }));
+  await sleep(BUILD_GAP_MS);
   roomA.send('build', { type: 'wall', gridX: 10, gridY: 0, gridZ: 10, rotationY: 0 });
   const farBuild = await farBuildPromise;
   check(
@@ -397,7 +432,7 @@ async function main() {
   check('an einen Startpunkt teleportiert', alivePlayer.x === respawned.x && alivePlayer.z === respawned.z,
     `${alivePlayer.x} / ${alivePlayer.z}`);
   check('Respawn setzt die Waffe zurueck auf Pistole', alivePlayer.currentWeaponId === 'pistol', alivePlayer.currentWeaponId);
-  check('Respawn fuellt die Munition wieder auf', alivePlayer.ammo === 12, String(alivePlayer.ammo));
+  check('Respawn fuellt die Munition wieder auf', alivePlayer.ammo === MAG.pistol, String(alivePlayer.ammo));
 
   // --- Kisten und Arena-Grenze ---
   console.log('');
