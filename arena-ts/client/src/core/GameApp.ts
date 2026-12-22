@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-import { CAMERA, PLAYER } from '@arena/shared/config/GameConfig';
+import { PLAYER } from '@arena/shared/config/GameConfig';
 import { PhysicsWorld, type CharacterHandle } from '@arena/shared/physics/PhysicsWorld';
 import { explosionImpulseAt, EXPLOSION_FEEL } from '@arena/shared/physics/ExplosionImpulse';
 import type { Player } from '@arena/shared/schema/GameState';
@@ -15,29 +15,22 @@ import {
 } from '@arena/shared/weapons/WeaponTypes';
 
 import { PlayerEntity } from '../entities/PlayerEntity.ts';
-import { VfxManager } from '../effects/VfxManager.ts';
 import { AudioManager } from '../audio/AudioManager.ts';
 import { Hud } from '../ui/Hud.ts';
 import { MatchEndOverlay } from '../ui/MatchEndOverlay.ts';
-import { JoinOverlay, loadSavedLook } from '../ui/JoinOverlay.ts';
+import type { JoinOverlay } from '../ui/JoinOverlay.ts';
 import { Minimap } from '../map/Minimap.ts';
-import { DEFAULT_ENVIRONMENT, EnvironmentBuilder } from '../graphics/EnvironmentBuilder.ts';
-import { RenderPipeline } from '../graphics/RenderPipeline.ts';
 import { BuildController } from '../building/BuildController.ts';
 import { BuildPlacement } from '../building/BuildPlacement.ts';
 import { BuildSync } from '../building/BuildSync.ts';
-import { BuildPreview } from '../building/BuildPreview.ts';
-import { BuildingView } from '../building/BuildingView.ts';
-import { WeaponAttachment } from '../weapons/WeaponAttachment.ts';
-import { WeaponJuice } from '../weapons/WeaponJuice.ts';
 import {
   backpackDefinition,
   type BackpackDefinition,
 } from '@arena/shared/customization/BackpackConfig';
 import { BUILD_AIM_DISTANCE } from '@arena/shared/building/BuildSnapping';
 import { isFriendly, normalizeTeamId, type GameModeId, type TeamChoice } from '@arena/shared/teams/TeamConfig';
-import { CameraController } from './CameraController.ts';
-import { resolveGameMode, resolveLook, resolveServerUrl, resolveTeam } from './StartupOptions.ts';
+import { bootstrapScene } from './SceneBootstrap.ts';
+import { startApp } from './AppStartup.ts';
 import { GameLoop } from './GameLoop.ts';
 import { GameNetworkBridge } from './GameNetworkBridge.ts';
 import { GameUiBridge } from './GameUiBridge.ts';
@@ -54,18 +47,6 @@ import { LootSync } from '../loot/LootSync.ts';
 import { LocalCombat } from '../weapons/LocalCombat.ts';
 import { NetworkManager } from './NetworkManager.ts';
 
-/**
- * Sichtweite in Metern.
- *
- * `camera.far` und das Nebelende sind **dieselbe** Zahl: was geclippt wird,
- * ist vorher schon vollstaendig in Nebelfarbe verschwunden. Alles jenseits von
- * 240 m muss die GPU also gar nicht erst zeichnen - auf einem Laptop der
- * groesste Einzelposten.
- */
-const VIEW_FAR = 240;
-const FOG_NEAR = 150;
-const FOG_FAR = 240;
-
 /** Klartext fuer die Ablehnungsgruende des Servers steht in `network/MatchEvents.ts`. */
 
 /**
@@ -76,6 +57,9 @@ const FOG_FAR = 240;
  * Lebenspunkte, Tod und Respawn ausschliesslich aus dem Serverzustand.
  */
 export class GameApp {
+  /** Szene, Kamera, Renderer, Licht, Ego-Waffe - einmal beim Start gebaut */
+  private readonly boot = bootstrapScene();
+
   public readonly hud = new Hud();
 
   /** Siegerpodest zwischen zwei Runden (Top 3, 10 s) */
@@ -84,29 +68,25 @@ export class GameApp {
   /** Kompass-Leiste oben: Himmelsrichtungen, Mitspieler, Festungen */
   public readonly compass = new CompassHUD();
 
-  public readonly scene = new THREE.Scene();
+  public readonly scene = this.boot.scene;
 
-  public readonly camera: THREE.PerspectiveCamera;
+  public readonly camera = this.boot.camera;
 
-  /** Renderer, EffectComposer (Bloom) und ACES-Tonemapping */
-  public readonly graphics: RenderPipeline;
+  public readonly graphics = this.boot.graphics;
 
-  /** Himmel, gebackene Environment-Map und Distanznebel */
-  public readonly environment: EnvironmentBuilder;
+  public readonly environment = this.boot.environment;
 
-  /** Richtung zur Sonne - wird beim Bau jeder neuen Karte gebraucht */
-  public readonly sunDirection: THREE.Vector3;
+  public readonly sunDirection = this.boot.sunDirection;
 
   public readonly minimap = new Minimap();
 
-  /** Waffe in der Egoperspektive (haengt an der Kamera) */
-  public readonly viewWeapon: WeaponAttachment;
+  public readonly viewWeapon = this.boot.viewWeapon;
 
   public firstPerson = true;
 
-  public readonly buildingView: BuildingView;
+  public readonly buildingView = this.boot.buildingView;
 
-  public readonly buildPreview: BuildPreview;
+  public readonly buildPreview = this.boot.buildPreview;
 
   public readonly buildController = new BuildController();
 
@@ -134,11 +114,9 @@ export class GameApp {
 
   public readonly entities = new Map<string, PlayerEntity>();
 
-  public readonly vfx: VfxManager;
-  /** Rueckstoss, Druckwellen-Wackeln, FOV-Punch */
-  public readonly camera3d: CameraController;
-  /** Physische Wucht des Waffenmodells in der Hand */
-  public readonly juice: WeaponJuice;
+  public readonly vfx = this.boot.vfx;
+  public readonly camera3d = this.boot.camera3d;
+  public readonly juice = this.boot.juice;
   /** Liege-Stellung (Taste C) - der Server spiegelt sie ins Schema */
   public isProne = false;
   /** Nach dem Aufstehen kurz gesperrt, damit Leertaste nicht sofort springt */
@@ -191,112 +169,15 @@ export class GameApp {
   public wasLocked = false;
 
   constructor() {
-    this.camera = new THREE.PerspectiveCamera(
-      CAMERA.fov,
-      window.innerWidth / window.innerHeight,
-      0.1,
-      // 240 m reichen bei diesem Nebel: dahinter ist ohnehin alles Horizontfarbe
-      VIEW_FAR
-    );
-    this.camera.position.set(0, 5, 8);
-    this.vfx = new VfxManager(this.scene, this.camera);
-
-    // Renderer + EffectComposer (RenderPass, Bloom, OutputPass mit ACES)
-    this.graphics = new RenderPipeline(document.body);
-
-    // Himmel und Umgebungslicht backen, Sonnenrichtung fuer den Schattenwurf.
-    // Nebel und Sichtweite enden auf derselben Distanz (240 m), damit der
-    // Uebergang in den Himmel nirgends als harte Kante auffaellt.
-    this.environment = new EnvironmentBuilder(this.graphics.renderer, this.scene, {
-      ...DEFAULT_ENVIRONMENT,
-      fogNear: FOG_NEAR,
-      fogFar: FOG_FAR,
-    });
-    const { sunDirection } = this.environment.build();
-    this.sunDirection = sunDirection;
-
     window.addEventListener('resize', this.matchControls.handleResize);
-
-    // Kamera in die Szene, damit die View-Waffe als Kind mitgerendert wird
-    this.camera.fov = CAMERA.firstPerson.fov;
-    this.camera.updateProjectionMatrix();
-    this.scene.add(this.camera);
-
-    this.viewWeapon = new WeaponAttachment();
-    this.viewWeapon.group.position.set(0.3, -0.28, -0.7);
-    this.viewWeapon.group.rotation.set(0.02, 0.06, 0);
-    this.viewWeapon.group.scale.setScalar(0.85);
-    // Leere Huelsen landen im VfxManager (nur das MG hat eine Auswurfklappe)
-    this.viewWeapon.onCasing = (position, velocity) => {
-      this.vfx.ejectCasing(position, velocity);
-      // winziger Rauch-Puff am Auswurf
-      this.vfx.casingPuff(position);
-    };
-    this.camera.add(this.viewWeapon.group);
-
-    this.camera3d = new CameraController(this.camera);
-    // Liest die eben gesetzte Ruhepose als Ausgangslage
-    this.juice = new WeaponJuice(this.viewWeapon);
-
-    this.buildingView = new BuildingView(this.scene);
-    this.buildPreview = new BuildPreview(this.scene);
 
     // Nur-Lese-Haken fuer automatisierte Pruefungen im Browser
     installDebugHooks(this);
   }
 
+  /** Startlauf: Physik, Eingabe, HUD, Netzwerk, Startmenue (siehe AppStartup). */
   public async start(): Promise<void> {
-    // Rapier ist WASM - vor dem ersten Weltaufbau laden. Die Welt selbst
-    // entsteht erst, wenn der Server seinen Karten-Seed geschickt hat.
-    await PhysicsWorld.initialize();
-
-    this.input = new InputController(this.graphics.domElement, {
-      onPrimaryAction: this.inputActions.primaryAction,
-      onSecondaryAction: this.inputActions.secondaryAction,
-      onSlot: this.inputActions.selectSlot,
-      onCycle: this.inputActions.cycleWeapon,
-      onToggleProne: this.inputActions.toggleProne,
-      onCycleDifficulty: this.matchControls.cycleDifficulty,
-      onBuildStart: this.inputActions.buildStart,
-      onBuildEnd: this.inputActions.buildEnd,
-      onBuildCancel: this.inputActions.buildCancel,
-      onBuildCycle: this.inputActions.buildCycle,
-      onTurboStart: this.inputActions.turboStart,
-      onTurboEnd: this.inputActions.turboEnd,
-      onTurboCancel: this.inputActions.turboCancel,
-      onToggleView: this.matchControls.toggleView,
-      onInteract: this.lootSync.interact,
-      onDropWeapon: this.lootSync.dropWeapon,
-      onBotCount: this.matchControls.changeBotCount,
-      onToggleEndless: this.matchControls.toggleEndless,
-      onAbility: this.inputActions.useAbility,
-      onSkill: this.inputActions.useCharacterSkill,
-    });
-    this.input.setPitchLimits(CAMERA.firstPerson.pitchMin, CAMERA.firstPerson.pitchMax);
-    this.hud.onOverlayClick(() => this.input?.requestLock());
-    this.hud.onDebug({
-      onBotDelta: this.matchControls.changeBotCount,
-      onToggleEndless: this.matchControls.toggleEndless,
-      onToggleFriendlyFire: this.matchControls.toggleFriendlyFire,
-      // "Raum verlassen": Verbindung trennen, danach steht wieder das Startmenue
-      onLeaveRoom: () => this.roomFlow.leaveCurrentRoom(),
-    });
-    this.hud.setHealth(PLAYER.maxHp);
-
-    this.loop.start();
-
-    this.network = new NetworkManager(resolveServerUrl());
-
-    // Startmenue: Name, Charakter und Raum-Wahl (laufende Raeume oder eigener
-    // Raum). `?name=` springt beim ersten Durchlauf direkt hinein.
-    this.joinOverlay = new JoinOverlay({
-      initialLook: resolveLook(loadSavedLook()),
-      initialGameMode: resolveGameMode(),
-      initialTeam: resolveTeam(),
-      getAvailableRooms: () => this.network?.getAvailableRooms() ?? Promise.resolve([]),
-    });
-
-    await this.roomFlow.playLoop();
+    await startApp(this);
   }
 
   /**
