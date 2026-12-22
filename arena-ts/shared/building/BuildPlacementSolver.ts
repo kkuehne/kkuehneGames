@@ -1,20 +1,12 @@
-﻿/**
+/**
  * Bau-Platzierung - die **eine** Wahrheit fuer Client und Server.
  *
- * `solveBuildPlacement()` beantwortet in einem Schritt: welche Zelle, welche
- * Etage, welche Drehung, welche Standhoehe - also exakt die Weltkoordinaten von
- * Unter- und Oberkante. Client (BuildController) und Server (BuildingSystem)
- * rufen dieselbe Funktion mit denselben Eingaben auf.
+ * `solveBuildPlacement()` liefert Zelle, Etage, Drehung und Standhoehe - also
+ * exakt die Weltkoordinaten von Unter- und Oberkante. Client (BuildController)
+ * und Server (BuildingSystem) rufen dieselbe Funktion mit denselben Eingaben.
  *
- * Die Entscheidung faellt in dieser Reihenfolge:
- *
- * 1. **Socket** - Rampe oder Bodenplatte unter den Fuessen liefert ueber den
- *    Socket-Graph die naechste Zelle, Etage und Standhoehe; Blick nach oben
- *    (> 30 Grad) rastet die Bodenplatte als Dach am Wand-Socket ein.
- * 2. **Kante** - an einer Festungs-, Baumhaus- oder Felskante richtet
- *    `SurfaceEdgeDetector` das erste Teil an der Kantenlinie aus.
- * 3. **Raster** - sonst: Bodenplatte folgt dem 3D-Blick, Wand und Rampe landen
- *    eine Zelle voraus auf der eigenen Etage.
+ * Reihenfolge: 1. Socket (Rampe/Plattenkante/Dach) - 2. Kante (Festung, Hang)
+ * - 3. Raster (Bodenplatte folgt dem Blick, Wand/Rampe eine Zelle voraus).
  */
 
 import {
@@ -51,7 +43,7 @@ import {
   type BuildAim,
   type BuildNeighbourhood,
 } from './BuildSnapping';
-import { rampHighRotation, type PlacedPiece } from './BuildingMath';
+import { rampHighRotation, pieceSurfaceHeight, type PlacedPiece } from './BuildingMath';
 import {
   BuildSocketGraph,
   rampWalkProgress,
@@ -88,9 +80,8 @@ export interface BuildPlacementInput {
   aim: BuildAim;
   /** Bauteil in einer Zelle (Socket-Graph, "was steht unter mir") */
   pieceAt?: PieceLookup;
-  /** Standhoehe des Gelaendes im Zielfeld (Meter, 0 auf flachem Raster) */
+  /** Gelaende im Zielfeld (Etagenbasis, Meter) und statisches Bauwerk (Welt) */
   groundY?: (gridX: number, gridZ: number) => number;
-  /** Statisches Bauwerk (Deck, Bruecke, Fels) in Weltkoordinaten */
   surfaceAt?: (x: number, z: number) => number | null;
   /** Reichweite des Zielpunkts in Metern (Bau-Rucksack: +2 m) */
   aimDistance?: number;
@@ -104,24 +95,21 @@ export interface BuildPlacement {
   gridY: number;
   gridZ: number;
   rotationY: number;
-  /** Standhoehe innerhalb der Etage (0 auf flachem Raster) */
+  /** Standhoehe in der Etage, Unter-/Oberkante in Weltkoordinaten */
   baseY: number;
-  /** Unterkante und Oberkante in Weltkoordinaten */
   bottom: number;
   top: number;
-  /** Verankerung an einer Kante (auf 0,25 m gerundet), wird als `baseY` vererbt */
+  /** Verankerung an einer Kante (0,25-m-Raster), wird als `baseY` vererbt */
   anchorY?: number;
-  /** true = haengt eine Etage tiefer (Runterbauen an der Kante) */
+  /** true = haengt eine Etage tiefer, Rampe fuehrt nach unten, rastet als Dach */
   descend: boolean;
-  /** true = Rampe fuehrt nach unten */
   rampDown: boolean;
-  /** true = die Bodenplatte rastet als Dach ein */
   roof: boolean;
-  /** Welcher Socket den Anschluss bestimmt hat (null = freies Raster) */
+  /** Socket, der den Anschluss bestimmt hat (null = freies Raster) */
   socket: BuildSocket['role'] | null;
   /** Fundament-Tiefe nach unten (1,2 m auf freiem Hang, sonst 0) */
   foundation: number;
-  /** Kante, an der das Teil ausgerichtet wurde (null = keine Kante) */
+  /** Kante, an der das Teil ausgerichtet wurde (null = keine) */
   edge: SurfaceEdge | null;
   insideArena: boolean;
   /** 3D-Zielpunkt vor dem Einrasten (Augen + Blick * Reichweite) */
@@ -133,29 +121,44 @@ export interface BuildPlacement {
 function roundMm(value: number): number {
   return Math.round(value * 1000) / 1000;
 }
-
 function roundQuarter(value: number): number {
   return Math.round(value * 4) / 4;
 }
 
-/** Bauteil direkt unter den Fuessen (eigene Zelle, eigene oder eine Etage tiefer). */
-function pieceUnderFeet(
-  pieceAt: PieceLookup | undefined,
-  cellX: number,
-  cellZ: number,
+/**
+ * Rampe, auf der der Spieler wirklich steht - gesucht ueber die Standhoehe.
+ *
+ * `pieceAt(round(x / 4), ...)` ist auf der Zellgrenze mehrdeutig; wer exakt auf
+ * der oberen Rampenkante steht, landete mal in der Nachbarzelle und bekam die
+ * Platte daneben. Deshalb: Rampe in der Naehe, deren Oberflaeche unter den
+ * Fuessen liegt.
+ */
+function rampUnderFeet(
+  graph: BuildSocketGraph,
+  lookup: PieceLookup,
+  aim: BuildAim,
   feetLevel: number
 ): PlacedPiece | null {
-  if (!pieceAt) return null;
-  return pieceAt(cellX, feetLevel, cellZ) ?? pieceAt(cellX, feetLevel - 1, cellZ);
+  const cellX = worldToGrid(aim.feetX);
+  const cellZ = worldToGrid(aim.feetZ);
+  const around = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+
+  for (const [dx, dz] of around) {
+    for (const level of [feetLevel, feetLevel - 1, feetLevel + 1]) {
+      const ramp = graph.rampAt(cellX + dx, level, cellZ + dz);
+      if (!ramp) continue;
+      const surface = pieceSurfaceHeight(ramp, aim.feetX, aim.feetZ);
+      if (surface !== null && Math.abs(surface - aim.feetY) <= 0.45) return ramp;
+    }
+  }
+
+  return lookup(cellX, feetLevel, cellZ) ?? lookup(cellX, feetLevel - 1, cellZ);
 }
 
 /**
- * Socket fuer die Rampe unter den Fuessen.
- *
- * Kette (Bauteil Rampe): aufwaerts ab 35 % von der hohen Kante weg und Blick
- * >= -15 Grad am `ramp-top`, abwaerts unter -20 Grad am `ramp-bottom`.
- * Bodenplatte: sie schliesst am Ende an, zu dem der Spieler schaut - oben auf
- * der Rampe oder unten davor, jeweils 35 % vom Ende weg.
+ * Socket fuer die Rampe unter den Fuessen: oben `ramp-top` (Blick >= -15 Grad),
+ * unten `ramp-bottom` (Blick < -20 Grad). Die Kette (Rampe an Rampe) braucht
+ * zusaetzlich 35 % gelaufene Strecke, eine Bodenplatte nicht.
  */
 function walkSocket(
   graph: BuildSocketGraph,
@@ -172,15 +175,13 @@ function walkSocket(
   const down = pitchUp < -CHAIN_DOWN_RAD;
 
   if (down && (chaining ? progress >= minProgress : true)) {
-    // Platte (chaining = false): Blick nach unten heisst "an den Fuss" - immer
-    // am unteren Socket, damit sie buendig mit der Rampenunterkante abschliesst.
+    // Platte: Blick nach unten heisst "an den Fuss" - Oberkante buendig.
     return graph.socketOf(ramp, 'ramp-bottom');
   }
 
-  // Oben auf der Rampe gilt der obere Socket auch ohne die 35-% Strecke der
-  // Kette: wer oben steht und eine Platte waehlt, will die Plattform - sonst
-  // waere sie zwei Etagen zu hoch (Blick nach oben) oder mit Spalt.
-  if (up && !wantsDown && (chaining ? progress >= minProgress && progress <= 0.5 : progress > 0)) {
+  // Oben gilt der obere Socket **immer** - sonst entscheidet die Blickrundung
+  // und setzt die Platte bis zu zwei Etagen zu hoch in die Luft.
+  if (up && !wantsDown && (chaining ? progress >= minProgress && progress <= 0.5 : true)) {
     return graph.socketOf(ramp, 'ramp-top');
   }
 
@@ -230,7 +231,9 @@ export function solveBuildPlacement(input: BuildPlacementInput): BuildPlacement 
   const aheadZ = feetCell.gridZ + step.z;
 
   const graph = new BuildSocketGraph(input.pieceAt ?? (() => null));
-  const under = pieceUnderFeet(input.pieceAt, feetCell.gridX, feetCell.gridZ, feetLevel);
+  const under = input.pieceAt
+    ? rampUnderFeet(graph, input.pieceAt, aim, feetLevel)
+    : null;
 
   // Kante und Standflaeche: das erste Teil an einer Festungs-/Baumhaus-/Fels-
   // kante sitzt buendig an der Kantenlinie, nicht auf der naechsten Etagenbasis.
@@ -295,19 +298,18 @@ export function solveBuildPlacement(input: BuildPlacementInput): BuildPlacement 
     descend = docking.role === 'ramp-bottom' || docking.role === 'edge';
     rampDown = type === 'ramp' && descend;
   } else if (type === 'floor') {
-    // Bodenplatten folgen dem 3D-Blick (waagerecht 3,8 m * cos(pitch)).
+    // Bodenplatten folgen dem 3D-Blick (waagerecht 3,8 m * cos(pitch)); an der
+    // Rasterlinie bleibt es bei der bisherigen Zelle (Hysterese).
     let cellX = worldToGrid(aimX);
     let cellZ = worldToGrid(aimZ);
     if (aim.snapFrom) {
-      // Raster-Hysterese: an der Linie bleibt es bei der bisherigen Zelle.
       cellX = worldToGridHysteresis(aimX, aim.snapFrom.gridX);
       cellZ = worldToGridHysteresis(aimZ, aim.snapFrom.gridZ);
     }
     gridX = cellX;
     gridZ = cellZ;
 
-    // Blick auf die eigenen Fuesse: keine Etage tiefer, sondern eine Platte
-    // auf Standhoehe - die verlaengert die Plattform bis zur Rasterlinie.
+    // Blick auf die eigenen Fuesse: Platte auf Standhoehe statt eine Etage tiefer.
     const ownCell = cellX === feetCell.gridX && cellZ === feetCell.gridZ;
     descend = descending && !ownCell;
 
@@ -317,8 +319,7 @@ export function solveBuildPlacement(input: BuildPlacementInput): BuildPlacement 
       baseY = under ? under.baseY ?? 0 : roundMm(Math.max(0, surfaceY - GRID_HEIGHT - gridBase(gridY)));
     } else {
       gridY = floorLevelForAim(pitchUp, aimY, aim.feetY);
-      // Bodenplatte ueber dem oberen Rampenende: eine Etage hoeher, sonst
-      // wuerde sie in die Schraege ragen.
+      // Platte ueber dem oberen Rampenende: eine Etage hoeher (sonst Schraege).
       const rampLevel = input.rampLevelAt
         ? input.rampLevelAt(feetCell.gridX, feetCell.gridZ)
         : null;

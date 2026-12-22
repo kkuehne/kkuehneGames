@@ -308,6 +308,90 @@ console.log('');
 
 // ---------------------------------------------------------------------------
 console.log('');
+console.log('Bodenplatte am oberen Rampenende: y === ramp.topY (kein Schweben)');
+console.log('');
+
+{
+  /** Rampe mit Oberkante (Weltkoordinate). */
+  const rampAt = (level: number, rotationY: number, baseY: number) => {
+    const piece: PlacedPiece = { type: 'ramp', gridX: 0, gridY: level, gridZ: 0, rotationY, baseY };
+    return { piece, topY: gridBase(level) + baseY + GRID_HEIGHT };
+  };
+
+  // Steht der Spieler auf der Rampe (egal wo), dockt die Platte am oberen
+  // Socket an: Unterkante = Rampenoberkante. Geprueft fuer progress 0..0.95,
+  // mit/ohne Hoehen-Offset und beide Drehungen - die Blickrundung darf hier
+  // nicht mitreden.
+  const cases: Array<{ progress: number; pitchDown: number; baseY: number; rotation: number }> = [];
+  for (const baseY of [0, 0.7]) {
+    for (const rotation of [0, 180]) {
+      for (const progress of [0, 0.2, 0.45, 0.7, 0.95]) {
+        for (const pitchDown of [0, 12]) cases.push({ progress, pitchDown, baseY, rotation });
+      }
+    }
+  }
+
+  let worst = 0;
+  let failed = 0;
+  for (const entry of cases) {
+    const ramp = rampAt(1, entry.rotation, entry.baseY);
+    const high = entry.rotation === 0 ? { x: 0, z: -1 } : { x: 0, z: 1 };
+    const feetZ = high.z * (2 - entry.progress * GRID_SIZE);
+    const surface = pieceSurfaceHeight(ramp.piece, 0, feetZ) ?? ramp.topY;
+    const feetY = surface + 0.02;
+
+    const placement = solveBuildPlacement({
+      type: 'floor',
+      aim: {
+        feetX: 0,
+        feetY,
+        feetZ,
+        yaw: 0,
+        pitchUp: -entry.pitchDown * DEG,
+        grounded: true,
+      },
+      pieceAt: (gridX, gridY, gridZ) =>
+        gridX === 0 && gridY === ramp.piece.gridY && gridZ === 0 ? ramp.piece : null,
+    });
+
+    const placedFloor = { y: placement.bottom };
+    const delta = Math.abs(placedFloor.y - ramp.topY);
+    worst = Math.max(worst, delta);
+    if (!(delta < 0.01)) {
+      failed += 1;
+      console.log(
+        `  Luecke: progress ${entry.progress} / pitch ${entry.pitchDown} / baseY ${entry.baseY} / r${entry.rotation}`,
+        `-> Platte ${placedFloor.y.toFixed(2)} statt ${ramp.topY.toFixed(2)} (socket ${placement.socket})`
+      );
+    }
+  }
+
+  check(
+    `Platte am oberen Rampenende liegt exakt auf ramp.topY (${cases.length} Faelle, groesste Abweichung ${worst.toFixed(3)} m)`,
+    failed === 0 && Math.abs(worst - 0) < 0.01,
+    `${failed} Faelle daneben`
+  );
+
+  // Die geforderte Zusicherung als eigener, lesbarer Check.
+  {
+    const ramp = rampAt(1, 0, 0);
+    const placement = solveBuildPlacement({
+      type: 'floor',
+      aim: aim(0, ramp.topY + 0.02, -1.2, 0, 0),
+      pieceAt: (gridX, gridY, gridZ) =>
+        gridX === 0 && gridY === 1 && gridZ === 0 ? ramp.piece : null,
+    });
+    const placedFloor = { y: placement.bottom };
+    check(
+      'Math.abs(placedFloor.y - ramp.topY) < 0.01',
+      Math.abs(placedFloor.y - ramp.topY) < 0.01,
+      `${placedFloor.y.toFixed(3)} statt ${ramp.topY.toFixed(3)} (socket ${placement.socket})`
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+console.log('');
 console.log('(b) drei Etagen hoch und drei Etagen runter von y = 14,3 m');
 console.log('');
 
