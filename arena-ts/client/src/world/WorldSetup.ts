@@ -1,13 +1,15 @@
+import * as THREE from 'three';
+
 import { buildMapChests, buildMapPhysics } from '@arena/shared/map/MapGenerator';
 import type { ArenaMap } from '@arena/shared/map/MapTemplates';
 import { PhysicsWorld } from '@arena/shared/physics/PhysicsWorld';
-import { TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
 import { generateFoliage } from '@arena/shared/terrain/FoliageGenerator';
 import { generateOpenWorld, type OpenWorld } from '@arena/shared/world/WorldGenerator';
 
+import type { TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
+
 import { BarrelView } from '../entities/BarrelView.ts';
 import { FoliageBuilder } from '../graphics/FoliageBuilder.ts';
-import { Minimap } from '../map/Minimap.ts';
 import { WorldRenderer } from '../map/WorldRenderer.ts';
 import { ChunkManager } from './ChunkManager.ts';
 
@@ -26,6 +28,34 @@ const SHADOW_FOCUS_STEP = 40;
  * Aus GameApp ausgelagert: gleiche Logik.
  */
 export class WorldSetup {
+  /** Welt-Renderer der aktuellen Karte (wird pro Runde neu gebaut) */
+  public world: WorldRenderer | null = null;
+
+  /** Generierte offene Welt der aktuellen Runde */
+  public openWorld: OpenWorld | null = null;
+
+  /** Landschaft der aktuellen Karte (Hoehenkarte fuer Mesh, Physik und Bauen) */
+  public terrain: TerrainGenerator | null = null;
+
+  /** Chunk-Loader: Gelaende, Heightfields, Wasser und Sprungpads */
+  public chunks: ChunkManager | null = null;
+
+  /** Explosiv-Faesser aus dem Server-Schema */
+  public barrelsView: BarrelView | null = null;
+
+  public foliageBuilder: FoliageBuilder | null = null;
+
+  /** Karte, aus der Welt, Physik, Minimap und Loot-Positionen kommen */
+  public map: ArenaMap | null = null;
+
+  public worldSeed = -1;
+
+  /** Mittelpunkt des aktuellen Schattenfensters (x, z) - NaN = noch nie gesetzt */
+  public readonly shadowFocus = new THREE.Vector2(Number.NaN, Number.NaN);
+
+  /** true = die statische Schattenkarte muss im naechsten Frame neu gebacken werden */
+  public shadowDirty = true;
+
   constructor(private readonly app: GameApp) {}
 
   /**
@@ -37,8 +67,8 @@ export class WorldSetup {
    * Pflanzen, Chunks, Minimap).
    */
   public ensureWorld(seed: number): void {
-    if (!seed || seed === this.app.worldSeed) return;
-    this.app.worldSeed = seed;
+    if (!seed || seed === this.worldSeed) return;
+    this.worldSeed = seed;
     this.applyWorld(generateOpenWorld(seed));
   }
 
@@ -51,48 +81,48 @@ export class WorldSetup {
    * waere fuer einen Client unnoetig teuer.
    */
   public applyWorld(world: OpenWorld): void {
-    this.app.world?.dispose();
-    this.app.foliageBuilder?.dispose();
-    this.app.chunks?.dispose();
-    this.app.barrelsView?.dispose();
+    this.world?.dispose();
+    this.foliageBuilder?.dispose();
+    this.chunks?.dispose();
+    this.barrelsView?.dispose();
 
     const map: ArenaMap = world.map;
-    this.app.openWorld = world;
-    this.app.map = map;
+    this.openWorld = world;
+    this.map = map;
     // Landschaft zuerst: Welt, Physik, Pflanzen und Bau-Vorschau brauchen
     // dieselben Hoehen (identisch zum Server, gleicher Seed).
-    this.app.terrain = world.terrain;
+    this.terrain = world.terrain;
 
-    this.app.world = new WorldRenderer(this.app.scene, this.app.sunDirection, this.app.terrain);
-    this.app.world.build(map);
+    this.world = new WorldRenderer(this.app.scene, this.app.sunDirection, this.terrain);
+    this.world.build(map);
     this.app.minimap.setMap(map);
 
     // Neue Welt, neues Schattenfenster: beim naechsten Frame einmal backen
-    this.app.shadowFocus.set(Number.NaN, Number.NaN);
-    this.app.shadowDirty = true;
+    this.shadowFocus.set(Number.NaN, Number.NaN);
+    this.shadowDirty = true;
 
     // Alte Collider haengen an der alten Welt - Liste leeren, nicht einzeln loeschen
     this.app.pieceBodies.clear();
     this.app.physics?.dispose();
     this.app.physics = new PhysicsWorld();
     // Landschaft kommt pro Chunk (ChunkManager), Gebaeude/Truhen global.
-    buildMapPhysics(this.app.physics, map, this.app.terrain, false);
+    buildMapPhysics(this.app.physics, map, this.terrain, false);
     buildMapChests(this.app.physics, map);
 
     // Chunks: Gelaende-Meshes, Rapier-Heightfields, Wasser und Sprungpads
-    this.app.chunks = new ChunkManager(this.app.scene, map, this.app.terrain, this.app.physics, world.jumpPads);
+    this.chunks = new ChunkManager(this.app.scene, map, this.terrain, this.app.physics, world.jumpPads);
 
     // Explosiv-Faesser: server-autoritativ, lokal als kinematische Zylinder
-    this.app.barrelsView = new BarrelView(this.app.scene, this.app.physics);
+    this.barrelsView = new BarrelView(this.app.scene, this.app.physics);
 
     // Vegetation: dieselbe Liste wie der Server, inklusive Stamm-/Fels-Collidern
-    this.app.foliageBuilder = new FoliageBuilder(this.app.scene);
-    this.app.foliageBuilder.build(map, this.app.terrain, generateFoliage(map, this.app.terrain), this.app.physics);
+    this.foliageBuilder = new FoliageBuilder(this.app.scene);
+    this.foliageBuilder.build(map, this.terrain, generateFoliage(map, this.terrain), this.app.physics);
     // Hohes Gras: dieselben Zonen wie auf dem Server - was man sieht, tarnt.
-    this.app.foliageBuilder.buildTallGrass(world.seed, world.tallGrass.zones, this.app.terrain);
+    this.foliageBuilder.buildTallGrass(world.seed, world.tallGrass.zones, this.terrain);
 
     // Bauteile setzen auf der Landschaft auf - Vorschau und echtes Teil gleich
-    this.app.buildController.terrain = this.app.terrain;
+    this.app.buildController.terrain = this.terrain;
 
     // Alles, was zur alten Karte gehoerte, verschwindet
     for (const entity of this.app.lootSync.lootEntities.values()) entity.dispose();
@@ -107,7 +137,7 @@ export class WorldSetup {
     const me = this.app.network?.state?.players.get(this.app.network.sessionId);
     const start = me ?? map.spawnPoints[0] ?? { x: 0, z: 0 };
     // Plateau-Startpunkte tragen ihre Deckhoehe bereits im Punkt.
-    const groundY = start.y ?? this.app.terrain.getHeightAt(start.x, start.z);
+    const groundY = start.y ?? this.terrain.getHeightAt(start.x, start.z);
 
     this.app.character = this.app.physics.createCharacter({
       x: start.x,
@@ -132,7 +162,7 @@ export class WorldSetup {
     this.app.airbornePeakY = groundY;
 
     // Erste Chunks sofort laden, damit der Start nicht in der Luft haengt
-    this.app.chunks.update(this.app.position, 0);
+    this.chunks.update(this.app.position, 0);
 
     this.app.hud.setStatus(
       `Welt ${map.seed} · ${map.halfSize * 2} × ${map.halfSize * 2} m · ` +
@@ -149,20 +179,20 @@ export class WorldSetup {
    * oder wenn das Fenster dem Spieler nachwandert.
    */
   public updateShadowFocus(): void {
-    const world = this.app.world;
+    const world = this.world;
     if (!world) return;
 
-    const dx = this.app.position.x - this.app.shadowFocus.x;
-    const dz = this.app.position.z - this.app.shadowFocus.y;
+    const dx = this.app.position.x - this.shadowFocus.x;
+    const dz = this.app.position.z - this.shadowFocus.y;
     if (!Number.isFinite(dx) || dx * dx + dz * dz > SHADOW_FOCUS_STEP * SHADOW_FOCUS_STEP) {
       world.setShadowFocus(this.app.position.x, this.app.position.z);
-      this.app.shadowFocus.set(this.app.position.x, this.app.position.z);
-      this.app.shadowDirty = true;
+      this.shadowFocus.set(this.app.position.x, this.app.position.z);
+      this.shadowDirty = true;
     }
 
-    if (this.app.shadowDirty) {
+    if (this.shadowDirty) {
       this.app.graphics.refreshShadows();
-      this.app.shadowDirty = false;
+      this.shadowDirty = false;
     }
   }
 }

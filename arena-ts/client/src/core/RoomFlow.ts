@@ -154,7 +154,7 @@ export class RoomFlow {
     this.app.joinNoticeShown = false;
     // Der vorige Raum hatte seine eigene Karte - auch bei gleichem Seed wird
     // die Welt neu aufgebaut (`ensureWorld`).
-    this.app.worldSeed = -1;
+    this.app.worldSetup.worldSeed = -1;
 
     this.app.hud.setConnected(true);
     this.app.hud.setStatus('bereit - First Person (V wechselt)');
@@ -183,7 +183,7 @@ export class RoomFlow {
     this.app.hud.hideOverlay();
     this.app.hud.setConnected(false);
     this.app.hud.setStatus('nicht verbunden');
-    this.app.worldSeed = -1;
+    this.app.worldSetup.worldSeed = -1;
     this.app.joinOverlay?.show();
   }
 

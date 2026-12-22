@@ -34,7 +34,7 @@ export class BuildSync {
 
     // Bauteile werfen Schatten: jedes neue oder zerstoerte Teil braucht ein
     // neues Standbild der statischen Schattenkarte.
-    if (this.app.buildingView.sync(state.buildings)) this.app.shadowDirty = true;
+    if (this.app.buildingView.sync(state.buildings)) this.app.worldSetup.shadowDirty = true;
     this.app.buildingView.refreshCollisionCache(state.buildings);
     // 80-ms-Einrast-Animation der frisch platzierten Teile
     this.app.buildingView.update();

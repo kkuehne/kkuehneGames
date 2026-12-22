@@ -90,7 +90,7 @@ export class LootSync {
         this.app.scene.add(entity.group);
         this.chestEntities.set(id, entity);
         // Truhen stehen fest und werfen Schatten - einmal neu backen reicht
-        this.app.shadowDirty = true;
+        this.app.worldSetup.shadowDirty = true;
       }
 
       entity.setOpened(chest.isOpened);
@@ -112,7 +112,7 @@ export class LootSync {
       if (seen.has(id)) continue;
       entity.dispose();
       this.chestEntities.delete(id);
-      this.app.shadowDirty = true;
+      this.app.worldSetup.shadowDirty = true;
     }
 
     this.nearestChestId = nearest;

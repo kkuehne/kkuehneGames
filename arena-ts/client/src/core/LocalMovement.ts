@@ -40,7 +40,7 @@ export class LocalMovement {
     if (!input.jumpRequested) this.app.jumpLocked = false;
 
     // See? Dann wird geschwommen, nicht gelaufen.
-    const groundY = this.app.terrain ? this.app.terrain.getHeightAt(this.app.position.x, this.app.position.z) : 0;
+    const groundY = this.app.worldSetup.terrain ? this.app.worldSetup.terrain.getHeightAt(this.app.position.x, this.app.position.z) : 0;
     const inWater = isInWater(groundY, this.app.position.y);
     this.setSwimming(inWater);
 
@@ -232,7 +232,7 @@ export class LocalMovement {
    */
   /** Steht die Figur auf einem Sprungpad? Dann Schub in Blickrichtung. */
   public tryJumpPad(): void {
-    const world = this.app.openWorld;
+    const world = this.app.worldSetup.openWorld;
     if (!world || this.app.swimming) return;
 
     const now = performance.now();

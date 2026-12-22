@@ -69,7 +69,7 @@ export class GameUiBridge {
 
   /** Minimap: eigene Position, Blickrichtung, Mitspieler, Truhen, Rundentimer. */
   public updateMinimap(state: GameState): void {
-    if (!this.app.map) return;
+    if (!this.app.worldSetup.map) return;
 
     const ownId = this.app.network?.sessionId ?? '';
     const players: MinimapPlayer[] = [];
@@ -124,7 +124,7 @@ export class GameUiBridge {
       });
     });
 
-    for (const landmark of this.app.map?.landmarks ?? []) {
+    for (const landmark of this.app.worldSetup.map?.landmarks ?? []) {
       if (landmark.kind !== 'fortress') continue;
       markers.push({
         x: landmark.x,
@@ -136,7 +136,7 @@ export class GameUiBridge {
     }
 
     // Felsbogen-Wahrzeichen: eigener Ring-Marker mit Label
-    const arch = this.app.openWorld?.landmark;
+    const arch = this.app.worldSetup.openWorld?.landmark;
     if (arch) {
       markers.push({
         x: arch.x,
@@ -147,7 +147,7 @@ export class GameUiBridge {
       });
     }
 
-    for (const pad of this.app.openWorld?.jumpPads ?? []) {
+    for (const pad of this.app.worldSetup.openWorld?.jumpPads ?? []) {
       markers.push({ x: pad.x, z: pad.z, color: 0x22d3ee, kind: 'pad' });
     }
 

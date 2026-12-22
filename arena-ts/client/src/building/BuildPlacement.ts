@@ -120,9 +120,9 @@ export class BuildPlacement {
       // Die Support-Pruefung vergleicht mit `gridY * GRID_HEIGHT`, also mit der
       // Etagenbasis - nicht mit der absoluten Gelaendehoehe.
       groundY: (gridX, gridZ) =>
-        this.app.terrain
+        this.app.worldSetup.terrain
           ? groundLevelBase(
-              pieceGroundHeight(this.app.terrain, pieceType, gridX, gridZ, target.rotationY)
+              pieceGroundHeight(this.app.worldSetup.terrain, pieceType, gridX, gridZ, target.rotationY)
             )
           : 0,
       staticSupportAt: (gridX, gridY, gridZ, type) => this.hasStaticSupport(gridX, gridY, gridZ, type),

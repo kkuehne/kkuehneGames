@@ -4,14 +4,7 @@ import { CAMERA, PLAYER } from '@arena/shared/config/GameConfig';
 import { PhysicsWorld, type CharacterHandle } from '@arena/shared/physics/PhysicsWorld';
 import { explosionImpulseAt, EXPLOSION_FEEL } from '@arena/shared/physics/ExplosionImpulse';
 import type { Player } from '@arena/shared/schema/GameState';
-import type { ArenaMap } from '@arena/shared/map/MapTemplates';
-import { TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
-
-import type { OpenWorld } from '@arena/shared/world/WorldGenerator';
-import { FoliageBuilder } from '../graphics/FoliageBuilder.ts';
-import { ChunkManager } from '../world/ChunkManager.ts';
 import { WorldSetup } from '../world/WorldSetup.ts';
-import { BarrelView } from '../entities/BarrelView.ts';
 import { CompassHUD } from '../ui/CompassHUD.ts';
 import {
   DEFAULT_WEAPON_ID,
@@ -27,7 +20,6 @@ import { AudioManager } from '../audio/AudioManager.ts';
 import { Hud } from '../ui/Hud.ts';
 import { MatchEndOverlay } from '../ui/MatchEndOverlay.ts';
 import { JoinOverlay, loadSavedLook } from '../ui/JoinOverlay.ts';
-import { WorldRenderer } from '../map/WorldRenderer.ts';
 import { Minimap } from '../map/Minimap.ts';
 import { DEFAULT_ENVIRONMENT, EnvironmentBuilder } from '../graphics/EnvironmentBuilder.ts';
 import { RenderPipeline } from '../graphics/RenderPipeline.ts';
@@ -105,35 +97,7 @@ export class GameApp {
   /** Richtung zur Sonne - wird beim Bau jeder neuen Karte gebraucht */
   public readonly sunDirection: THREE.Vector3;
 
-  /** Welt-Renderer der aktuellen Karte (wird pro Runde neu gebaut) */
-  public world: WorldRenderer | null = null;
-
-  /** Generierte offene Welt der aktuellen Runde */
-  public openWorld: OpenWorld | null = null;
-
-  /** Landschaft der aktuellen Karte (Hoehenkarte fuer Mesh, Physik und Bauen) */
-  public terrain: TerrainGenerator | null = null;
-
-  /** Chunk-Loader: Gelaende, Heightfields, Wasser und Sprungpads */
-  public chunks: ChunkManager | null = null;
-
-  /** Explosiv-Faesser aus dem Server-Schema */
-  public barrelsView: BarrelView | null = null;
-
-  public foliageBuilder: FoliageBuilder | null = null;
-
-  /** Karte, aus der Welt, Physik, Minimap und Loot-Positionen kommen */
-  public map: ArenaMap | null = null;
-
-  public worldSeed = -1;
-
   public readonly minimap = new Minimap();
-
-  /** Mittelpunkt des aktuellen Schattenfensters (x, z) - NaN = noch nie gesetzt */
-  public readonly shadowFocus = new THREE.Vector2(Number.NaN, Number.NaN);
-
-  /** true = die statische Schattenkarte muss im naechsten Frame neu gebacken werden */
-  public shadowDirty = true;
 
   /** Waffe in der Egoperspektive (haengt an der Kamera) */
   public readonly viewWeapon: WeaponAttachment;
@@ -381,7 +345,7 @@ export class GameApp {
     this.roomFlow.announceRoomMode(state);
 
     // Wind der hohen Grasbueschel weiterdrehen (ein gemeinsamer Uniform-Wert)
-    this.foliageBuilder?.update(delta);
+    this.worldSetup.foliageBuilder?.update(delta);
 
     state.players.forEach((player, key) => {
       players.push(player);
@@ -495,18 +459,18 @@ export class GameApp {
     // Chunks folgen dem Spieler: laden, was in Sicht kommt, entladen, was weg ist.
     // Neue Chunks veraendern den Schattenwurf, deshalb fordern sie ein neues
     // Standbild der Schattenkarte an.
-    if (this.chunks?.update(this.position, delta)) this.shadowDirty = true;
+    if (this.worldSetup.chunks?.update(this.position, delta)) this.worldSetup.shadowDirty = true;
     // Wolken ziehen langsam ueber den Himmel (und reisen mit der Kamera)
     this.environment.update(delta, this.camera);
     // Faesser: Schema -> Darstellung und lokale Kollisionskoerper
-    this.barrelsView?.update(state, delta);
+    this.worldSetup.barrelsView?.update(state, delta);
     this.projectileSync.updateProjectiles(delta);
     this.matchControls.updateRibbons(delta);
     this.vfx.update(delta);
     // Team-Pakete: Schema -> leuchtende Kisten (nur Optik, Server ist autoritativ)
     if (state.teamPacks) this.vfx.syncTeamPacks(state.teamPacks.values(), delta);
     this.cameraSync.updateCamera(delta);
-    this.world?.update(performance.now() / 1000);
+    this.worldSetup.world?.update(performance.now() / 1000);
     // Schattenfenster nachziehen (selten) und die statische Karte neu backen
     this.worldSetup.updateShadowFocus();
     this.ui.updateWorldHud(state, hudDue);

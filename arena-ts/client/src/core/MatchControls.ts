@@ -99,8 +99,8 @@ export class MatchControls {
     const groundY =
       typeof y === 'number' && Number.isFinite(y)
         ? y
-        : this.app.terrain
-          ? this.app.terrain.getHeightAt(x, z)
+        : this.app.worldSetup.terrain
+          ? this.app.worldSetup.terrain.getHeightAt(x, z)
           : 0;
     this.app.position.set(x, groundY, z);
     this.app.velocityY = 0;
