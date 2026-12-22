@@ -28,12 +28,8 @@ import {
 } from '@arena/shared/movement/MovementConfig';
 import { jumpPadAt, jumpPadLaunch } from '@arena/shared/movement/JumpPads';
 import { canSprint, isExhausted, isHeavyWeapon } from '@arena/shared/movement/Endurance';
-import {
-  isValidMountSurface,
-  isWeaponMounted,
-  WEAPON_MOUNT,
-  type WallProbe,
-} from '@arena/shared/weapons/WeaponMount';
+import { WEAPON_MOUNT } from '@arena/shared/weapons/WeaponMount';
+
 import { generateOpenWorld, type OpenWorld } from '@arena/shared/world/WorldGenerator';
 import { FoliageBuilder } from '../graphics/FoliageBuilder.ts';
 import { ChunkManager } from '../world/ChunkManager.ts';
@@ -111,6 +107,8 @@ import { CameraController } from './CameraController.ts';
 import { GameLoop } from './GameLoop.ts';
 import { GameNetworkBridge } from './GameNetworkBridge.ts';
 import { GameUiBridge } from './GameUiBridge.ts';
+import { readWeaponSlots } from './weaponSlots.ts';
+import { WeaponViewSync } from './WeaponViewSync.ts';
 import { InputController } from './InputController.ts';
 import { NetworkManager } from './NetworkManager.ts';
 
@@ -824,9 +822,9 @@ export class GameApp {
     const hudDue = this.loop.hudDue(delta);
 
     this.ui.updateMatchHud(state, ownId, players, hudDue);
-    this.updateWeaponHud(hudDue);
-    this.updateScope();
-    this.updateMountState();
+    this.weaponViewSync.updateWeaponHud(hudDue);
+    this.weaponViewSync.updateScope();
+    this.weaponViewSync.updateMountState();
     if (hudDue) this.ui.updateActionBar();
     this.updateTrigger(delta);
     this.viewWeapon.update(delta);
@@ -1554,7 +1552,7 @@ export class GameApp {
     // Volle Slots? Dann bleibt eine Waffe am Boden liegen und das HUD bietet
     // [G] (ablegen) bzw. [E] (tauschen) an.
     const me = state.players.get(this.network?.sessionId ?? '');
-    const slots = me ? GameApp.readWeaponSlots(me) : [];
+    const slots = me ? readWeaponSlots(me) : [];
     const full = slots.length > 1 && slots.every((id, index) => index === 0 || id !== null);
     let nearestWeapon: string | null = null;
     let nearestWeaponDistance = LOOT.pickupRadius + 0.6;
@@ -2210,119 +2208,10 @@ export class GameApp {
     }
   };
 
-  /**
-   * Waffen-HUD.
-   *
-   * `writeHud` ist false, wenn in diesem Frame kein HUD-Takt faellig war:
-   * Munition, Hitze und Schild werden dann nur berechnet, nicht ins DOM
-   * geschrieben. Das Waffenmodell, die Nachlade-Animation und der Ton laufen
-   * weiter in jedem Frame - Spielgefuehl bleibt bei 60 Hz.
-   */
-  public updateWeaponHud(writeHud: boolean): void {
-    const network = this.network;
-    const me = network?.state?.players.get(network.sessionId);
-    if (!me) return;
-
-    // Alle Waffen abgelegt: HUD zeigt "Keine Waffe", die Slots bleiben sichtbar
-    const emptyHand = !isWeaponId(me.currentWeaponId);
-    const weaponId: WeaponId = isWeaponId(me.currentWeaponId) ? me.currentWeaponId : DEFAULT_WEAPON_ID;
-    const stats = getWeaponStats(weaponId);
-    // Munitions-Rucksack: 175 % Magazin - dieselbe Zahl, mit der der Server laedt
-    const magazineSize = Math.max(
-      1,
-      Math.round(stats.magazineSize * backpackDefinition(me.backpackId).maxAmmoMultiplier)
-    );
-
-    if (writeHud) {
-      this.hud.setWeapon({
-        name: emptyHand ? 'Keine Waffe' : stats.name,
-        ammo: emptyHand ? 0 : me.ammo,
-        reserveAmmo: emptyHand ? 0 : me.reserveAmmo ?? 0,
-        magazineSize,
-        infiniteAmmo: !emptyHand && stats.infiniteAmmo,
-        isReloading: emptyHand ? false : me.isReloading,
-        reloadEndsAt: emptyHand ? 0 : me.reloadEndsAt,
-        reloadDurationMs: stats.reloadTimeMs,
-      });
-      this.hud.setWeaponSlots({
-        slots: GameApp.readWeaponSlots(me),
-        activeSlot: Number(me.activeSlot ?? 0),
-        ammo: me.ammo,
-        reserveAmmo: me.reserveAmmo ?? 0,
-        magazineSize,
-      });
-    }
-
-    // View-Waffe nur in der Egoperspektive
-    this.viewWeapon.setWeapon(weaponId);
-    this.viewWeapon.setColor(me.color);
-    this.viewWeapon.group.visible = this.firstPerson && me.alive && !emptyHand;
-    // Gurtlaenge und Pendel: Munitionsstand und Lauftempo
-    // Gurtlaenge am Grundmagazin messen - der Munitions-Rucksack (175 %)
-    // wuerde den Gurt sonst schon bei vollem Magazin halb leer aussehen lassen.
-    const ammoRatio =
-      stats.magazineSize > 0 ? Math.max(0, Math.min(1, me.ammo / stats.magazineSize)) : 0;
-    this.viewWeapon.setAmmoRatio(ammoRatio);
-    this.viewWeapon.setMotion(this.moveSpeedRatio);
-    this.localEntity?.weapon.setAmmoRatio(ammoRatio);
-    this.localEntity?.weapon.setMotion(this.moveSpeedRatio);
-
-    // Waffenwechsel bricht eine laufende Nachlade-Animation ab
-    if (this.lastWeaponId !== weaponId) {
-      this.lastWeaponId = weaponId;
-      this.juice.cancelReload();
-    }
-
-    // Minigun-Hitze: Balken unter dem Fadenkreuz, gluehende Laeufe, Zischen
-    const heat = me.heat ?? 0;
-    const overheated = Boolean(me.isOverheated);
-    if (writeHud) this.hud.setHeat(heat, overheated);
-    this.viewWeapon.setHeat(heat);
-    this.localEntity?.weapon.setHeat(heat);
-
-    if (writeHud) this.hud.setShield(me.shield ?? 0, me.maxShield ?? 100);
-
-    // Raketenwerfer: Sprengkopf nur mit geladener Patrone in der Muendung
-    if (this.wasReloading && !me.isReloading) {
-      this.viewWeapon.reloadFinished();
-      this.localEntity?.weapon.reloadFinished();
-    }
-    if (!this.wasReloading && me.isReloading) {
-      this.juice.startReload(stats.reloadTimeMs / 1000);
-      this.audio.reload(weaponId);
-    }
-    this.wasReloading = me.isReloading;
-
-    const chambered = me.ammo > 0 && !me.isReloading;
-    this.viewWeapon.setChambered(chambered);
-    this.localEntity?.weapon.setChambered(chambered);
-
-    if (overheated && !this.wasOverheated) this.audio.hiss();
-    this.wasOverheated = overheated;
-  }
-
   public currentWeaponId(): WeaponId {
     const network = this.network;
     const me = network?.state?.players.get(network.sessionId ?? '');
     return me && isWeaponId(me.currentWeaponId) ? me.currentWeaponId : DEFAULT_WEAPON_ID;
-  }
-
-  /**
-   * Slot-Liste aus dem Schema lesen (leere Slots als `null`).
-   *
-   * Der Server haelt fuenf Slots; Index 0 startet mit der Spitzhacke. Was hier steht,
-   * zeigt das HUD - doppelte Waffen erscheinen als zwei Slots.
-   */
-  public static readWeaponSlots(player: Player): Array<WeaponId | null> {
-    const slots: Array<WeaponId | null> = [];
-    const source = player.weapons;
-    if (!source) return slots;
-
-    for (let index = 0; index < source.length; index += 1) {
-      const id = source[index]?.weaponId;
-      slots.push(isWeaponId(id) ? id : null);
-    }
-    return slots;
   }
 
   public currentWeaponStats(): WeaponStats {
@@ -2379,88 +2268,6 @@ export class GameApp {
 
     if (!trigger || !stats.automatic) return;
     this.shoot();
-  }
-
-  /** Zielfernrohr nur mit Sniper, in der Egoperspektive und auf Shift. */
-  public updateScope(): void {
-    const network = this.network;
-    const me = network?.state?.players.get(network.sessionId ?? '');
-    const stats = this.currentWeaponStats();
-    // Shift haelt das Scope (Rechtsklick ist jetzt immer Bauen)
-    const aiming = Boolean(this.input?.aiming);
-
-    // Auch in der Aussenansicht, damit die Aktionsleiste nicht luegt
-    const scoped = Boolean(me?.alive) && stats.zoomFov > 0 && aiming;
-    if (scoped === this.scoped) return;
-
-    this.scoped = scoped;
-    this.hud.setScope(scoped);
-    this.input?.setSensitivityScale(scoped ? 0.45 : 1);
-  }
-
-  /**
-   * Zweibein-Status pro Frame messen (HUD, Kamera-Schwanken, Rueckstoss).
-   *
-   * Die Regel selbst steht in `shared/weapons/WeaponMount.ts`; hier kommt nur
-   * die Messung vor der Brust dazu. Der Server rechnet unabhaengig dieselbe
-   * Entscheidung - fuer Schaden und Streuung ist seine Antwort massgeblich.
-   */
-  public updateMountState(): void {
-    const network = this.network;
-    const me = network?.state?.players.get(network?.sessionId ?? '');
-    const weaponId = this.currentWeaponId();
-
-    let mounted = false;
-    if (me?.alive) {
-      if (this.isProne) {
-        mounted = isWeaponMounted({ weaponId, prone: true, zoomed: this.scoped });
-      } else if (this.scoped) {
-        mounted = isWeaponMounted({
-          weaponId,
-          prone: false,
-          zoomed: true,
-          probe: this.probeMountSurface(),
-        });
-      }
-    }
-
-    this.weaponMounted = mounted;
-    this.hud.setWeaponMounted(mounted);
-  }
-
-  /** Kurzer Strahl vor der Brust: Kante in Reichweite und ihre Hoehe. */
-  public probeMountSurface(): WallProbe | null {
-    const physics = this.physics;
-    const input = this.input;
-    if (!physics || !input) return null;
-
-    const direction = { x: -Math.sin(input.yaw), y: 0, z: -Math.cos(input.yaw) };
-    let best: WallProbe | null = null;
-
-    for (const height of WEAPON_MOUNT.probeHeights) {
-      const origin = {
-        x: this.position.x,
-        y: this.position.y + height,
-        z: this.position.z,
-      };
-      const hit = physics.raycast(
-        origin,
-        direction,
-        WEAPON_MOUNT.maxWallDistance,
-        this.network?.sessionId ?? 'local'
-      );
-      if (!hit) continue;
-
-      const probe: WallProbe = {
-        kind: hit.kind,
-        distance: hit.distance,
-        height: hit.y - this.position.y,
-      };
-      if (!isValidMountSurface(probe)) continue;
-      if (!best || probe.distance < best.distance) best = probe;
-    }
-
-    return best;
   }
 
   /** Rucksack des eigenen Spielers (aus dem Zustand, sonst Standard). */
@@ -2746,7 +2553,7 @@ export class GameApp {
   /**
    * Alles, was der Frame ins HUD schreibt (Punkte, Karten, Overlays).
    */
-  private readonly ui = new GameUiBridge(this);
+  public readonly ui = new GameUiBridge(this);
 
-
+  private readonly weaponViewSync = new WeaponViewSync(this);
 }
