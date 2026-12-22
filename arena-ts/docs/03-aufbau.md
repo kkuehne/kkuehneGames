@@ -87,6 +87,7 @@ arena-ts/
 │       ├── map/WorldRenderer.ts   Meshes der Karte, InstancedMesh fuer Deckung
 │       ├── map/Minimap.ts         runde Minimap: Umrisse, Blips, Schuss-Pings
 │       ├── world/ArenaBuilder.ts   Alt-Name, reicht an WorldRenderer weiter
+│       ├── world/WorldSetup.ts    Welt, Gelaende, Chunks, Faesser je Runde
 │       ├── entities/PlayerEntity.ts  Figur + Namensschild + Lebensbalken
 │       ├── entities/CharacterRig.ts  modulare Figur aus Einzelteilen (Skins, Rucksack)
 │       ├── entities/CharacterAnimator.ts  Lauf-Zyklus, Sprung, Vorbeugen, Treffer-Zucken
@@ -102,6 +103,7 @@ arena-ts/
 │       ├── entities/ProjectileEntity.ts Projektil-Optik je Typ (Tracer, Rakete, Schrot)
 │       ├── entities/LootEntity.ts      schwebende Pickups mit Seltenheits-Ring
 │       ├── entities/ChestEntity.ts     Truhe mit Schloss und aufklappendem Deckel
+│       ├── loot/LootSync.ts      Loot, Truhen, Aufheben/Ablegen (Schema -> Welt)
 │       ├── entities/BarrelView.ts      rote Explosiv-Faesser aus dem Schema
 │       ├── building/BuildController.ts gewaehltes Bauteil (dauerhaft), Zielfeld
 │       ├── building/BuildPreview.ts    halbtransparente Vorschau, 60-ms-Lerp

@@ -5,17 +5,16 @@ import { PhysicsWorld, type CharacterHandle } from '@arena/shared/physics/Physic
 import { explosionImpulseAt, EXPLOSION_FEEL } from '@arena/shared/physics/ExplosionImpulse';
 import type { Player } from '@arena/shared/schema/GameState';
 import type { GameState } from '@arena/shared/schema/GameState';
-import { buildMapChests, buildMapPhysics } from '@arena/shared/map/MapGenerator';
 import type { ArenaMap } from '@arena/shared/map/MapTemplates';
 import { TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
-import { generateFoliage } from '@arena/shared/terrain/FoliageGenerator';
 import { canSprint, isExhausted, isHeavyWeapon } from '@arena/shared/movement/Endurance';
 import { MOVEMENT } from '@arena/shared/movement/MovementConfig';
 import { WEAPON_MOUNT } from '@arena/shared/weapons/WeaponMount';
 
-import { generateOpenWorld, type OpenWorld } from '@arena/shared/world/WorldGenerator';
+import type { OpenWorld } from '@arena/shared/world/WorldGenerator';
 import { FoliageBuilder } from '../graphics/FoliageBuilder.ts';
 import { ChunkManager } from '../world/ChunkManager.ts';
+import { WorldSetup } from '../world/WorldSetup.ts';
 import { BarrelView } from '../entities/BarrelView.ts';
 import { CompassHUD } from '../ui/CompassHUD.ts';
 import {
@@ -35,8 +34,6 @@ import {
 
 import { PlayerEntity } from '../entities/PlayerEntity.ts';
 import { ProjectileEntity } from '../entities/ProjectileEntity.ts';
-import { LootEntity } from '../entities/LootEntity.ts';
-import { ChestEntity } from '../entities/ChestEntity.ts';
 import { RibbonTrail } from '../effects/RibbonTrail.ts';
 import { VfxManager } from '../effects/VfxManager.ts';
 import { AudioManager, LMG_LOW_AMMO } from '../audio/AudioManager.ts';
@@ -60,7 +57,6 @@ import { BuildingView } from '../building/BuildingView.ts';
 import { WeaponAttachment } from '../weapons/WeaponAttachment.ts';
 import { muzzleFlashColor, muzzleLightPeak } from '../weapons/WeaponMeshFactory.ts';
 import { WeaponJuice } from '../weapons/WeaponJuice.ts';
-import { LOOT } from '@arena/shared/loot/LootTypes';
 import {
   skillForPlayer,
   normalizeSkinConfig,
@@ -86,9 +82,11 @@ import { GameLoop } from './GameLoop.ts';
 import { GameNetworkBridge } from './GameNetworkBridge.ts';
 import { GameUiBridge } from './GameUiBridge.ts';
 import { LocalMovement } from './LocalMovement.ts';
-import { readWeaponSlots } from './weaponSlots.ts';
 import { WeaponViewSync } from './WeaponViewSync.ts';
 import { InputController } from './InputController.ts';
+import { LootSync } from '../loot/LootSync.ts';
+import type { ChestEntity } from '../entities/ChestEntity.ts';
+import type { LootEntity } from '../entities/LootEntity.ts';
 import { NetworkManager } from './NetworkManager.ts';
 
 /**
@@ -102,15 +100,6 @@ import { NetworkManager } from './NetworkManager.ts';
 const VIEW_FAR = 240;
 const FOG_NEAR = 150;
 const FOG_FAR = 240;
-
-/**
- * Ab dieser Strecke zieht das Schattenfenster dem Spieler nach.
- *
- * Die Schattenkarte ist statisch (`shadowMap.autoUpdate = false`) - sie wird
- * nur neu gebacken, wenn sich etwas geaendert hat. Ein Fenster von 155 m
- * Radius deckt 40 m Wanderung locker ab, deshalb ist ein Nachziehen selten.
- */
-const SHADOW_FOCUS_STEP = 40;
 
 /** Klartext fuer die Ablehnungsgruende des Servers steht in `network/MatchEvents.ts`. */
 
@@ -454,8 +443,8 @@ export class GameApp {
       onTurboEnd: this.turboEnd,
       onTurboCancel: this.turboCancel,
       onToggleView: this.toggleView,
-      onInteract: this.interact,
-      onDropWeapon: this.dropWeapon,
+      onInteract: this.lootSync.interact,
+      onDropWeapon: this.lootSync.dropWeapon,
       onBotCount: this.changeBotCount,
       onToggleEndless: this.toggleEndless,
       onAbility: this.useAbility,
@@ -712,7 +701,7 @@ export class GameApp {
 
     // Neue Welt (erster Frame oder Runden-Reset): Welt, Physik und Minimap
     // `worldSeed` ist die aktuelle Quelle; `mapSeed` bleibt als Altname lesbar.
-    this.ensureWorld(state.worldSeed || state.mapSeed);
+    this.worldSetup.ensureWorld(state.worldSeed || state.mapSeed);
 
     const ownId = this.network.sessionId;
     const ownTeam = normalizeTeamId(state.players.get(ownId)?.team);
@@ -829,8 +818,8 @@ export class GameApp {
     this.juice.update(delta);
     this.buildSync.updateBuilding(state, delta);
     this.buildSync.updateTurboBuild();
-    this.updateLoot(state, delta);
-    this.updateChests(state, delta);
+    this.lootSync.updateLoot(state, delta);
+    this.lootSync.updateChests(state, delta);
     this.ui.updateInteractHint();
     this.localMovement.update(delta);
     // Chunks folgen dem Spieler: laden, was in Sicht kommt, entladen, was weg ist.
@@ -849,148 +838,10 @@ export class GameApp {
     this.updateCamera(delta);
     this.world?.update(performance.now() / 1000);
     // Schattenfenster nachziehen (selten) und die statische Karte neu backen
-    this.updateShadowFocus();
+    this.worldSetup.updateShadowFocus();
     this.ui.updateWorldHud(state, hudDue);
     this.ui.updateOverlayState();
     this.sendState(delta);
-  }
-
-  /**
-   * Schattenfenster nachziehen und die statische Schattenkarte erneuern.
-   *
-   * `renderer.shadowMap.autoUpdate` ist aus: die Schattenkarte wird nicht mehr
-   * in jedem Frame gezeichnet, sondern nur, wenn sich die Welt geaendert hat -
-   * neue Karte, gebautes oder zerstoertes Bauteil, geladener Chunk (`shadowDirty`)
-   * oder wenn das Fenster dem Spieler nachwandert.
-   */
-  public updateShadowFocus(): void {
-    const world = this.world;
-    if (!world) return;
-
-    const dx = this.position.x - this.shadowFocus.x;
-    const dz = this.position.z - this.shadowFocus.y;
-    if (!Number.isFinite(dx) || dx * dx + dz * dz > SHADOW_FOCUS_STEP * SHADOW_FOCUS_STEP) {
-      world.setShadowFocus(this.position.x, this.position.z);
-      this.shadowFocus.set(this.position.x, this.position.z);
-      this.shadowDirty = true;
-    }
-
-    if (this.shadowDirty) {
-      this.graphics.refreshShadows();
-      this.shadowDirty = false;
-    }
-  }
-
-  /**
-   * Baut die Welt auf, wenn der Server einen neuen Welt-Seed meldet.
-   *
-   * Der Seed steht im Zustand - dadurch klappt es auch, wenn das Ereignis
-   * `round-started` verloren geht. Ein neuer Seed bedeutet immer eine
-   * vollstaendig neu generierte Open World (Terrain, Festungen, Truhen,
-   * Pflanzen, Chunks, Minimap).
-   */
-  public ensureWorld(seed: number): void {
-    if (!seed || seed === this.worldSeed) return;
-    this.worldSeed = seed;
-    this.applyWorld(generateOpenWorld(seed));
-  }
-
-  /**
-   * Komplette Welt neu aufbauen: Renderer, Chunks, Physik, Entity-Caches, Figur.
-   *
-   * Die generierte Welt ist auf Server und Client identisch, deshalb stehen
-   * hier exakt dieselben Collider wie dort. Die Landschaft kommt als
-   * Chunk-Heightfields (`ChunkManager`) - das globale Heightfield des Servers
-   * waere fuer einen Client unnoetig teuer.
-   */
-  public applyWorld(world: OpenWorld): void {
-    this.world?.dispose();
-    this.foliageBuilder?.dispose();
-    this.chunks?.dispose();
-    this.barrelsView?.dispose();
-
-    const map: ArenaMap = world.map;
-    this.openWorld = world;
-    this.map = map;
-    // Landschaft zuerst: Welt, Physik, Pflanzen und Bau-Vorschau brauchen
-    // dieselben Hoehen (identisch zum Server, gleicher Seed).
-    this.terrain = world.terrain;
-
-    this.world = new WorldRenderer(this.scene, this.sunDirection, this.terrain);
-    this.world.build(map);
-    this.minimap.setMap(map);
-
-    // Neue Welt, neues Schattenfenster: beim naechsten Frame einmal backen
-    this.shadowFocus.set(Number.NaN, Number.NaN);
-    this.shadowDirty = true;
-
-    // Alte Collider haengen an der alten Welt - Liste leeren, nicht einzeln loeschen
-    this.pieceBodies.clear();
-    this.physics?.dispose();
-    this.physics = new PhysicsWorld();
-    // Landschaft kommt pro Chunk (ChunkManager), Gebaeude/Truhen global.
-    buildMapPhysics(this.physics, map, this.terrain, false);
-    buildMapChests(this.physics, map);
-
-    // Chunks: Gelaende-Meshes, Rapier-Heightfields, Wasser und Sprungpads
-    this.chunks = new ChunkManager(this.scene, map, this.terrain, this.physics, world.jumpPads);
-
-    // Explosiv-Faesser: server-autoritativ, lokal als kinematische Zylinder
-    this.barrelsView = new BarrelView(this.scene, this.physics);
-
-    // Vegetation: dieselbe Liste wie der Server, inklusive Stamm-/Fels-Collidern
-    this.foliageBuilder = new FoliageBuilder(this.scene);
-    this.foliageBuilder.build(map, this.terrain, generateFoliage(map, this.terrain), this.physics);
-    // Hohes Gras: dieselben Zonen wie auf dem Server - was man sieht, tarnt.
-    this.foliageBuilder.buildTallGrass(world.seed, world.tallGrass.zones, this.terrain);
-
-    // Bauteile setzen auf der Landschaft auf - Vorschau und echtes Teil gleich
-    this.buildController.terrain = this.terrain;
-
-    // Alles, was zur alten Karte gehoerte, verschwindet
-    for (const entity of this.lootEntities.values()) entity.dispose();
-    this.lootEntities.clear();
-    for (const entity of this.chestEntities.values()) entity.dispose();
-    this.chestEntities.clear();
-    for (const entity of this.projectiles.values()) entity.dispose();
-    this.projectiles.clear();
-    for (const ribbon of this.ribbons) ribbon.dispose();
-    this.ribbons.clear();
-
-    const me = this.network?.state?.players.get(this.network.sessionId);
-    const start = me ?? map.spawnPoints[0] ?? { x: 0, z: 0 };
-    // Plateau-Startpunkte tragen ihre Deckhoehe bereits im Punkt.
-    const groundY = start.y ?? this.terrain.getHeightAt(start.x, start.z);
-
-    this.character = this.physics.createCharacter({
-      x: start.x,
-      z: start.z,
-      feetY: groundY + 0.05,
-      ownerId: this.network?.sessionId ?? 'local',
-    });
-
-    this.position.set(start.x, groundY, start.z);
-    this.velocityY = 0;
-    this.grounded = true;
-    this.swimming = false;
-    this.launchTime = 0;
-    this.launchX = 0;
-    this.launchZ = 0;
-    this.knockTime = 0;
-    this.knockX = 0;
-    this.knockZ = 0;
-    this.gliding = false;
-    this.glideRearmAt = 0;
-    this.padFlightUntil = 0;
-    this.airbornePeakY = groundY;
-
-    // Erste Chunks sofort laden, damit der Start nicht in der Luft haengt
-    this.chunks.update(this.position, 0);
-
-    this.hud.setStatus(
-      `Welt ${map.seed} · ${map.halfSize * 2} × ${map.halfSize * 2} m · ` +
-        `${world.sites.length} Festungen · ${world.jumpPads.length} Sprungpads`
-    );
   }
 
   public syncLocalPlayer(entity: PlayerEntity, player: Player): void {
@@ -1296,113 +1147,6 @@ export class GameApp {
 
   public reload = (): void => {
     this.network?.sendReload();
-  };
-
-  /** Items aus dem Zustand: erzeugen, animieren, entfernen. */
-  public updateLoot(state: GameState, delta: number): void {
-    this.lootTime += delta;
-    const seen = new Set<string>();
-
-    // Volle Slots? Dann bleibt eine Waffe am Boden liegen und das HUD bietet
-    // [G] (ablegen) bzw. [E] (tauschen) an.
-    const me = state.players.get(this.network?.sessionId ?? '');
-    const slots = me ? readWeaponSlots(me) : [];
-    const full = slots.length > 1 && slots.every((id, index) => index === 0 || id !== null);
-    let nearestWeapon: string | null = null;
-    let nearestWeaponDistance = LOOT.pickupRadius + 0.6;
-
-    state.loot?.forEach((item, id) => {
-      seen.add(id);
-
-      let entity = this.lootEntities.get(id);
-      if (!entity) {
-        entity = new LootEntity(item, this.lootEntities.size);
-        this.scene.add(entity.group);
-        this.lootEntities.set(id, entity);
-      }
-
-      entity.update(delta, this.lootTime);
-
-      if (!full || item.kind !== 'weapon') return;
-      const distance = Math.hypot(
-        item.x - this.position.x,
-        item.y - (this.position.y + 1),
-        item.z - this.position.z
-      );
-      if (distance > nearestWeaponDistance) return;
-
-      nearestWeapon = id;
-      nearestWeaponDistance = distance;
-    });
-
-    this.nearestWeaponLootId = nearestWeapon;
-
-    for (const [id, entity] of this.lootEntities) {
-      if (seen.has(id)) continue;
-      entity.dispose();
-      this.lootEntities.delete(id);
-    }
-  }
-
-  /** Truhen: Deckel animieren und die naechste fuer [E] finden. */
-  public updateChests(state: GameState, delta: number): void {
-    const seen = new Set<string>();
-    let nearest: string | null = null;
-    let nearestDistance: number = LOOT.chestInteractRadius;
-
-    state.chests?.forEach((chest, id) => {
-      seen.add(id);
-
-      let entity = this.chestEntities.get(id);
-      if (!entity) {
-        entity = new ChestEntity(chest);
-        this.scene.add(entity.group);
-        this.chestEntities.set(id, entity);
-        // Truhen stehen fest und werfen Schatten - einmal neu backen reicht
-        this.shadowDirty = true;
-      }
-
-      entity.setOpened(chest.isOpened);
-      entity.update(delta);
-
-      if (chest.isOpened) return;
-
-      const dx = chest.x - this.position.x;
-      const dz = chest.z - this.position.z;
-      const dy = chest.y + 0.4 - (this.position.y + 1);
-      const distance = Math.hypot(dx, dy, dz);
-
-      if (distance > nearestDistance) return;
-      nearest = id;
-      nearestDistance = distance;
-    });
-
-    for (const [id, entity] of this.chestEntities) {
-      if (seen.has(id)) continue;
-      entity.dispose();
-      this.chestEntities.delete(id);
-      this.shadowDirty = true;
-    }
-
-    this.nearestChestId = nearest;
-  }
-
-  /** E-Taste: Truhe oeffnen oder Waffe mit vollen Slots tauschen. */
-  public interact = (): void => {
-    this.audio.ensure();
-
-    if (!this.nearestChestId && !this.nearestWeaponLootId) {
-      this.hud.setStatus('Nichts in Reichweite zum Aufheben');
-      return;
-    }
-
-    this.network?.sendInteract();
-  };
-
-  /** G-Taste: die Waffe in der Hand ablegen (Server legt sie vor den Spieler). */
-  public dropWeapon = (): void => {
-    this.audio.ensure();
-    this.network?.sendDropWeapon();
   };
 
   /**
@@ -1947,7 +1691,12 @@ export class GameApp {
 
   public readonly localMovement = new LocalMovement(this);
 
-  private readonly buildSync = new BuildSync(this);
+  public readonly buildSync = new BuildSync(this);
+
   public readonly buildPlacement = new BuildPlacement(this);
+
+  public readonly lootSync = new LootSync(this);
+
+  private readonly worldSetup = new WorldSetup(this);
 
 }
