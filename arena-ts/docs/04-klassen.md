@@ -6,9 +6,16 @@ Zurueck zur [README](../README.md) · vorher: [03-aufbau.md](03-aufbau.md) · we
 
 Wer was macht und wer was bewusst nicht kennt.
 
+> Die Teilklassen der GameApp (GameLoop, GameUiBridge, RoomFlow, InputActions, MatchControls,
+> CameraSync, LocalMovement, WeaponViewSync, BuildSync/BuildPlacement, LootSync, WorldSetup,
+> ProjectileSync, Combat/Match/Loot/SkillEvents, LocalCombat) stehen in
+> [03-aufbau.md](03-aufbau.md). Naechster Schritt fuer die 400er-Grenze:
+> [plan-gameapp-state.md](plan-gameapp-state.md).
+
 | Klasse | Verantwortung | Kennt keine |
 | --- | --- | --- |
-| `GameApp` | Schleife, Kamera, eigene Bewegung, Entities zusammenhalten | Colyseus-Details || `NetworkManager` | Verbindung, `state`/`shoot`/`switch-weapon`/`reload` senden, Ereignisse | Three.js |
+| `GameApp` | Kompositionswurzel: Szene, Felder, Frame-Reihenfolge (`update`), vier Abfragen | Fachlogik (liegt in den Teilklassen) |
+| `NetworkManager` | Verbindung, `state`/`shoot`/`switch-weapon`/`reload` senden, Ereignisse | Three.js |
 | `InputController` | Tastatur, Maus, Pointer Lock, Waffenwechsel-Tasten | Spielregeln |
 | `ArenaLayout` | Alt-Arena: Turm, Brücken, Tunnel, Kisten, Truhen (Werkzeugkarte) | Three.js, Rapier |
 | `generateArenaMap` | würfelt aus einem Seed Bauwerke, Deckung, Spawns und Truhen der 120-m-Karte | Three.js, Rapier |
