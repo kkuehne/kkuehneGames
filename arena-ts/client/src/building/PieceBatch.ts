@@ -4,6 +4,8 @@ import {
   BUILD_FOUNDATION,
   BUILD_PIECE_SNAP_MS,
   GRID_SIZE,
+  RAMP_PLATE_THICKNESS,
+  RAMP_SURFACE_OFFSET,
   WALL_LENGTH,
   WALL_THICKNESS,
   getPieceConfig,
@@ -66,6 +68,9 @@ function localMatrix(type: BuildPieceType): THREE.Matrix4 {
   // Das Fundament reicht unter die Standflaeche; die Oberkante bleibt oben.
   const foundation = BUILD_FOUNDATION[type];
   matrix.setPosition(0, (height - foundation) / 2, 0);
+  // Rampe: Platte so weit unter die Diagonale, dass ihre Oberflaeche auf der
+  // Ideallinie liegt (sonst steht sie 0,21 m ueber der Bodenplatte).
+  if (type === 'ramp') matrix.setPosition(0, height / 2 - RAMP_SURFACE_OFFSET, 0);
   return matrix;
 }
 
@@ -75,7 +80,7 @@ function geometryFor(type: BuildPieceType): THREE.BufferGeometry {
   if (type === 'wall') return new THREE.BoxGeometry(WALL_LENGTH, height, WALL_THICKNESS);
   if (type === 'floor') return new THREE.BoxGeometry(GRID_SIZE, height, GRID_SIZE);
   // Rampe: duenne Platte, um 45 Grad gekippt - steigt zur -Z-Kante an
-  return new THREE.BoxGeometry(GRID_SIZE, 0.3, GRID_SIZE * Math.SQRT2);
+  return new THREE.BoxGeometry(GRID_SIZE, RAMP_PLATE_THICKNESS, GRID_SIZE * Math.SQRT2);
 }
 
 export class PieceBatch {

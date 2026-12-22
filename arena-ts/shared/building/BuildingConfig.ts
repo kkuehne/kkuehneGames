@@ -133,6 +133,18 @@ export const WALL_HEIGHT = GRID_SIZE;
 export const RAMP_HEIGHT = GRID_SIZE;
 
 /**
+ * Dicke der Rampenplatte in Weltenheiten.
+ *
+ * Die Rampe ist eine duenne Platte, die um 45 Grad gekippt im Feld liegt. Damit
+ * ihre **Oberflaeche** genau auf der Ideallinie von `baseY` bis `baseY + 4,0 m`
+ * liegt (und damit buendig an Bodenplatten anschliesst), wird sie um
+ * `RAMP_SURFACE_OFFSET` unter die Diagonale gelegt.
+ */
+export const RAMP_PLATE_THICKNESS = 0.3;
+/** Senkrechter Versatz der Platten-Oberflaeche ueber ihrer Mittelebene (Y). */
+export const RAMP_SURFACE_OFFSET = (RAMP_PLATE_THICKNESS / 2) * Math.cos(Math.PI / 4);
+
+/**
  * Reihenfolge beim Teilwechsel mit **Rechtsklick + Mausrad**.
  *
  * Das Mausrad laeuft genau diese Liste ab: Wand -> Boden -> Rampe -> Wand.

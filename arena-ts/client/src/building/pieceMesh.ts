@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import {
   BUILD_FOUNDATION,
   GRID_SIZE,
+  RAMP_PLATE_THICKNESS,
+  RAMP_SURFACE_OFFSET,
   WALL_LENGTH,
   WALL_THICKNESS,
   getPieceConfig,
@@ -55,7 +57,7 @@ export function createPieceGroup(
     geometry = new THREE.BoxGeometry(GRID_SIZE, height, GRID_SIZE);
   } else {
     // Rampe: duenne Platte, um 45 Grad gekippt - steigt zur -Z-Kante an
-    geometry = new THREE.BoxGeometry(GRID_SIZE, 0.3, GRID_SIZE * Math.SQRT2);
+    geometry = new THREE.BoxGeometry(GRID_SIZE, RAMP_PLATE_THICKNESS, GRID_SIZE * Math.SQRT2);
   }
 
   const mesh = new THREE.Mesh(geometry);
@@ -65,7 +67,7 @@ export function createPieceGroup(
   } else if (type === 'floor') {
     mesh.position.y = (config.height - foundation) / 2;
   } else {
-    mesh.position.y = config.height / 2;
+    mesh.position.y = config.height / 2 - RAMP_SURFACE_OFFSET;
     mesh.rotation.x = Math.PI / 4;
   }
 

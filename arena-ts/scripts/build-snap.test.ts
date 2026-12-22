@@ -911,7 +911,7 @@ await PhysicsWorld.initialize();
 
   const probes = [
     { z: -1.6, label: 'Rampe kurz vor der Naht' },
-    { z: -1.9, label: 'Rampenoberkante' },
+    { z: -1.98, label: 'Rampenoberkante' },
     { z: -2.0, label: 'Zellgrenze' },
     { z: -2.1, label: 'Plattenkante' },
     { z: -2.6, label: 'Platte' },
@@ -931,7 +931,7 @@ await PhysicsWorld.initialize();
     probes.map((probe) => `${probe.z}: ${hits.get(probe.z)?.toFixed(2) ?? '-'}`).join(' / '));
 
   const plateTop = hits.get(-3.4);
-  const rampTop = hits.get(-1.9);
+  const rampTop = hits.get(-1.98);
   const seam = hits.get(-2.0);
 
   check('Platte liegt eine Etage hoeher',

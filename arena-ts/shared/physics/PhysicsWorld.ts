@@ -13,7 +13,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 
 import { ARENA, PLAYER, type CrateDefinition } from '../config/GameConfig';
-import { FLOOR_THICKNESS, GRID_SIZE, getPieceConfig, gridBase, gridCenter, normalizeRotation, type BuildPieceType } from '../building/BuildingConfig';
+import { FLOOR_THICKNESS, GRID_SIZE, RAMP_PLATE_THICKNESS, RAMP_SURFACE_OFFSET, getPieceConfig, gridBase, gridCenter, normalizeRotation, type BuildPieceType } from '../building/BuildingConfig';
 import { piecePlacementOffset } from '../building/BuildingMath';
 import type { TerrainGenerator } from '../terrain/TerrainGenerator';
 import { explosionImpulseAt } from './ExplosionImpulse';
@@ -278,10 +278,10 @@ export class PhysicsWorld {
     if (piece.type === 'ramp') {
       return this.addBox({
         x: cx,
-        y: base + GRID_SIZE / 2,
+        y: base + GRID_SIZE / 2 - RAMP_SURFACE_OFFSET,
         z: cz,
         halfX: GRID_SIZE / 2,
-        halfY: 0.15,
+        halfY: RAMP_PLATE_THICKNESS / 2,
         halfZ: (GRID_SIZE * Math.SQRT2) / 2,
         rotationXDeg: 45,
         rotationYDeg: rotationY,
