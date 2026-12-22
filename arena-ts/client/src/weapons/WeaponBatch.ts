@@ -217,6 +217,12 @@ export class WeaponBatch {
         );
       }
     }
+
+    // Leere Klassen (z. B. Messing ohne MG) kosten sonst einen Draw-Call
+    for (const cls of WEAPON_BATCH_CLASSES) {
+      const batch = this.batches[cls];
+      batch.mesh.visible = batch.used.instances > 0;
+    }
   }
 
   /** Batch einer Klasse (Debug, Tests, Messungen). */

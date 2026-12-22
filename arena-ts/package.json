@@ -62,7 +62,8 @@
     "test:impulse": "tsx --tsconfig ./tsconfig.base.json scripts/explosion.test.ts",
     "test:killfeed": "tsx --tsconfig ./tsconfig.base.json scripts/kill-cause.test.ts",
     "inspect:pieces": "tsx --tsconfig ./tsconfig.base.json scripts/inspect-pieces.mjs",
-    "test:weaponbatch": "tsx --tsconfig ./tsconfig.base.json scripts/weapon-batch.test.ts"
+    "test:weaponbatch": "tsx --tsconfig ./tsconfig.base.json scripts/weapon-batch.test.ts",
+    "test:piecebatch": "tsx --tsconfig ./tsconfig.base.json scripts/piece-batch.test.ts"
   },
   "devDependencies": {
     "colyseus.js": "^0.16.0",

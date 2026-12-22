@@ -1,102 +1,77 @@
 import * as THREE from 'three';
 
 import {
-  BUILD_PIECE_SNAP_MS,
-  getPieceConfig,
   isBuildPieceType,
   type BuildPieceType,
 } from '@arena/shared/building/BuildingConfig';
 import type { PlacedPiece } from '@arena/shared/building/BuildingMath';
 import type { BuildingPieceSchema } from '@arena/shared/schema/GameState';
 
-import { cellKeyOf, createPieceGroup } from './pieceMesh.ts';
+import { cellKeyOf } from './pieceMesh.ts';
+import { PieceBatch, type PieceStage } from './PieceBatch.ts';
 
 /**
  * BuildingView - zeigt die platzierten Bauteile aus dem Serverzustand.
  *
- * Haelt je Bauteil ein Modell und faerbt es nach Lebenspunkten ein (heil = normal,
- * beschaedigt = roetlich). Die begehbaren Flaechen liefert placedPieces().
+ * Die Darstellung selbst liegt in `PieceBatch` (ein `InstancedMesh` je
+ * Bauteilart und Schadensstufe). Hier bleibt die Buchfuehrung: welche Zelle
+ * ist belegt, welcher Typ steht wo, welche Teile sind begehbar - und der
+ * Abgleich mit dem Schema.
  */
 export class BuildingView {
-  private readonly groups = new Map<
-    string,
-    {
-      group: THREE.Group;
-      material: THREE.MeshStandardMaterial;
-      /** Zeitpunkt (ms), an dem das Teil erschienen ist - fuer die Einrast-Animation */
-      spawnedAt: number;
-    }
-  >();
+  private readonly batch: PieceBatch;
+  /** Bauteile, die aktuell dargestellt werden */
+  private readonly ids = new Set<string>();
   private readonly cells = new Set<string>();
   /** Zelle -> Typ (fuer Stuetzpunkt-Pruefung und Rampen-Erkennung) */
   private readonly types = new Map<string, BuildPieceType>();
   private cachedPlaced: PlacedPiece[] = [];
   private dirty = true;
 
-  constructor(private readonly scene: THREE.Scene) {}
+  public constructor(scene: THREE.Scene) {
+    this.batch = new PieceBatch(scene);
+  }
 
   /**
-   * Mit dem Schema abgleichen: neue Modelle bauen, verschwundene entfernen.
+   * Mit dem Schema abgleichen: neue Teile anlegen, verschwundene entfernen.
    *
    * Rueckgabe `true`, wenn sich der Bestand geaendert hat - dann muss die
    * statische Schattenkarte neu gebacken werden.
    */
   public sync(buildings: Map<string, BuildingPieceSchema>): boolean {
     const seen = new Set<string>();
+    const now = performance.now();
     let changed = false;
 
     buildings.forEach((piece, id) => {
       seen.add(id);
-
       if (!isBuildPieceType(piece.type)) return;
 
-      let entry = this.groups.get(id);
-
-      if (!entry) {
-        const group = createPieceGroup(
-          piece.type,
-          piece.gridX,
-          piece.gridY,
-          piece.gridZ,
-          piece.rotationY,
-          piece.baseY
-        );
-        const material = new THREE.MeshStandardMaterial({
-          color: getPieceConfig(piece.type).color,
-          roughness: 0.6,
-          metalness: 0.25,
-          emissive: getPieceConfig(piece.type).color,
-          emissiveIntensity: 0.08,
-        });
-
-        group.traverse((child) => {
-          if (child instanceof THREE.Mesh) {
-            child.material = material;
-            child.castShadow = true;
-            child.receiveShadow = true;
-          }
-        });
-
-        this.scene.add(group);
-        entry = { group, material, spawnedAt: performance.now() };
-        // Einrast-Animation: das Teil kommt kurz kleiner zur Welt und springt
-        // in 80 ms auf seine Groesse - das Auge sieht, wo es entstanden ist.
-        group.scale.setScalar(0.82);
-        this.groups.set(id, entry);
-        this.cells.add(cellKeyOf(piece.gridX, piece.gridY, piece.gridZ));
-        this.dirty = true;
+      const stage = stageFor(piece.hp, piece.maxHp);
+      if (this.batch.upsert(
+        id,
+        piece.type,
+        piece.gridX,
+        piece.gridY,
+        piece.gridZ,
+        piece.rotationY,
+        piece.baseY,
+        stage,
+        now
+      )) {
         changed = true;
       }
 
-      this.applyHealth(entry.material, piece.hp, piece.maxHp);
+      if (!this.ids.has(id)) {
+        this.ids.add(id);
+        this.dirty = true;
+      }
     });
 
-    for (const [id, entry] of [...this.groups]) {
+    for (const id of [...this.ids]) {
       if (seen.has(id)) continue;
-      this.scene.remove(entry.group);
-      this.disposeGroup(entry.group);
-      entry.material.dispose();
-      this.groups.delete(id);
+      this.batch.remove(id);
+      this.ids.delete(id);
       this.dirty = true;
       changed = true;
     }
@@ -116,31 +91,13 @@ export class BuildingView {
     return changed;
   }
 
-  /**
-   * Einrast-Animation fortschreiben (einmal pro Frame aufrufen).
-   *
-   * Frisch platzierte Teile wachsen in 80 ms von 82 % auf 100 % und werden
-   * dabei kurz etwas hoeher gezogen - ein weiches "Klick" statt eines
-   * ploppenden Quaders.
-   */
+  /** Einrast-Animation fortschreiben (einmal pro Frame aufrufen). */
   public update(now: number = performance.now()): void {
-    for (const entry of this.groups.values()) {
-      const age = now - entry.spawnedAt;
-
-      if (age >= BUILD_PIECE_SNAP_MS) {
-        if (entry.group.scale.x !== 1) entry.group.scale.setScalar(1);
-        continue;
-      }
-
-      const t = Math.max(0, Math.min(1, age / BUILD_PIECE_SNAP_MS));
-      // easeOutCubic von 0.82 auf 1.0
-      const scale = 0.82 + 0.18 * (1 - Math.pow(1 - t, 3));
-      entry.group.scale.set(scale, scale, scale);
-    }
+    this.batch.update(now);
   }
 
   public get size(): number {
-    return this.groups.size;
+    return this.batch.size;
   }
 
   /** Ist dieses Rasterfeld schon belegt? */
@@ -197,35 +154,22 @@ export class BuildingView {
   }
 
   public dispose(): void {
-    for (const [, entry] of this.groups) {
-      this.scene.remove(entry.group);
-      this.disposeGroup(entry.group);
-      entry.material.dispose();
-    }
-    this.groups.clear();
+    this.batch.dispose();
+    this.ids.clear();
     this.cells.clear();
     this.types.clear();
     this.cachedPlaced = [];
   }
+}
 
-  private applyHealth(material: THREE.MeshStandardMaterial, hp: number, maxHp: number): void {
-    const ratio = maxHp > 0 ? Math.max(0, Math.min(1, hp / maxHp)) : 0;
-    if (ratio > 0.6) {
-      material.emissiveIntensity = 0.08;
-      material.color.setHex(getPieceConfig('wall').color);
-    } else if (ratio > 0.3) {
-      material.emissive.setHex(0xfacc15);
-      material.emissiveIntensity = 0.35;
-    } else {
-      material.emissive.setHex(0xf87171);
-      material.emissiveIntensity = 0.6;
-    }
-  }
-
-  private disposeGroup(group: THREE.Group): void {
-    group.traverse((child) => {
-      if (!(child instanceof THREE.Mesh)) return;
-      child.geometry.dispose();
-    });
-  }
+/**
+ * Schadensstufe aus dem Lebensverhaeltnis - dieselben Grenzen wie vorher
+ * (heil > 60 %, beschädigt > 30 %, sonst kritisch). Die Farbe kommt aus dem
+ * Material der Stufe, nicht aus dem Einzelteil.
+ */
+function stageFor(hp: number, maxHp: number): PieceStage {
+  const ratio = maxHp > 0 ? Math.max(0, Math.min(1, hp / maxHp)) : 0;
+  if (ratio > 0.6) return 'healthy';
+  if (ratio > 0.3) return 'damaged';
+  return 'critical';
 }

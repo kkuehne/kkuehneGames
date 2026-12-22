@@ -12,7 +12,7 @@ import {
 } from './rig-batch-geometry.ts';
 
 /**
- * RigBatch - zeichnet die Teile aller Figuren in vier Draw-Calls.
+ * RigBatch - zeichnet die Teile aller Figuren in fuenf Draw-Calls.
  *
  * Eine Figur besteht aus ~39 Teilen an beweglichen Gelenken (Huefte, Torso,
  * Kopf, Arme mit IK, Knie, Rucksack). Jedes Teil war bisher ein eigenes Mesh,
@@ -121,6 +121,7 @@ export class RigBatch {
       trim: this.createBatch('trim', this.capacityFor('trim', options)),
       metal: this.createBatch('metal', this.capacityFor('metal', options)),
       glow: this.createBatch('glow', this.capacityFor('glow', options)),
+      ring: this.createBatch('ring', this.capacityFor('ring', options)),
     };
   }
 
@@ -199,6 +200,12 @@ export class RigBatch {
         );
       }
     }
+
+    // Leere Klassen gar nicht erst zeichnen (z. B. Rucksack-Leuchten ohne Figur)
+    for (const kind of RIG_MATERIAL_CLASSES) {
+      const batch = this.batches[kind];
+      batch.mesh.visible = batch.used.instances > 0;
+    }
   }
 
   /** Ganze Figur ein-/ausblenden (Tod, Tarnung, LOD). Wirkt im naechsten Frame. */
@@ -264,6 +271,7 @@ export class RigBatch {
         trim: this.batches.trim.used.instances,
         metal: this.batches.metal.used.instances,
         glow: this.batches.glow.used.instances,
+        ring: this.batches.ring.used.instances,
       },
     };
   }

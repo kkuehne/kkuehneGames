@@ -169,15 +169,16 @@ export class CharacterRig {
     trim: [],
     metal: [],
     glow: [],
+    ring: [],
   };
   private readonly partsBuilder = new CharacterRigParts(this);
   private readonly backpackBuilder = new CharacterBackpackParts(this, this.partsBuilder);
-  private readonly teamRing: THREE.MeshStandardMaterial;
   private readonly euler = new THREE.Euler();
 
   public constructor(config: SkinConfig, color: number, batch: RigBatch) {
     this.batch = batch;
     this.config = { ...config };
+    this.baseColor = color;
     this.skin = SKINS[config.skinId];
     const accent = new THREE.Color(ACCENT_COLORS[config.accentColor].hex);
 
@@ -193,16 +194,6 @@ export class CharacterRig {
       accent: { kind: 'glow', color: accent.clone().multiplyScalar(1.35) },
     };
     this.trimHex = this.skin.palette.trim;
-
-    this.teamRing = new THREE.MeshStandardMaterial({
-      color,
-      roughness: 0.6,
-      metalness: 0.1,
-      emissive: color,
-      emissiveIntensity: 1.1,
-      transparent: true,
-      opacity: 0.5,
-    });
 
     this.group = new THREE.Group();
     this.body = new THREE.Group();
@@ -234,16 +225,23 @@ export class CharacterRig {
     this.rightArmSway = this.partsBuilder.buildArm(1, HAND_RIGHT);
     this.leftArmSway = this.partsBuilder.buildArm(-1, HAND_LEFT);
 
-    // Bodenmarkierung in der Teamfarbe (Bots bleiben so als rote Figuren lesbar)
-    const ringGeometry = new THREE.TorusGeometry(0.46, 0.014, 6, 40);
-    this.geometries.push(ringGeometry);
-    const ring = new THREE.Mesh(ringGeometry, this.teamRing);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.02;
-    this.group.add(ring);
+    // Bodenmarkierung in der Teamfarbe (Bots bleiben so als rote Figuren
+    // lesbar). Sie ist ein Teil der Klasse `ring`: die Farbe kommt je Instanz,
+    // damit auch der Ring ohne eigenen Draw-Call auskommt.
+    this.addPart(
+      'ring',
+      new THREE.TorusGeometry(0.46, 0.014, 6, 40),
+      new THREE.Color(0xffffff),
+      this.group,
+      0,
+      0.02,
+      0,
+      [-Math.PI / 2, 0, 0]
+    );
 
     this.handle = batch.addRig(this.group, this.parts);
     batch.setColor(this.handle, 'trim', this.trimHex);
+    this.applyRingColor();
   }
 
   /**
@@ -299,8 +297,7 @@ export class CharacterRig {
 
   public applyRingColor(): void {
     const hex = this.team !== 'none' ? teamColor(this.team) : this.baseColor;
-    this.teamRing.color.setHex(hex);
-    this.teamRing.emissive.setHex(hex);
+    this.batch.setColor(this.handle, 'ring', hex);
   }
 
   /** Treffer-Zucken: Visier und Akzentleisten gluehen kurz auf. */
@@ -317,7 +314,6 @@ export class CharacterRig {
     this.batch.removeRig(this.handle);
     for (const geometry of this.geometries) geometry.dispose();
     this.geometries.length = 0;
-    this.teamRing.dispose();
     this.group.removeFromParent();
   }
 

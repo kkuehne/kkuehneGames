@@ -19,6 +19,16 @@ import type { GameApp } from '../core/GameApp.ts';
 const SHADOW_FOCUS_STEP = 40;
 
 /**
+ * Mindestabstand zwischen zwei Backvorgaengen der Schattenkarte (ms).
+ *
+ * Ein Backvorgang zeichnet die ganze Szene ein zweites Mal. Bauen acht Bots
+ * gleichzeitig, waere der Bestand vorher *jeden* Frame schmutzig - die
+ * Schattenkarte wurde also dauerhaft neu gerechnet. 200 ms sind bei einem
+ * Standbild, das ohnehin nur bei Aenderungen wandert, nicht zu sehen.
+ */
+const SHADOW_BAKE_INTERVAL = 200;
+
+/**
  * WorldSetup - Welt, Gelaende und Schattenfenster der aktuellen Runde.
  *
  * Baut aus dem Karten-Seed die offene Welt (Terrain, Festungen, Truhen,
@@ -55,6 +65,9 @@ export class WorldSetup {
 
   /** true = die statische Schattenkarte muss im naechsten Frame neu gebacken werden */
   public shadowDirty = true;
+
+  /** Zeitpunkt des letzten Backvorgangs (performance.now) */
+  private lastShadowBake = 0;
 
   constructor(private readonly app: GameApp) {}
 
@@ -189,8 +202,9 @@ export class WorldSetup {
       this.shadowDirty = true;
     }
 
-    if (this.shadowDirty) {
+    if (this.shadowDirty && performance.now() - this.lastShadowBake >= SHADOW_BAKE_INTERVAL) {
       this.app.graphics.refreshShadows();
+      this.lastShadowBake = performance.now();
       this.shadowDirty = false;
     }
   }

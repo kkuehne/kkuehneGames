@@ -16,6 +16,7 @@ import { DEFAULT_PIPELINE, RenderPipeline } from '../src/graphics/RenderPipeline
 import { CharacterRig } from '../src/entities/CharacterRig.ts';
 import { CharacterAnimator } from '../src/entities/CharacterAnimator.ts';
 import { RigBatch } from '../src/entities/RigBatch.ts';
+import { RIG_MATERIAL_CLASSES } from '../src/entities/RigMaterials.ts';
 import { WeaponAttachment } from '../src/weapons/WeaponAttachment.ts';
 import { WeaponBatch } from '../src/weapons/WeaponBatch.ts';
 import type { SkinConfig } from '@arena/shared/customization/SkinConfig';
@@ -163,7 +164,7 @@ const frame = (): void => {
     })();
 
     const lines = [
-      `Figuren: ${batch.stats.rigs} Rigs, ${total} Teile in 4 Batches`,
+      `Figuren: ${batch.stats.rigs} Rigs, ${total} Teile in ${RIG_MATERIAL_CLASSES.length} Batches`,
       `Instanzen: cloth ${instances.cloth}, trim ${instances.trim}, metal ${instances.metal}, glow ${instances.glow}`,
       `Draw-Calls (Pipeline): ${pipeline.drawCalls}`,
       `Sichtbare cloth-Instanzen: ${hiddenVisible} (die ausgeblendete Figur fehlt)`,

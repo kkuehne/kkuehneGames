@@ -57,8 +57,9 @@ in der Lage unterscheidet, wird instanziert.**
 | Sprungpads (15) | zwei `InstancedMesh` (`world/JumpPadView.ts`) | 2 |
 | Explosiv-Fässer | vier `InstancedMesh` (`entities/BarrelView.ts`) | 4 |
 | Truhen (22) | acht `InstancedMesh` (`loot/ChestBatch.ts`) | 8 |
-| Figur (Skin, Rucksack, 55 Teile) | vier `BatchedMesh` je Materialklasse (`entities/RigBatch.ts`) | **4** (alle Figuren zusammen) |
+| Figur (Skin, Rucksack, Ring, 55 Teile) | fünf `BatchedMesh` je Materialklasse (`entities/RigBatch.ts`) | **5** (alle Figuren zusammen) |
 | Waffe in der Hand (4–80 Teile) | sieben `BatchedMesh` je Material, Animation über Knoten (`weapons/WeaponBatch.ts`) | **7** (alle Waffen zusammen) |
+| Bauteile (Wand/Boden/Rampe) | je Art **und Schadensstufe** ein `InstancedMesh` (`building/PieceBatch.ts`) | **≤ 9** (alle Bauteile zusammen) |
 
 **Gelaende in Reihen.** Ein Chunk ist 64 m breit, sichtbar sind 5 × 5. Jeder
 Chunk als eigenes Mesh kostete 25 Draw-Calls für ein Material. `TerrainBatch`
@@ -100,6 +101,15 @@ Knoten an (Schlitten, Magazin, Kammer, Ladehebel, Laufbündel, Gurt), die
 Sichtbarkeit kommt aus der Knotenkette – Gurtglieder verschwinden beim Feuern,
 der Mündungsblitz blitzt kurz auf. Seine Farbe steckt als Instanzfarbe im
 Batch (additiv gemischt, Reihenfolge egal).
+
+**Bauteile.** Eine Wand war vorher eine Gruppe mit eigenem Mesh und eigenem
+Material – Farbe *und* Schadensstufe steckten darin, also ein Draw-Call pro
+Bauwerk. `PieceBatch` fasst je Bauteilart und Stufe alle Teile in einem
+`InstancedMesh` zusammen; die Stufe bleibt ein eigener Topf, weil gelb und rot
+Emissive sind und sich nicht je Instanz setzen lassen. Der Wechsel passiert
+beim Treffer, nicht pro Frame. Die Einrast-Animation steckt in der Matrix –
+eine von Bots zugebaute Festung kostet damit neun Draw-Calls statt einer pro
+Wand.
 
 ## Texturen ohne Bilddateien
 

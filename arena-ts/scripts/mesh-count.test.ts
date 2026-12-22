@@ -7,7 +7,7 @@
  * Modelle ohne Browser (Canvas wird gestubbt) und prueft:
  *
  * - eine Figur zeichnet nur noch ihre Bodenmarkierung selbst; ihre Teile
- *   liegen in vier Batches (cloth | trim | metal | glow)
+ *   liegen in fuenf Batches (cloth | trim | metal | glow | ring)
  * - keine Waffe reisst die Obergrenze (das LMG hat einen beweglichen Gurt,
  *   dessen Glieder einzeln ausgeblendet werden - deshalb die Ausnahme)
  *
@@ -88,11 +88,11 @@ const rigParts =
   rigBatch.stats.instances.metal +
   rigBatch.stats.instances.glow;
 const rigBatches = countMeshes(rigBatch.root);
-// Nur die Bodenmarkierung bleibt ein eigenes Mesh - die Teile sind gebatcht.
-const rigLimit = 1;
-if (rigMeshes > rigLimit || rigParts < 30 || rigBatches > 4) failures += 1;
+// Auch die Bodenmarkierung ist gebatcht: die Figur hat kein eigenes Mesh mehr.
+const rigLimit = 0;
+if (rigMeshes > rigLimit || rigParts < 30 || rigBatches > 5) failures += 1;
 console.log(
-  `${rigMeshes <= rigLimit && rigParts >= 30 && rigBatches <= 4 ? 'ok  ' : 'FAIL'} Figur           ` +
+  `${rigMeshes <= rigLimit && rigParts >= 30 && rigBatches <= 5 ? 'ok  ' : 'FAIL'} Figur           ` +
     `${String(rigMeshes).padStart(3)} Mesh(s) + ${rigParts} Teile in ${rigBatches} Batches`
 );
 

@@ -82,16 +82,22 @@ und Puffer, `pnpm census:world` zählt, was ein Seed überhaupt baut.
 **Nachmessen statt schätzen.** `pnpm audit:drawcalls` startet einen headless
 Browser gegen den laufenden Client und liest `window.__arena.metrics().drawCalls`
 (dieselbe Zahl, die die FPS-Box zeigt) plus die Meshes je Szene-Teil. Stand
-2026-12-22 nach dem Figuren- und Waffen-Umbau: **88 DC allein, 104 mit drei
-Bots, 133 mit acht Bots** (vorher 101 / 231 / 363). Der Rest steckt in den
-Sprites je Figur (Name, Leben, Bodenring), Loot und Bauteilen, siehe
+2026-12-22 nach Figuren, Waffen und Bauteilen (frischer Server): **88 DC
+allein, 97 mit drei Bots, 131 mit acht Bots** (vorher 101 / 231 / 363). Der
+Boden ist die Umgebung selbst - allein kosten Szene und Composer schon 88.
+Was uebrig bleibt, sind Gelaende, Vegetation, Truhen und die zwei Sprites je
+Figur, siehe
 [plan-batched-characters.md](plan-batched-characters.md). Mit
 `AUDIT_SHOT=pfad.png` legt dasselbe Lauf ein Bild ohne HUD ab.
 
 **Statische Schatten.** `RenderPipeline.refreshShadows()` fordert ein neues
 Standbild an; aufgerufen wird es nur bei Kartenstart, gebauten oder zerstörten
 Bauteilen, neuen Truhen, nachgeladenen Chunks und wenn das Schattenfenster
-mehr als 40 m weiterzieht (`SHADOW_FOCUS_STEP`).
+mehr als 40 m weiterzieht (`SHADOW_FOCUS_STEP`). Zwei Standbilder liegen
+mindestens 200 ms auseinander (`SHADOW_BAKE_INTERVAL`): ein Backvorgang
+zeichnet die ganze Szene ein zweites Mal, und bauende Bots machten den Bestand
+sonst jeden Frame schmutzig. Eine neue **Schadensstufe** eines Bauteils löst
+kein Backen aus - sie ändert nur Farbe und Emissive, nicht die Silhouette.
 
 **FPS-Anzeige.** In der Debug-Box oben links (unter der Minimap) steht klein
 `58 FPS · 41 DC` - Bilder pro Sekunde und Draw-Calls des letzten Frames

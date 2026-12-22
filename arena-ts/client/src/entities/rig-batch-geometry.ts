@@ -30,6 +30,7 @@ export const DEFAULT_CAPACITY: RigBatchCapacity = {
   trim: { instances: 256, vertices: 16_000, indices: 32_000 },
   metal: { instances: 192, vertices: 24_000, indices: 48_000 },
   glow: { instances: 128, vertices: 12_000, indices: 24_000 },
+  ring: { instances: 64, vertices: 8_000, indices: 16_000 },
 };
 
 export function vertexCount(geometry: THREE.BufferGeometry): number {

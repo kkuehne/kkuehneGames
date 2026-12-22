@@ -196,6 +196,7 @@ console.log(
 console.log('');
 console.log(`Draw-Calls  Median ${median}   Mittel ${mean}   p95 ${p95}   min ${sorted[0]}   max ${sorted[sorted.length - 1]}`);
 console.log('(p95/max enthalten Frames, in denen die statische Schattenkarte neu gebacken wird.)');
+if (process.env.AUDIT_VERBOSE) console.log(`Proben: ${samples.join(' ')}`);
 
 // Optionaler Screenshot ohne HUD (`AUDIT_SHOT=pfad.png`) - die Figuren sollen
 // ohne Overlays beurteilt werden.

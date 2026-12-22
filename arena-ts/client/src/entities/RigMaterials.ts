@@ -14,6 +14,7 @@ import * as THREE from 'three';
  * | `trim` | trim (Guertel, Helmrand, Schulterleisten) | roughness 0.42, metalness 0.7 |
  * | `metal` | metal, Visierrahmen | roughness 0.32, metalness 0.9 |
  * | `glow` | visor, accent, Rucksack-Leuchten | Emissive aus der Vertex-Farbe |
+ * | `ring` | Bodenmarkierung | transparent, Farbe je Instanz (Spieler/Team) |
  *
  * `trim` ist eine eigene Klasse, weil die Teamfarbe diese Teile **ersetzt**
  * statt sie zu toenen: die Geometrie bringt Weiss mit, die Instanzfarbe sagt
@@ -32,9 +33,15 @@ import * as THREE from 'three';
  */
 
 /** Materialklassen einer Figur - je Klasse ein Batch (ein Draw-Call). */
-export type RigMaterialClass = 'cloth' | 'trim' | 'metal' | 'glow';
+export type RigMaterialClass = 'cloth' | 'trim' | 'metal' | 'glow' | 'ring';
 
-export const RIG_MATERIAL_CLASSES: readonly RigMaterialClass[] = ['cloth', 'trim', 'metal', 'glow'];
+export const RIG_MATERIAL_CLASSES: readonly RigMaterialClass[] = [
+  'cloth',
+  'trim',
+  'metal',
+  'glow',
+  'ring',
+];
 
 export function createRigMaterials(): Record<RigMaterialClass, THREE.MeshStandardMaterial> {
   const cloth = new THREE.MeshStandardMaterial({
@@ -77,5 +84,17 @@ export function createRigMaterials(): Record<RigMaterialClass, THREE.MeshStandar
   // Sonst teilen sich gepatchtes und ungepatchtes Standardmaterial ein Programm.
   glow.customProgramCacheKey = () => 'rig-glow';
 
-  return { cloth, trim, metal, glow };
+  // Bodenmarkierung: weisse Vertex-Farbe, Farbe je Instanz, halbtransparent.
+  // Sie glueht heute leicht (Emissive je Spieler) - im Batch bleibt die Farbe
+  // als Diffus, das Glimmen entfaellt dafuer samt eigenem Draw-Call.
+  const ring = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.6,
+    metalness: 0.1,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.5,
+  });
+
+  return { cloth, trim, metal, glow, ring };
 }

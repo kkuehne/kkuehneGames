@@ -1,8 +1,9 @@
 # Plan: Figuren und Bauteile batchen (Draw-Calls unter 80)
 
-Stand: 2026-12-22 · **Schritte 0-4 sind erledigt** (Spike, `RigBatch`, Figuren,
-`PlayerEntity`, Waffen). 8 Bots: 363 → 133 Draw-Calls. Offen sind Loot (5),
-Bauteile (6) und die drei Sprites je Figur (Name, Leben, Bodenring).
+Stand: 2026-12-22 · **Schritte 0-4 und 6 sind erledigt** (Spike, `RigBatch`,
+Figuren, `PlayerEntity`, Waffen, Bauteile) plus Bodenringe und eine gedrosselte
+Schattenkarte. 8 Bots auf frischem Server: 363 → **131** Draw-Calls. Offen
+sind Loot (5) und die zwei Sprites je Figur (Name, Leben).
 Grundlage: der abgeschlossene Umbau „Draw-Calls gebuendelt" (Commit `18f64e1`).
 
 ## Ziel
@@ -183,6 +184,48 @@ Ziel unter 80 ist damit noch nicht erreicht. Was laut Zaehlung uebrig bleibt:
 je Figur drei Sprites (Name, Leben, Bodenring = ~27 DC bei neun Figuren), Loot
 (Schritt 5), Bauteile (Schritt 6) und die Umgebung.
 
+## Schritt 6 und der Feinschliff (erledigt 2026-12-22)
+
+**Bauteile instanziert** (`building/PieceBatch.ts`): je Bauteilart und
+Schadensstufe ein `InstancedMesh` - hoechstens neun, angelegt erst beim ersten
+Teil dieser Art. Vorher war jede Wand eine Gruppe mit eigenem Mesh **und
+eigenem Material** (Farbe und Schadensstufe steckten darin). Die Stufe bleibt
+ein eigener Pott statt einer Instanzfarbe, weil gelb/rot *Emissive* sind - das
+laesst sich je Instanz nicht setzen; der Wechsel passiert beim Treffer, nicht
+pro Frame. Die Einrast-Animation steckt in der Matrix.
+
+**Bodenringe in den Figuren-Batch** (`ring`-Klasse, fuenfter Batch): die
+Teamfarbe kommt als Instanzfarbe. Das leichte Glimmen des Rings entfaellt
+dafuer - die Farbe bleibt.
+
+**Schattenkarte gedrosselt** (`world/WorldSetup.ts`,
+`SHADOW_BAKE_INTERVAL` 200 ms): acht bauende Bots machten den Bestand vorher
+*jeden* Frame schmutzig, also wurde die ganze Szene dauerhaft ein zweites Mal
+gezeichnet. 200 ms Abstand ist bei einem Standbild nicht zu sehen.
+
+Ein Fund: eine neue **Schadensstufe** darf kein Schatten-Rebake ausloesen - sie
+aendert nur Farbe und Emissive. Vorher meldete `upsert` jede Stufenaenderung
+als Bestandsaenderung; bei acht Bots, die sich gegenseitig die Waende
+beschiessen, war das fast jeder Frame.
+
+**Messung** auf frischem Server (eigene Port-Instanz, damit die Zahlen nicht
+von zufaellig verbauten Runden abhaengen):
+
+| Szene | Start des Umbaus | jetzt |
+| --- | --- | --- |
+| allein (`?bots=0`) | 101 DC | **88 DC** |
+| drei Bots | 231 DC | **97 DC** |
+| acht Bots (`?bots=8`) | 363 DC | **131 DC** (Bau-Bursts bis ~240) |
+
+**Warum 80 noch nicht steht.** Der Boden ist die Umgebung: schon **allein**
+kosten Szene plus Composer 88 Draw-Calls, davon ~48 fuer Gelaende, Vegetation,
+Requisiten, Truhen und Bauwerke der Karte. Figuren und Waffen sind zusammen nur
+noch ~13 DC (neun Figuren). Unter 80 geht erst, wenn die Umgebung selbst
+weiter verschmilzt: `ChestBatch` (8 `InstancedMesh`), Vegetation (9),
+`WorldProps` (19) und die fuenf Gelaende-Reihen. Das ist ein eigener Umbau -
+und die naechsten Kandidaten sind die zwei Sprites je Figur
+(Namensschild/Lebensbalken), die einen Atlas plus Shader braeuchten.
+
 ## Architektur
 
 ```
@@ -238,12 +281,9 @@ RigBatch: 4 BatchedMeshes (cloth | trim | metal | glow) fuer ALLE Figuren
 4. ~~`WeaponMeshFactory`/`WeaponAttachment`: Waffen-Batches je Material~~ -
    **erledigt 2026-12-22** (sieben Batches, Animation weiter ueber die Knoten).
 5. `LootEntity`/`LootSync` auf einen Loot-Batch umstellen (optional, ~15 DC).
-6. **Bauteile** (`building/BuildingView.ts`): dort entsteht heute je Bauteil
-   eine Gruppe mit **eigenem Mesh und eigenem Material**. Baut ein Bot viel,
-   steigt die Zahl entsprechend (Spitzenframes mit 8 Bots: bis 722 DC). Fix:
-   ein `InstancedMesh` je Bauteiltyp (Wand/Boden/Rampe) + `setColorAt` fuer die
-   Schadensstufe (gelb/rot), Matrix bei Platzierung/Zerstoerung aktualisieren.
-   Keine Animation, kein Rig - der einfachste grosse Gewinn nach den Figuren.
+6. ~~**Bauteile** (`building/BuildingView.ts`): ein `InstancedMesh` je
+   Bauteiltyp~~ - **erledigt 2026-12-22** mit `building/PieceBatch.ts`
+   (je Art **und Schadensstufe**, weil gelb/rot Emissive sind).
 7. Messen, Doku nachziehen (`docs/05-grafik.md`, `docs/19-hinweise.md`,
    README-Tabelle), `AGENTS.md`-Bestandsliste pruefen.
 
