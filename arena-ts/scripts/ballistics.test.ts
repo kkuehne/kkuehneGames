@@ -40,11 +40,11 @@ function stat(value, fallback = NaN) {
 // --- Waffenwerte --------------------------------------------------------
 {
   check('acht Waffen in der Reihenfolge', WEAPON_ORDER.length === 8, String(WEAPON_ORDER.length));
-  check('Slot 1 Spitzhacke, dann Pistole, Schrot und Blaster',
-    WEAPON_ORDER[0] === 'pickaxe' &&
-      WEAPON_ORDER[1] === 'pistol' &&
-      WEAPON_ORDER[2] === 'shotgun' &&
-      WEAPON_ORDER[3] === 'blaster',
+  check('Slot 1 Pistole, dann Schrot, Blaster und MG',
+    WEAPON_ORDER[0] === 'pistol' &&
+      WEAPON_ORDER[1] === 'shotgun' &&
+      WEAPON_ORDER[2] === 'blaster' &&
+      WEAPON_ORDER[3] === 'lmg',
     WEAPON_ORDER.slice(0, 4).join(','));
 
   let complete = true;

@@ -109,9 +109,8 @@ import { WEAPONS } from './WeaponCatalog.ts';
 
 export { WEAPONS } from './WeaponCatalog.ts';
 
-/** Tastenbelegung 1..7 und Mausrad-Reihenfolge: Spitzhacke zuerst. */
+/** Tastenbelegung 1..5 und Mausrad-Reihenfolge: Pistole zuerst. */
 export const WEAPON_ORDER: readonly WeaponId[] = [
-  'pickaxe',
   'pistol',
   'shotgun',
   'blaster',
@@ -125,14 +124,13 @@ export const WEAPON_ORDER: readonly WeaponId[] = [
 /**
  * So viele Waffen-Slots hat ein Spieler.
  *
- * Fuenf Slots: Slot 1 startet mit der Spitzhacke, die Slots 2-5 nehmen
- * Schusswaffen auf. Dieselbe Waffe darf mehrfach in den Slots liegen - jede
- * mit eigener Munition. Auch die Spitzhacke laesst sich ablegen ([G]); dann
- * ist der Slot leer und kann neu gefuellt werden.
+ * Fuenf Slots fuer Schusswaffen. Slot 1 startet mit der Pistole, die Slots
+ * 2-5 nehmen gefundene Waffen auf. Dieselbe Waffe darf mehrfach in den Slots
+ * liegen - jede mit eigener Munition.
  */
 export const WEAPON_SLOT_COUNT = 5;
 
-/** Waffen, die in einen Slot wandern koennen (alles ausser der Spitzhacke). */
+/** Waffen, die in einen Slot wandern koennen. */
 export const CARRY_WEAPONS: readonly WeaponId[] = [
   'pistol',
   'shotgun',
@@ -157,7 +155,7 @@ export const WEAPON_SHORT_NAMES: Readonly<Record<WeaponId, string>> = {
   rocket: 'Rakete',
 };
 
-export const DEFAULT_WEAPON_ID: WeaponId = 'pickaxe';
+export const DEFAULT_WEAPON_ID: WeaponId = 'pistol';
 
 export function isWeaponId(value: unknown): value is WeaponId {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(WEAPONS, value);

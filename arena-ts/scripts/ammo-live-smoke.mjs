@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Rauchtest fuer Spitzhacke und Munitions-Drop am echten Server.
+ * Rauchtest fuer Startwaffe, Munition und Munitions-Drop am echten Server.
  *
  * Startet einen eigenen Server auf Port 2602 und prueft:
- * - Spitzhacke ist Slot 1, unendlich und macht 35 Spielerschaden
+ * - Die Pistole ist Slot 1 (12 Schuss, 60 Reserve)
  * - eine Elimination legt ein kleines AmmoLoot-Paket am Sterbeort ab
  * - das Schema traegt reserveAmmo
  *
@@ -79,7 +79,7 @@ function shoot(origin, target) {
 }
 
 try {
-  console.log('Spitzhacke und Munitions-Drop am echten Server');
+  console.log('Startwaffe und Munitions-Drop am echten Server');
   console.log('');
 
   server = spawn('pnpm', ['start'], {
@@ -117,9 +117,9 @@ try {
   const victim = room.state.players.get(victimRoom.sessionId);
   if (!attacker || !victim) throw new Error('Spieler fehlen');
 
-  check('Spitzhacke ist Standardwaffe (Slot 1)', attacker.currentWeaponId === 'pickaxe',
+  check('Pistole ist Standardwaffe (Slot 1)', attacker.currentWeaponId === 'pistol',
     attacker.currentWeaponId);
-  check('Spitzhacke traegt unendliche Munition', attacker.ammo === 1 && attacker.reserveAmmo === 0,
+  check('Pistole startet mit Magazin und Reserve', attacker.ammo === 12 && attacker.reserveAmmo === 60,
     `${attacker.ammo}/${attacker.reserveAmmo}`);
   check('Schema traegt reserveAmmo', typeof attacker.reserveAmmo === 'number');
 
@@ -149,24 +149,6 @@ try {
     attacker.currentWeaponId);
   check('neue Waffe hat wieder Munition', attacker.ammo > 0 && attacker.reserveAmmo > 0,
     `${attacker.ammo}/${attacker.reserveAmmo}`);
-
-  room.send('switch-weapon', { weaponId: 'pickaxe' });
-  await waitFor(() => attacker.currentWeaponId === 'pickaxe', 2000);
-
-  // Beide nah nebeneinander auf freies Gelaende stellen.
-  const x = Math.round(attacker.x);
-  const y = attacker.y;
-  const z = Math.round(attacker.z);
-  room.send('state', { x, y, z, ry: 0 });
-  victimRoom.send('state', { x: x + 2, y, z, ry: 0 });
-  await sleep(500);
-
-  const hpBefore = victim.hp;
-  room.send('shoot', shoot({ x, y, z }, { x: x + 2, z }));
-  await waitFor(() => victim.hp < hpBefore, 3000);
-  check('Spitzhacke trifft den Spieler', victim.hp === hpBefore - 35,
-    `${hpBefore} -> ${victim.hp}`);
-  check('Spitzhacke zieht keine Munition', attacker.ammo === 1 && attacker.reserveAmmo === 0);
 
   // Schrotflinte: ein Treffer auf 1,5 m soll den Rest erledigen.
   room.send('switch-weapon', { weaponId: 'shotgun' });
@@ -213,5 +195,5 @@ if (failures.length > 0) {
   for (const failure of failures) console.log(`  - ${failure}`);
   process.exit(1);
 } else {
-  console.log('Alle Spitzhacken-/Drop-Pruefungen bestanden.');
+  console.log('Alle Startwaffen-/Drop-Pruefungen bestanden.');
 }

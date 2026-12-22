@@ -74,6 +74,9 @@ export class InventoryBarWidget {
     this.heatBar = requireElement('heatBar');
     this.heatFill = requireElement('heatFill');
     this.scopeOverlay = requireElement('scope');
+
+    // Bau-Slots einmal aufbauen - sie werden beim Rechtsklick nur eingeblendet
+    this.renderBuildSlots();
   }
 
   /** Waffenname, Munition und Nachladefortschritt anzeigen. */

@@ -226,8 +226,8 @@ export class LootManager {
     inventory: WeaponInventory,
     now: number
   ): WeaponId | null {
-    // Die Spitzhacke bleibt im Gepaeck - ohne Schusswaffe gibt es nichts zu tauschen
-    if (inventory.activeSlot <= 0) return null;
+    // Ohne Waffe in der Hand gibt es nichts zu tauschen
+    if (inventory.isEmpty) return null;
 
     let nearest: WeaponLoot | null = null;
     let nearestDistance = LOOT.pickupRadius + 0.6;
@@ -322,7 +322,7 @@ export class LootManager {
           if (inventory && !inventory.hasAmmoRoom()) return false;
         }
 
-        // Waffen brauchen einen freien Slot (Spitzhacke + 3 Waffen-Slots,
+        // Waffen brauchen einen freien Slot (fuenf Waffen-Slots,
         // doppelte Waffen erlaubt). Ist alles voll, bleibt die Waffe liegen -
         // nichts wird automatisch weggeworfen, stattdessen tauscht [E] oder
         // [G] legt Platz frei.

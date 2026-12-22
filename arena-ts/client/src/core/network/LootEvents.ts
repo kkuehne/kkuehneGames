@@ -55,7 +55,7 @@ export class LootEvents {
   }
 
   public onWeaponDropDenied(message: WeaponDropDeniedMessage): void {
-    this.app.hud.setStatus('Die Spitzhacke bleibt im Gepäck');
+    this.app.hud.setStatus('Keine Waffe in der Hand');
   }
 
   // [E] an einer Waffe mit vollen Slots: getauscht

@@ -34,6 +34,8 @@ export class InputActions {
     this.app.buildHeld = true;
     this.app.turboBuildAt = 0;
     this.app.hud.setBuildHint(this.app.buildController.pieceName, true);
+    // Sofort die Bau-Slots zeigen - nicht erst im naechsten BuildSync-Frame
+    this.app.hud.setBuildSlots(this.app.buildController.pieceType);
   };
 
   /**

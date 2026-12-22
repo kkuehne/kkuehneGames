@@ -12,6 +12,7 @@ import {
   type WallProbe,
 } from '@arena/shared/weapons/WeaponMount';
 import {
+  DEFAULT_WEAPON_ID,
   isWeaponId,
   type WeaponId,
 } from '@arena/shared/weapons/WeaponTypes';
@@ -41,7 +42,7 @@ export class StanceSystem extends RoomSystem {
       const inventory = this.inventories.get(player.id);
       const weaponId: WeaponId =
         inventory?.currentId ??
-        (isWeaponId(player.currentWeaponId) ? player.currentWeaponId : 'pickaxe');
+        (isWeaponId(player.currentWeaponId) ? player.currentWeaponId : DEFAULT_WEAPON_ID);
       const zoomed = this.inputZoom.get(player.id) === true;
       player.isWeaponMounted = this.isMountedFor(player, weaponId, zoomed);
 

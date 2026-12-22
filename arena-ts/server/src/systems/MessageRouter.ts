@@ -145,8 +145,8 @@ export class MessageRouter extends RoomSystem {
   /**
    * G-Taste: die Waffe in der Hand ablegen.
    *
-   * Die Spitzhacke bleibt immer im Gepaeck; ohne Schusswaffe passiert nichts.
-   * Die abgelegte Waffe liegt als `WeaponLoot` vor dem Spieler und traegt ihren
+   * Jede Waffe ist ablegbar; ist die Hand schon leer, passiert nichts. Die
+   * abgelegte Waffe liegt als `WeaponLoot` vor dem Spieler und traegt ihren
    * Munitionsstand mit - wer sie wieder aufhebt, hat genau so viel Munition.
    */
   public handleDropWeapon(client: Client): void {
@@ -157,7 +157,7 @@ export class MessageRouter extends RoomSystem {
     const now = Date.now();
     const dropped = inventory.dropActive(now);
     if (!dropped) {
-      this.clients.getById(client.sessionId)?.send('weapon-drop-denied', { reason: 'pickaxe' });
+      this.clients.getById(client.sessionId)?.send('weapon-drop-denied', { reason: 'empty' });
       return;
     }
 

@@ -178,7 +178,7 @@ export class WeaponAttachment {
 
     // Gurt kuerzer, Ladehebel schnappt zurueck - das MG zahlt pro Schuss
     // denselben Anteil seines Magazins, den auch der Server abzieht.
-    const magazineSize = Math.max(1, getWeaponStats(this.currentWeapon ?? 'pickaxe').magazineSize);
+    const magazineSize = Math.max(1, getWeaponStats(this.currentWeapon ?? 'pistol').magazineSize);
     this.animator.onShot(model.belt ? 1 / magazineSize : 0);
 
     switch (this.currentWeapon) {

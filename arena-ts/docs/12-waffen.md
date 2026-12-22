@@ -4,14 +4,14 @@ _Arena TS - Dokumentation._
 
 Zurueck zur [README](../README.md) · vorher: [11-teams.md](11-teams.md) · weiter: [13-loot.md](13-loot.md)
 
-Von der Spitzhacke bis zum Maschinengewehr: Werte, Ballistik, Munition, Modell und Wucht.
+Von der Pistole bis zum Raketenwerfer: Werte, Ballistik, Munition, Modell und Wucht.
 
-Acht Schusswaffen plus Spitzhacke, definiert in `shared/weapons/WeaponTypes.ts` (`WeaponStats`).
+Acht Schusswaffen, definiert in `shared/weapons/WeaponTypes.ts` (`WeaponStats`).
 Ein Spieler traegt sie in **fuenf Slots** (`WEAPON_SLOT_COUNT`):
 
-- **Slot 1** ist die immer verfuegbare **Spitzhacke** (Nahkampf, Truhen, unendlich).
+- **Slot 1** startet mit der **Pistole** (12 Schuss, 60 Reserve).
 - **Slots 2-5** nehmen Schusswaffen auf, so wie man sie findet: beim Spawn liegt
-  nur die Spitzhacke im Gepaeck, jede Schusswaffe kommt aus einer Truhe, einem
+  nur die Pistole im Gepaeck, jede weitere Waffe kommt aus einer Truhe, einem
   festen Spawn oder von einem besiegten Gegner. **Dieselbe Waffe darf mehrfach
   liegen** - zwei Schrotflinten sind zwei Slots mit eigener Munition und eigenem
   Nachladezustand.
@@ -19,12 +19,11 @@ Ein Spieler traegt sie in **fuenf Slots** (`WEAPON_SLOT_COUNT`):
   belegten Slots.
 - Sind alle Slots belegt, bleibt eine weitere Waffe **liegen**. **[G]** legt die
   Waffe in der Hand ab, **[E]** tauscht sie direkt gegen die am Boden.
-- Beim Tod und zu Rundenbeginn kommt nur die **Spitzhacke** zurueck: wer eben
+- Beim Tod und zu Rundenbeginn kommt nur die **Pistole** zurueck: wer eben
   gestorben ist, muss neu looten.
 
 | Waffe | Schaden | Feuerrate | Tempo | Magazin | Ballistik |
 | --- | --- | --- | --- | --- | --- |
-| **Spitzhacke** | 35 (60 Struktur) | 450 ms | 2,6 m | ∞ | Nahkampf-Raycast, oeffnet Truhen in einem Schlag |
 | **Pistole** | 13 | 240 ms | 55 | 12 | Notnagel: acht Treffer pro Abschuss, Abfall ab 14 m auf 65 % - 54 DPS |
 | **Schrotflinte** | 12 × 12 | 900 ms | 30 | 6 | Garbe 144, starker Fall, ab 16 m nur 15 % - 160 DPS nah |
 | **Blaster** | 12 | 100 ms | 46 | 24 | gerade, kein Abfall, Dauerfeuer - 120 DPS |
@@ -139,7 +138,7 @@ Jede Schusswaffe hat **Magazin + Reserve** (`reserveAmmo` in `WeaponStats`,
 Reserve ins Magazin; ohne Reserve passiert nichts. Ist beides leer, spielt der
 Server das `dry-fire`-Ereignis (trockener Klick), der Client zeigt **KEINE
 MUNITION!** und färbt die Anzeige rot. Nach **450 ms** wechselt der Server
-automatisch auf die nächste geladene Schusswaffe – oder auf die Spitzhacke,
+automatisch auf die nächste geladene Schusswaffe – oder auf eine andere geladene Waffe,
 wenn alle leer sind.
 
 Eliminierte Spieler und Bots lassen ein kleines `AmmoLoot`-Paket fallen
@@ -155,7 +154,6 @@ auf drei Wegen zu finden: Truhe, fester Karten-Spawn oder besiegter Gegner.
 
 ```
 BaseWeapon          tryFire() · reload() · update() · spawnProjectiles() [abstrakt]
-├── PickaxeWeapon   unendlich, kein Projektil (Nahkampf-Raycast im Raum)
 ├── PistolWeapon    ein präziser Schuss
 ├── ShotgunWeapon   5 Projektile mit weiter Streuung
 ├── BlasterWeapon   ein sehr schnelles Projektil
@@ -169,19 +167,18 @@ Jeder Spieler hat im `GameRoom` eine `WeaponInventory`. Sie entscheidet über
 Munition und Nachladen; der Raum fragt nur `tryFire()` und schreibt das Ergebnis
 in das Schema. Bei leerem Magazin und vorhandener Reserve wird automatisch
 nachgeladen; ohne beides greift der Trockenklick/Auto-Wechsel. Beim Respawn ist
-**beim Spawn nur die Spitzhacke.** Jede Schusswaffe - auch Pistole und
+**beim Spawn nur die Pistole.** Jede Schusswaffe - auch Pistole und
 Schrotflinte - kommt aus einer Truhe, einem festen Karten-Spawn oder von einem
 besiegten Gegner. Das Inventar hat fuenf Slots: Slot 1 startet mit der
-Spitzhacke, die Slots 2-5 nehmen Waffen auf (doppelt erlaubt). Auch die
-Spitzhacke ist ablegbar - danach ist der Slot frei und wartet auf Beute.
+Pistole, die Slots 2-5 nehmen Waffen auf (doppelt erlaubt). Jede Waffe ist ablegbar - danach ist der Slot frei und wartet auf Beute.
 
 - **[G]** legt die Waffe in der Hand vor dem Spieler ab: ein `WeaponLoot` mit
   ihrem aktuellen Magazin **und** ihrer Reserve. Wer sie wieder aufhebt, hat
-  genau so viel Munition wie beim Ablegen. Die Spitzhacke bleibt im Gepaeck.
+  genau so viel Munition wie beim Ablegen. Auch die Pistole ist ablegbar.
 - **Volle Slots**: eine neue Waffe bleibt liegen, im HUD steht
   `[G] Waffe ablegen, um aufzunehmen`. **[E]** tauscht direkt - die Waffe in
   der Hand faellt an den Boden, die gefundene wandert in den freien Slot.
-- **Respawn** setzt wieder auf die Spitzhacke zurueck: Waffen sind Beute, kein
+- **Respawn** setzt wieder auf die Pistole zurueck: Waffen sind Beute, kein
   Besitz.
 
 ## Schema

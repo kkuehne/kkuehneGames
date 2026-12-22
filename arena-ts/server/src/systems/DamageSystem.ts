@@ -152,7 +152,7 @@ export class DamageSystem extends RoomSystem {
     victim.alive = false;
     victim.deaths += 1;
     victim.respawnAt = Date.now() + RESPAWN.delayMs;
-    // Waffen gehen beim Tod verloren: zurueck bleibt nur die Spitzhacke.
+    // Waffen gehen beim Tod verloren: zurueck bleibt nur die Pistole.
     // Die Waffe in der Hand faellt vor dem Gefallenen auf den Boden - so kommt
     // eine Waffe auch ohne Truhe in die Runde ("bei besiegten Gegnern").
     const victimInventory = this.room.combat.inventoryFor(victim.id);

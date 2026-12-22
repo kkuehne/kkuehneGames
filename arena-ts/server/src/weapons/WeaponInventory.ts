@@ -1,5 +1,4 @@
 import {
-  DEFAULT_WEAPON_ID,
   WEAPON_SLOT_COUNT,
   isWeaponId,
   type WeaponId,
@@ -7,7 +6,7 @@ import {
 import { WEAPON_UNLOCK_BITS } from '@arena/shared/loot/LootTypes';
 
 import type { BaseWeapon, FireContext, FireResult, ShotSpec } from './BaseWeapon.ts';
-import { PickaxeWeapon } from './PickaxeWeapon.ts';
+import { PistolWeapon } from './PistolWeapon.ts';
 import { createWeapon } from './WeaponFactory.ts';
 
 /** Ergebnis einer Waffenaufnahme. */
@@ -35,14 +34,13 @@ export interface DroppedWeapon {
 /**
  * WeaponInventory - fuenf Waffen-Slots plus die aktive Auswahl.
  *
- * Slot 0 startet mit der Spitzhacke, die Slots 1-4 nehmen Schusswaffen auf -
+ * Slot 0 startet mit der Pistole, die Slots 1-4 nehmen gefundene Waffen auf -
  * **dieselbe Waffe darf mehrfach liegen**, jede mit eigener Munition und
  * eigenem Nachladezustand. Der Slot ist damit die Identitaet der Waffe, nicht
- * ihre Art. Auch die Spitzhacke ist ablegbar ([G]): dann ist ihr Slot leer und
- * steht fuer Beute zur Verfuegung.
+ * ihre Art. Jede Waffe ist ablegbar ([G]).
  *
- * Beim Spawn und nach jedem Respawn liegt **nur die Spitzhacke** im Gepaeck:
- * Schusswaffen kommen aus Truhen, festen Karten-Spawns oder von besiegten
+ * Beim Spawn und nach jedem Respawn liegt **nur die Pistole** im Gepaeck:
+ * weitere Waffen kommen aus Truhen, festen Karten-Spawns oder von besiegten
  * Gegnern. Ist alles voll, bleibt eine neue Waffe liegen - oder man legt per
  * [G] die Waffe in der Hand ab und macht Platz.
  *
@@ -59,12 +57,12 @@ export class WeaponInventory {
    * sind. Sie liegt **nicht** in den Slots und kann nicht schiessen - sobald
    * der letzte Slot leer ist, blockt `tryFire`.
    */
-  private readonly fallback = new PickaxeWeapon();
+  private readonly fallback = new PistolWeapon();
 
   constructor() {
     this.slots = new Array<BaseWeapon | null>(WEAPON_SLOT_COUNT).fill(null);
-    this.slots[0] = new PickaxeWeapon();
-    // Start-Loadout: nur die Spitzhacke. Jede Schusswaffe muss gefunden werden.
+    this.slots[0] = new PistolWeapon();
+    // Start-Loadout: die Pistole. Weitere Waffen muessen gefunden werden.
   }
 
   // --- Slots --------------------------------------------------------------
@@ -340,14 +338,13 @@ export class WeaponInventory {
   }
 
   /**
-   * Loadout zuruecksetzen: nur die Spitzhacke, alle Waffen-Slots leer.
+   * Loadout zuruecksetzen: Pistole in Slot 0, alle anderen Slots leer.
    *
-   * Passiert beim Spawn, beim Respawn und bei einer neuen Runde - wer eben
-   * gestorben ist, faengt wieder ohne Schusswaffe an und muss neu looten.
+   * Passiert beim Spawn, beim Respawn und bei einer neuen Runde.
    */
   public reset(): void {
-    for (let index = 1; index < this.slots.length; index += 1) this.slots[index] = null;
-    this.slots[0] = new PickaxeWeapon();
+    for (let index = 0; index < this.slots.length; index += 1) this.slots[index] = null;
+    this.slots[0] = new PistolWeapon();
     for (const weapon of this.slots) {
       weapon?.setAmmoMultiplier(this.ammoMultiplier);
       weapon?.reset();
@@ -358,16 +355,16 @@ export class WeaponInventory {
   /**
    * Test- und Bot-Loadout: genau diese Waffen in die Slots legen.
    *
-   * Reihenfolge bleibt erhalten; mehr als `WEAPON_SLOT_COUNT - 1` Waffen
-   * werden abgeschnitten. Die letzte Waffe wird aktiv.
+   * Reihenfolge bleibt erhalten; mehr als `WEAPON_SLOT_COUNT` Waffen werden
+   * abgeschnitten. Die letzte Waffe wird aktiv.
    */
   public setLoadout(ids: readonly WeaponId[], active?: WeaponId): void {
-    for (let index = 1; index < this.slots.length; index += 1) this.slots[index] = null;
+    for (let index = 0; index < this.slots.length; index += 1) this.slots[index] = null;
 
-    let slot = 1;
+    let slot = 0;
     for (const id of ids) {
       if (slot >= this.slots.length) break;
-      if (!isWeaponId(id) || id === DEFAULT_WEAPON_ID) continue;
+      if (!isWeaponId(id)) continue;
       const weapon = createWeapon(id);
       weapon.setAmmoMultiplier(this.ammoMultiplier);
       this.slots[slot] = weapon;
@@ -391,8 +388,8 @@ export class WeaponInventory {
    * Waffe liegen.
    */
   public replaceSlot(index: number, id: WeaponId, now: number): boolean {
-    if (!Number.isInteger(index) || index <= 0 || index >= this.slots.length) return false;
-    if (!isWeaponId(id) || id === DEFAULT_WEAPON_ID) return false;
+    if (!Number.isInteger(index) || index < 0 || index >= this.slots.length) return false;
+    if (!isWeaponId(id)) return false;
 
     const weapon = createWeapon(id);
     weapon.setAmmoMultiplier(this.ammoMultiplier);
@@ -438,13 +435,13 @@ export class WeaponInventory {
    * sonst die immer verfuegbare Spitzhacke (Slot 0).
    */
   public fallbackSlot(): number {
-    for (let index = 1; index < this.slots.length; index += 1) {
+    for (let index = 0; index < this.slots.length; index += 1) {
       if (index === this.activeIndex) continue;
       const weapon = this.slots[index];
       if (weapon && weapon.ammo > 0) return index;
     }
 
-    for (let index = 1; index < this.slots.length; index += 1) {
+    for (let index = 0; index < this.slots.length; index += 1) {
       if (index === this.activeIndex) continue;
       const weapon = this.slots[index];
       if (weapon && weapon.reserve > 0) return index;

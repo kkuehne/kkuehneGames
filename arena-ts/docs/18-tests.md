@@ -79,8 +79,8 @@ pnpm test:blueprint # 58 Pruefungen: Reihenfolge, 220-ms-Takt, Tor, Festung am R
 pnpm test:follower  # 6 Pruefungen: Follower laeuft in echter Physik um die Kiste
 pnpm test:arena-nav # 26 Pruefungen: Tunnel, Rampe aufs Deck, Bruecke, Ebenen
 pnpm test:ballistics # 81 Pruefungen: Abfall, Schwerkraft, Zuendung, DPS, Scope, Anlauf, Hitze
-pnpm test:ammo      # Magazin/Reserve, Trockenklick, Auto-Fallback, Spitzhacke, Kill-Drop
-pnpm test:loadout   # Start nur Spitzhacke, 3-Waffen-Limit, [G]-Drop, [E]-Tausch, lmg-Werte
+pnpm test:ammo      # Magazin/Reserve, Trockenklick, Auto-Fallback, Startwaffe, Kill-Drop
+pnpm test:loadout   # Start mit Pistole, 5-Waffen-Limit, [G]-Drop, [E]-Tausch, lmg-Werte
 pnpm test:anim      # MG-Kleinteile: Gurtlaenge, Pendel, Ladehebel, Linsenschimmer
 pnpm test:skin      # 41 Pruefungen: Skins, Akzentfarben, Rucksaecke, Bot-Looks, Schema
 pnpm test:team      # Teammodus: Team-Wahl, Freundschutz, faire Bots, Deckung, Punkte
@@ -99,7 +99,7 @@ pnpm test:round     # Karten-Seed, Truhen, Rundenwechsel (neuer Seed, neue Spawn
 pnpm test:weapons   # Sniper-Tracer, Minigun-Anlauf, Rakete zerstoert Bauteile im Radius
 pnpm test:team-live # Teammodus am echten Server (startet eigenen Server auf 2599)
 pnpm test:build-live # Bauen am echten Server (2603): Turbo-Takt, kein-halt, Stapeln
-pnpm test:ammo-live # Spitzhacke, Trockenklick/Auto-Wechsel und Kill-Drop am echten Server (2602)
+pnpm test:ammo-live # Startwaffe Pistole, Trockenklick/Auto-Wechsel und Kill-Drop am echten Server (2602)
 pnpm test:backpack-live # Rucksaecke am echten Server (2598): Paket, Aufheben, Sturz, Gleiter, Sani
 pnpm test:lobby-live # Lobby am echten Server (2604): zwei Raeume, Liste, Passwort, autoDispose
 pnpm test:skill-live # Spezialangriffe am echten Server (2605): Warnphase, 3 Shuriken,

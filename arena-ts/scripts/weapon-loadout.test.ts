@@ -2,7 +2,7 @@
 /**
  * Prueft das neue Loadout-System und das Maschinengewehr ohne Server:
  *
- * - Spawn und Respawn starten mit **nur der Spitzhacke** (Slot 1)
+ * - Spawn und Respawn starten mit der **Pistole** (Slot 1)
  * - vier freie Slots: aufsammeln bis zum Limit, die fuenfte Waffe bleibt liegen
  * - Ablegen per [G]: die Waffe faellt mit ihrer Munition vor den Spieler
  * - [E] mit vollen Slots tauscht die Waffe in der Hand gegen die am Boden
@@ -87,21 +87,21 @@ function lootWorld(): {
   return { state, loot, player, inventory, inventories };
 }
 
-// --- Start: nur die Spitzhacke -------------------------------------------
+// --- Start: Pistole ------------------------------------------------------
 console.log('-- Start-Loadout --');
 {
-  check('fuenf Slots (Spitzhacke + 4 Waffen)', WEAPON_SLOT_COUNT === 5, String(WEAPON_SLOT_COUNT));
+  check('fuenf Waffen-Slots', WEAPON_SLOT_COUNT === 5, String(WEAPON_SLOT_COUNT));
   check(
-    'Starter-Maske ist nur die Spitzhacke',
-    STARTER_WEAPON_MASK === WEAPON_UNLOCK_BITS.pickaxe,
+    'Starter-Maske ist die Pistole',
+    STARTER_WEAPON_MASK === WEAPON_UNLOCK_BITS.pistol,
     String(STARTER_WEAPON_MASK)
   );
 
   const inventory = new Inventory();
-  check('Spawn: nur Slot 1 belegt', inventory.slotIds().join(',') === 'pickaxe,,,,', inventory.slotIds().join(','));
-  check('Spawn: Spitzhacke in der Hand', inventory.currentId === 'pickaxe' && inventory.activeSlot === 0);
+  check('Spawn: Slot 1 ist die Pistole', inventory.slotIds().join(',') === 'pistol,,,,', inventory.slotIds().join(','));
+  check('Spawn: Pistole in der Hand', inventory.currentId === 'pistol' && inventory.activeSlot === 0);
   check('Spawn: vier freie Slots', inventory.freeSlots() === 4, String(inventory.freeSlots()));
-  check('Spawn: Maske ohne Schusswaffe', inventory.mask === WEAPON_UNLOCK_BITS.pickaxe, String(inventory.mask));
+  check('Spawn: Maske mit Pistole', inventory.mask === WEAPON_UNLOCK_BITS.pistol, String(inventory.mask));
   check(
     'jede Schusswaffe ist ohne Startgeschenk beschaffbar',
     CARRY_WEAPONS.every(
@@ -116,26 +116,26 @@ console.log('-- Start-Loadout --');
     ).join(',') || 'alle aus Truhen oder Spawns'
   );
 
-  // Eine abgelegte Pistole aufheben und danach Respawn
+  // Eine zweite Pistole aufheben und danach Respawn
   inventory.pickup('pistol', 0);
   check('Pistole aufgenommen', inventory.has('pistol') && inventory.activeSlot === 1);
   inventory.reset();
   check(
-    'Respawn: wieder nur die Spitzhacke',
-    inventory.slotIds().join(',') === 'pickaxe,,,,' && inventory.currentId === 'pickaxe',
+    'Respawn: wieder nur die Pistole',
+    inventory.slotIds().join(',') === 'pistol,,,,' && inventory.currentId === 'pistol',
     inventory.slotIds().join(',')
   );
 }
 
 // --- Aufsammeln bis zum Limit -------------------------------------------
 console.log('');
-console.log('-- Aufsammeln bis zum 4-Waffen-Limit --');
+console.log('-- Aufsammeln bis zum 5-Waffen-Limit --');
 {
   const inventory = new Inventory();
-  const first = inventory.pickup('pistol', 0);
-  const second = inventory.pickup('shotgun', 0);
-  const third = inventory.pickup('lmg', 0);
-  const fourth = inventory.pickup('sniper', 0);
+  const first = inventory.pickup('shotgun', 0);
+  const second = inventory.pickup('lmg', 0);
+  const third = inventory.pickup('sniper', 0);
+  const fourth = inventory.pickup('minigun', 0);
 
   check(
     'vier Waffen landen in Slot 2 bis 5',
@@ -144,14 +144,14 @@ console.log('-- Aufsammeln bis zum 4-Waffen-Limit --');
   );
   check('danach ist das Inventar voll', inventory.isFull() && inventory.freeSlots() === 0);
   check(
-    'die fuenfte Waffe wird abgelehnt',
+    'die naechste Waffe wird abgelehnt',
     inventory.pickup('rocket', 0).reason === 'voll',
     JSON.stringify(inventory.pickup('rocket', 0))
   );
   check('nichts wurde dabei ersetzt', !inventory.has('rocket'));
   check(
-    'vier Schusswaffen plus Spitzhacke belegen alle fuenf Slots',
-    inventory.slotIds().join(',') === 'pickaxe,pistol,shotgun,lmg,sniper',
+    'Pistole plus vier Waffen belegen alle fuenf Slots',
+    inventory.slotIds().join(',') === 'pistol,shotgun,lmg,sniper,minigun',
     inventory.slotIds().join(',')
   );
 }
@@ -163,19 +163,19 @@ console.log('-- Ablegen per [G] --');
   const inventory = new Inventory();
   const ctx = context();
 
-  // Die Spitzhacke ist ablegbar: danach ist die Hand leer und Slot 1 frei
-  const pickaxe = inventory.dropActive(0);
-  check('die Spitzhacke laesst sich ablegen', pickaxe?.id === 'pickaxe', JSON.stringify(pickaxe));
+  // Jede Waffe ist ablegbar: nach der Pistole ist die Hand leer
+  const pistol = inventory.dropActive(0);
+  check('die Pistole laesst sich ablegen', pistol?.id === 'pistol', JSON.stringify(pistol));
   check('danach ist Slot 1 leer', inventory.slotId(0) === null);
   check('ohne Waffe gibt es nichts mehr abzulegen', inventory.dropActive(0) === null);
   check('leere Hand schiesst nicht', inventory.tryFire(0, ctx) === false);
 
-  // Spitzhacke wieder aufheben (sie ist normale Beute) - danach wie gewohnt weiter
-  const pickaxeBack = inventory.pickup('pickaxe', 0);
+  // Pistole wieder aufheben - danach wie gewohnt weiter
+  const pistolBack = inventory.pickup('pistol', 0);
   check(
-    'die Spitzhacke laesst sich wieder aufheben',
-    pickaxeBack.ok && pickaxeBack.slot === 0,
-    JSON.stringify(pickaxeBack)
+    'die Pistole laesst sich wieder aufheben',
+    pistolBack.ok && pistolBack.slot === 0,
+    JSON.stringify(pistolBack)
   );
 
   inventory.pickup('lmg', 0);
@@ -189,8 +189,8 @@ console.log('-- Ablegen per [G] --');
   check('Magazin traegt den Rest mit', dropped?.ammo === 47, String(dropped?.ammo));
   check('Reserve traegt ihren Rest mit', dropped?.reserve === WEAPONS.lmg.reserveAmmo, String(dropped?.reserve));
   check('Slot ist danach leer', inventory.slotId(1) === null);
-  check('die Hand nimmt die Spitzhacke', inventory.currentId === 'pickaxe' && inventory.activeSlot === 0);
-  check('Maske faellt auf die Spitzhacke zurueck', inventory.mask === WEAPON_UNLOCK_BITS.pickaxe, String(inventory.mask));
+  check('die Hand nimmt die Pistole', inventory.currentId === 'pistol' && inventory.activeSlot === 0);
+  check('Maske faellt auf die Pistole zurueck', inventory.mask === WEAPON_UNLOCK_BITS.pistol, String(inventory.mask));
 
   // Die abgelegte Waffe kommt mit genau dieser Munition zurueck
   const back = inventory.pickup('lmg', 800, dropped!.ammo, dropped!.reserve);
@@ -345,4 +345,4 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-console.log('Start-Loadout, 4-Waffen-Limit, [G]-Drop und das MG sind sauber.');
+console.log('Start-Loadout, 5-Waffen-Limit, [G]-Drop und das MG sind sauber.');

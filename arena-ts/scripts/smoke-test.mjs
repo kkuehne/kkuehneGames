@@ -296,37 +296,27 @@ async function main() {
   check('Boden hat 240 HP', floorPiece?.hp === 240 && floorPiece?.maxHp === 240,
     floorPiece ? `${floorPiece.hp}/${floorPiece.maxHp}` : 'fehlt');
 
-  // Nahkampf gegen die Wand: 60 Schaden je Treffer, 300 HP -> 5 Schlaege
+  // Flammenwerfer gegen die Wand: 22 Strukturschaden je Feuerstoss.
   console.log('');
-  console.log('-- Spitzhacke beschaedigt Bauteile --');
+  console.log('-- Flammenwerfer beschaedigt Bauteile --');
 
-  // Nur die Spitzhacke macht Strukturschaden (60 pro Treffer, siehe
-  // shared/weapons/WeaponTypes.ts) - Schusswaffen haben structureDamage 0.
-  // Die Wand hat 300 HP, also 5 Treffer im Nahkampf (Strahl 2,6 m).
-  roomA.send('switch-weapon', { weaponId: 'pickaxe' });
-  await waitFor('Spitzhacke ist in der Hand',
-    () => roomA.state.players.get(roomA.sessionId).currentWeaponId === 'pickaxe', 2000);
+  roomA.send('switch-weapon', { weaponId: 'flamethrower' });
+  await waitFor('Flammenwerfer ist in der Hand',
+    () => roomA.state.players.get(roomA.sessionId).currentWeaponId === 'flamethrower', 2000);
 
   const wallDeadline = Date.now() + 14000;
   while (findWall(roomA.state) && Date.now() < wallDeadline) {
-    // Die Wand steht auf dem Gelaende (baseY); geschlagen wird auf ihrer
-    // Hoehe, sonst geht der Strahl ueber sie hinweg oder in den Hang.
     const wall = findWall(roomA.state);
     const aimY = (wall?.baseY ?? 0) + 1.2;
 
-    // Nur waagerecht versetzen: die Hoehe des Spielers bleibt, wie sie ist.
-    // Ein Sprung auf die Gelaendehoehe wuerde als Sturz zaehlen und den
-    // Schuetzen umbringen (Fallschaden), dann faellt der Schlag aus.
-    const me = roomA.state.players.get(roomA.sessionId);
-
-    // Zwei Meter vor der Wand stehen: Feld 2/0/-1 liegt rund 4 m vor dem Start
-    roomA.send('state', { x: 8, y: me.y, z: -2, ry: 0 });
+    // Der Kegel rechnet mit dem mitgeschickten Ursprung - so trifft er die
+    // Wand auch dann, wenn die Figur tiefer steht als das Gelaende des Feldes.
     roomA.send('shoot', { x: 8, y: aimY, z: -2, dx: 0, dy: 0, dz: -1 });
-    await sleep(480);
+    await sleep(110);
   }
 
   await waitFor('Wand verschwindet nach genug Treffern', () => !findWall(roomA.state), 6000);
-  check('Wand ist nach genug Spitzhacken-Treffern zerstoert', !findWall(roomA.state));
+  check('Wand ist nach genug Feuerstoessen zerstoert', !findWall(roomA.state));
   check('Boden bleibt stehen', collectBuildings(roomA.state).some((p) => p.type === 'floor'));
 
   // Zurueck auf die Pistole: die naechsten Pruefungen schiessen auf Spieler

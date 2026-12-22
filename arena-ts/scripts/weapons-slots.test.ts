@@ -1,13 +1,13 @@
 /**
  * Prueft das Waffen-Slotsystem und die Waffenverteilung ohne Server:
  *
- * - fuenf Slots (Slot 1 Spitzhacke), doppelte Waffen in zwei Slots
+ * - fuenf Slots (Slot 1 Pistole), doppelte Waffen in zwei Slots
  * - jede Waffe hat ihre eigene Munition
  * - volle Slots: nichts wird automatisch ersetzt
  * - hoechstens eine Waffe pro Lootkiste, keine Waffe an einer Waffen-Truhe
  * - feste Waffen-Spawns halten Abstand zueinander
  *
- * Start-Loadout (nur Spitzhacke), das 3-Waffen-Limit und das Ablegen per [G]
+ * Start-Loadout (Pistole), das 5-Waffen-Limit und das Ablegen per [G]
  * stehen in `pnpm test:loadout`.
  *
  * Aufruf: pnpm test:slots
@@ -52,9 +52,9 @@ console.log('-- Slots --');
 
   const inventory = new WeaponInventory();
   const start = inventory.slotIds();
-  check('Start: nur die Spitzhacke', start[0] === 'pickaxe' && start[1] === null, start.join(','));
+  check('Start: Slot 1 ist die Pistole', start[0] === 'pistol' && start[1] === null, start.join(','));
   check('Start: vier Slots bleiben frei', inventory.freeSlots() === 4, String(inventory.freeSlots()));
-  check('Start: Spitzhacke in der Hand', inventory.activeSlot === 0 && inventory.currentId === 'pickaxe');
+  check('Start: Pistole in der Hand', inventory.activeSlot === 0 && inventory.currentId === 'pistol');
 
   const first = inventory.pickup('sniper', 0);
   check('Waffe landet im ersten freien Slot', first.ok && first.slot === 1, JSON.stringify(first));
@@ -121,11 +121,11 @@ console.log('-- Slots --');
   // Loadout zuruecksetzen (Respawn)
   inventory.reset();
   check(
-    'Reset: nur die Spitzhacke, alle Waffen-Slots leer',
-    inventory.slotIds().join(',') === 'pickaxe,,,,',
+    'Reset: nur die Pistole, alle Waffen-Slots leer',
+    inventory.slotIds().join(',') === 'pistol,,,,',
     inventory.slotIds().join(',')
   );
-  check('Reset: Spitzhacke in der Hand', inventory.activeSlot === 0);
+  check('Reset: Pistole in der Hand', inventory.activeSlot === 0);
 }
 
 // --- Waffenverteilung auf der Karte --------------------------------------

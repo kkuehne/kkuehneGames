@@ -4,7 +4,7 @@ import { isWeaponId, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
 /**
  * Slot-Liste aus dem Schema lesen (leere Slots als `null`).
  *
- * Der Server haelt fuenf Slots; Index 0 startet mit der Spitzhacke. Was hier steht,
+ * Der Server haelt fuenf Slots; Index 0 startet mit der Pistole. Was hier steht,
  * zeigt das HUD - doppelte Waffen erscheinen als zwei Slots.
  *
  * Reine Lesefunktion ohne Spielzustand: HUD (GameApp), Waffen-Ansicht

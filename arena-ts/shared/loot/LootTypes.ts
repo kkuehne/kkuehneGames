@@ -75,12 +75,12 @@ export const WEAPON_UNLOCK_BITS: Readonly<Record<WeaponId, number>> = {
 };
 
 /**
- * Beim Spawn frei: nur die Spitzhacke.
+ * Beim Spawn frei: die Pistole.
  *
- * Jede Schusswaffe (auch Pistole und Schrotflinte) kommt aus Truhen, festen
- * Waffen-Spawns oder von besiegten Gegnern.
+ * Die Spitzhacke ist nicht mehr im Spiel; jede weitere Waffe kommt aus Truhen,
+ * festen Waffen-Spawns oder von besiegten Gegnern.
  */
-export const STARTER_WEAPON_MASK = WEAPON_UNLOCK_BITS.pickaxe;
+export const STARTER_WEAPON_MASK = WEAPON_UNLOCK_BITS.pistol;
 
 /** Alles frei (Bots und Testfaelle). */
 export const ALL_WEAPON_MASK = 511;
@@ -96,10 +96,8 @@ export function unlockWeapon(mask: number, id: WeaponId): number {
 /**
  * Waffen, die aus Truhen kommen koennen.
  *
- * Bewusst **alle** Schusswaffen: seit dem Start mit nur der Spitzhacke ist die
- * Truhe der Hauptweg zu einer Waffe. Pistole und Schrotflinte bleiben haeufig
- * (jede Truhe wuerfelt), die dicken Waffen sind seltener zu finden, weil sie
- * zusaetzlich an festen Spawns stehen.
+ * Bewusst **alle** Schusswaffen: die Pistole ist Startwaffe, weitere Exemplare
+ * und die dicken Waffen kommen aber aus Truhen und festen Spawns.
  */
 export type ChestWeaponId = Exclude<WeaponId, 'pickaxe'>;
 

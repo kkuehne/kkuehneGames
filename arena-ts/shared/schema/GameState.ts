@@ -71,8 +71,8 @@ export class Barrel extends Schema {
 /**
  * Ein Waffen-Slot des Spielers.
  *
- * Slot 0 startet mit der Spitzhacke, die Slots 1-4 nehmen Waffen auf; auch die
- * Spitzhacke ist ablegbar.
+ * Fuenf Slots fuer Schusswaffen. Slot 0 startet mit der Pistole, die Slots 1-4
+ * nehmen gefundene Waffen auf.
  * Dieselbe Waffe darf mehrfach liegen (zwei Schrotflinten mit eigener
  * Munition) - der Slot ist die Identitaet, nicht die Waffenart.
  * `weaponId === ''` heisst: Slot leer.
@@ -167,17 +167,17 @@ export class Player extends Schema {
 
   // --- Waffen -----------------------------------------------------------
   /**
-   * Vier Waffen-Slots (`WEAPON_SLOT_COUNT`): 0 = Spitzhacke, 1-3 Waffen.
+   * Fuenf Waffen-Slots (`WEAPON_SLOT_COUNT`): Slot 0 startet mit der Pistole.
    * Doppelte Waffen sind erlaubt - jede hat ihre eigene Munition.
    */
   @type([WeaponSlot]) weapons = new ArraySchema<WeaponSlot>();
   /** Index des aktiven Slots (0-3) */
   @type('number') activeSlot: number = 0;
-  /** Aktive Waffe (Slot 1 = Spitzhacke) */
-  @type('string') currentWeaponId: string = 'pickaxe';
+  /** Aktive Waffe (Slot 1 = Pistole) */
+  @type('string') currentWeaponId: string = 'pistol';
   /** Schüsse im Magazin der aktiven Waffe */
   @type('number') ammo: number = 1;
-  /** Reservemunition der aktiven Schusswaffe (Spitzhacke: 0) */
+  /** Reservemunition der aktiven Schusswaffe */
   @type('number') reserveAmmo: number = 0;
   /** Wird gerade nachgeladen? */
   @type('boolean') isReloading: boolean = false;
@@ -202,8 +202,8 @@ export class Player extends Schema {
   @type('number') shield: number = 0;
   @type('number') maxShield: number = 100;
   /** Freigeschaltete Waffen als Bitfeld (siehe LootTypes) */
-  /** Beim Spawn nur die Spitzhacke (Bit 64) - Schusswaffen kommen aus Loot */
-  @type('number') weaponMask: number = 64;
+  /** Beim Spawn die Pistole (Bit 1) - weitere Waffen kommen aus Loot */
+  @type('number') weaponMask: number = 1;
 }
 
 /** Ein Loot-Item in der Welt (Tropfen aus Truhen oder feste Spawns). */

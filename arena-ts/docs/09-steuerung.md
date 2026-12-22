@@ -17,9 +17,9 @@ Tastenbelegung und der Wechsel zwischen Ego- und Aussenansicht.
 | **Rechtsklick** | Bauvorschau; baut beim **Loslassen** ein Teil (nach Mausrad-Drehung gar nicht) |
 | **Rechtsklick + Mausrad** | Wand → Boden → Rampe live in der Vorschau; Loslassen baut das neue Teil |
 | **Mittlere Maustaste (Mausrad-Klick) halten** | Turbo-Bau: sofort, dann alle 85 ms |
-| **1 - 5** | Waffen-Slot 1 (Spitzhacke) bis 5 — **während der Bau-Vorschau** wählen 1/2/3 Wand · Boden · Rampe |
+| **1 - 5** | Waffen-Slot 1 (Pistole) bis 5 — **während der Bau-Vorschau** wählen 1/2/3 Wand · Boden · Rampe |
 | **Mausrad** | Waffe durchschalten (mit rechter Maustaste: Bauteil) |
-| **G** | Waffe in der Hand ablegen - auch die Spitzhacke (bleibt mit ihrer Munition vor dir liegen) |
+| **G** | Waffe in der Hand ablegen (bleibt mit ihrer Munition vor dir liegen) |
 | **E** | Truhe oeffnen · Waffe am Boden tauschen, wenn alle Slots voll sind |
 | **R** | nachladen |
 | **Shift** | Sprint – 1,45× Tempo, solange man läuft |

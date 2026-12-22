@@ -2,7 +2,7 @@ import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
 
 /** Ein Slot der Waffenleiste (1-5) im HUD. */
 export interface WeaponSlotInfo {
-  /** Waffen in den Slots; `null` = leer. Index 0 ist die Spitzhacke. */
+  /** Waffen in den Slots; `null` = leer. Index 0 ist die Pistole. */
   slots: Array<WeaponId | null>;
   /** Index des aktiven Slots */
   activeSlot: number;

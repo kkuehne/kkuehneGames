@@ -132,7 +132,7 @@ Geometrie liegt bei den Buildern:
 
 | Datei | Aufgabe |
 | --- | --- |
-| `weapons/mesh/SidearmMeshBuilder.ts` | Spitzhacke, Pistole, Schrotflinte, Blaster |
+| `weapons/mesh/SidearmMeshBuilder.ts` | Pistole, Schrotflinte, Blaster (Altmodell Spitzhacke bleibt fuer den Fallback) |
 | `weapons/mesh/SniperMeshBuilder.ts` | Praezisionsgewehr |
 | `weapons/mesh/LmgMeshBuilder.ts` | Maschinengewehr mit Gurt und Zweibein |
 | `weapons/mesh/FlamethrowerMeshBuilder.ts` | Flammenwerfer mit Schlauch, Gasflasche und Pilotflamme |
@@ -248,10 +248,10 @@ Alle Testbefehle (deterministisch und live) stehen in [docs/18-tests.md](docs/18
   Brusthoehe. Die Sniper macht dann 105 statt 65 Schaden.
 - **Ausdauer 0-100**: Sprinten (-18/s) und schwere Waffen im Stehen kosten;
   liegend/aufgelegt regeneriert sie mit 22/s. Unter 15 % kein Sprint.
-- Start nur mit der **Spitzhacke**; Pistole, Schrotflinte und alles andere kommt aus
-  Truhen (zufaellig gewuerfelt) oder von besiegten Gegnern.
-- Fuenf Waffen-Slots: Slot 1 startet mit der Spitzhacke, Slots 2-5 nehmen Waffen
-  auf. **Alles** ist ablegbar (auch die Spitzhacke): **[G]** wirft die Waffe in der
+- Start mit der **Pistole**; Schrotflinte, Blaster und alles andere kommt aus
+  Truhen oder von besiegten Gegnern.
+- Fuenf Waffen-Slots: Slot 1 startet mit der Pistole, Slots 2-5 nehmen Waffen
+  auf. **Alles** ist ablegbar: **[G]** wirft die Waffe in der
   Hand vor dich, **[E]** tauscht sie an einer Bodenwaffe.
 - Bots sind normale Spieler im Schema: gleiche HP, gleiche Waffen, gleiche Regeln.
 - **Q** ist der Spezialangriff des Charakters: Luftschlag (Ranger),

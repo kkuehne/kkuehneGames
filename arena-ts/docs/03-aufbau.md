@@ -18,7 +18,7 @@ arena-ts/
 │   ├── terrain/TerrainGenerator.ts  65 x 65-Hoehenkarte: Huegel, Senken, Plateaus
 │   ├── terrain/FoliageGenerator.ts  Baeume, Felsen und Gras aus dem Seed
 │   ├── schema/GameState.ts     Colyseus-Schema: GameState, Player, Projectile
-│   ├── weapons/WeaponTypes.ts  WeaponStats + WEAPONS (pickaxe bis rocket, inkl. lmg)
+│   ├── weapons/WeaponTypes.ts  WeaponStats + WEAPONS (pistol bis rocket, inkl. lmg)
 │   ├── building/BuildingConfig.ts  Raster, Bauteil-Typen, Einrasten
 │   ├── building/BuildingMath.ts    begehbare Flaechen, Wandkollision, Treffer
 │   ├── building/BuildSnapping.ts   3D-Blickpunkt, Hoch-/Runter-Snapping

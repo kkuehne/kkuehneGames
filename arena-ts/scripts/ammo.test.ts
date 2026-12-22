@@ -2,8 +2,8 @@
 /**
  * Prueft das Munitionssystem deterministisch:
  * - Magazin + Reserve, Nachladen nur mit Reserve
- * - Trockenklick und Auto-Fallback (andere Waffe oder Spitzhacke)
- * - Spitzhacken-Werte (unendlich, 35/60 Schaden, 2,6 m)
+ * - Trockenklick und Auto-Fallback (andere Waffe)
+ * - Startwaffe Pistole (12 Schuss, Nachladen aus der Reserve)
  * - kleines Munitionspaket nach einer Elimination
  *
  * Aufruf: pnpm test:ammo
@@ -35,32 +35,25 @@ function context(onSpawn?: () => void): Omit<FireContext, 'weaponId'> {
   };
 }
 
-// --- Spitzhacke ---------------------------------------------------------
+// --- Startwaffe Pistole -------------------------------------------------
 {
-  const pickaxe = WEAPONS.pickaxe;
-  check('Spitzhacke ist Slot 1', WEAPON_ORDER[0] === 'pickaxe', WEAPON_ORDER[0]);
-  check('Spitzhacke ist Nahkampf mit 2,6 m', pickaxe.melee && pickaxe.meleeRange === 2.6);
-  check('Spitzhacke macht 35 Spielerschaden', pickaxe.damage === 35, String(pickaxe.damage));
-  check('Spitzhacke macht 60 Strukturschaden', pickaxe.structureDamage === 60, String(pickaxe.structureDamage));
-  check('Spitzhacke hat unendlich Munition', pickaxe.infiniteAmmo === true);
+  check('Pistole ist Slot 1', WEAPON_ORDER[0] === 'pistol', WEAPON_ORDER[0]);
+  check('Pistole ist keine Nahkampfwaffe', WEAPONS.pistol.melee === false);
 
   const inventory = new WeaponInventory();
-  let swings = 0;
-  let now = 0;
-  for (let index = 0; index < 10; index += 1) {
-    if (inventory.tryFire(now, context())) swings += 1;
-    now += 500;
-  }
+  check('Start: Pistole in der Hand', inventory.currentId === 'pistol', inventory.currentId);
+  check('Start: volles Magazin', inventory.ammo === 12 && inventory.reserve === 60,
+    `${inventory.ammo}/${inventory.reserve}`);
 
-  check('Spitzhacke schwingt ohne Munition', swings === 10, String(swings));
-  check('Spitzhacke behaelt unendlich', inventory.ammo === 1 && inventory.reserve === 0);
-  check('Spitzhacke laesst sich nicht nachladen', inventory.reload(now) === false);
+  const fired = inventory.tryFire(0, context());
+  check('Pistole schiesst sofort', fired === true);
+  check('Pistole zieht eine Patrone', inventory.ammo === 11, String(inventory.ammo));
 }
 
 // --- Magazin und Reserve -------------------------------------------------
 {
   const inventory = new WeaponInventory();
-  // Start ist nur die Spitzhacke - fuer den Munitionstest Pistole dazu
+  // Start ist die Pistole - fuer den Munitionstest Schrotflinte dazu
   inventory.setLoadout(['pistol', 'shotgun']);
   inventory.switchTo('pistol', 0);
   const ctx = context();
@@ -83,7 +76,7 @@ function context(onSpawn?: () => void): Omit<FireContext, 'weaponId'> {
 // --- Leere Waffe, Trockenklick und Fallback -----------------------------
 {
   const inventory = new WeaponInventory();
-  // Nur die Pistole im Gepaeck: dann bleibt als Fallback die Spitzhacke
+  // Nur die Pistole im Gepaeck: danach bleibt der leere Slot als Fallback
   inventory.setLoadout(['pistol']);
   inventory.switchTo('pistol', 0);
   const ctx = context();
@@ -108,8 +101,8 @@ function context(onSpawn?: () => void): Omit<FireContext, 'weaponId'> {
   check('Nachladen ohne Reserve wird verhindert', inventory.reload(now) === false);
 
   const fallback = inventory.fallbackSlot();
-  check('Fallback mit leerer Pistole ist die Spitzhacke',
-    fallback === 0 && inventory.slotId(0) === 'pickaxe',
+  check('Fallback mit leerer Pistole ist der eigene Slot',
+    fallback === 0 && inventory.slotId(0) === 'pistol',
     `Slot ${fallback}`);
 
   const starter = new WeaponInventory();

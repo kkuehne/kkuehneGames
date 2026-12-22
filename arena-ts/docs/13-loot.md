@@ -37,7 +37,7 @@ im selben Tick einzusammeln.
 **Schild**: `Player.shield` (max 100) fängt Schaden zuerst ab; erst der Rest
 geht an die Lebenspunkte. Der Schild startet bei 0, Loot füllt ihn.
 
-**Waffen**: Beim Spawn und nach jedem Tod gibt es **nur die Spitzhacke**
+**Waffen**: Beim Spawn und nach jedem Tod gibt es **nur die Pistole**
 (`weaponMask` Bit 64). Jede Schusswaffe kommt aus einer Truhe (dort liegt
 höchstens eine, zufällig gewürfelt) oder von einem besiegten Gegner: der lässt
 seine Waffe in der Hand mit Restmunition fallen. Der Server lehnt gesperrte
