@@ -4,6 +4,7 @@ import {
   BACKPACKS,
   BACKPACK_IDS,
   DEFAULT_SKIN_CONFIG,
+  SKILLS,
   SKINS,
   SKIN_IDS,
   normalizeSkinConfig,
@@ -624,7 +625,17 @@ export class JoinOverlay {
       const role = document.createElement('span');
       role.textContent = skin.role;
 
-      button.append(name, role);
+      // Spezialangriff auf der Karte: Name + ein Satz Wirkung (Q)
+      const skill = SKILLS[skin.skill];
+      const skillLine = document.createElement('em');
+      skillLine.className = 'look-skill';
+      skillLine.textContent = `${skill.key} · ${skill.label}`;
+      const skillNote = document.createElement('span');
+      skillNote.className = 'look-skill-note';
+      skillNote.textContent = skill.description;
+      button.title = `${skin.tagline}\n${skill.label} (${skill.key}): ${skill.description}`;
+
+      button.append(name, role, skillLine, skillNote);
       button.addEventListener('click', () => {
         this.skinId = id;
         this.refresh();

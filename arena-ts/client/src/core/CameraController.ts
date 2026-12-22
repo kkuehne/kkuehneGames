@@ -17,6 +17,9 @@ import { WeaponFeel } from '../weapons/WeaponFeel.ts';
  *   wie eine Druckwelle.
  * - **FOV-Punch**: bei Shotgun, Sniper und Rakete zuckt das Sichtfeld kurz
  *   auf und faellt innerhalb von ~90 ms zurueck.
+ * - **Quake**: ein anhaltendes Beben (Sekunden statt Millisekunden) fuer
+ *   Bodenschlag und Luftschlag. Es klingt waehrend der Dauer ab und addiert
+ *   sich auf den Trauma-Shake - so wirkt der Panzer wie ein echtes Erdbeben.
  *
  * Der Rueckstoss selbst (Blick nach oben) kommt weiterhin aus `WeaponFeel`.
  */
@@ -67,6 +70,10 @@ export class CameraController {
   private readonly feel = new WeaponFeel();
 
   private trauma = 0;
+  /** Anhaltendes Beben 0..1 (Bodenschlag, Luftschlag) */
+  private quake = 0;
+  private quakeRemaining = 0;
+  private quakeDuration = 0;
   private fovPunch = 0;
   private fovPunchRemaining = 0;
   private currentFov: number;
@@ -108,9 +115,31 @@ export class CameraController {
     }
   }
 
+  /** Zusaetzlicher Shake von aussen (Spezialangriffe, Treffer). */
+  public addShake(amount: number): void {
+    this.addTrauma(Math.max(0, amount));
+  }
+
+  /**
+   * Anhaltendes Erdbeben (Bodenschlag, Luftschlag).
+   *
+   * `intensity` 0..1, `seconds` die Dauer. Waehrend der Dauer klingt der Wert
+   * linear ab; danach bleibt nur der normale Trauma-Shake.
+   */
+  public quakeCamera(intensity: number, seconds: number): void {
+    const strength = Math.max(0, Math.min(1, intensity));
+    if (strength <= 0 || seconds <= 0) return;
+    this.quake = Math.max(this.quake, strength);
+    this.quakeRemaining = Math.max(this.quakeRemaining, seconds);
+    this.quakeDuration = Math.max(this.quakeDuration, seconds);
+  }
+
   public reset(): void {
     this.feel.reset();
     this.trauma = 0;
+    this.quake = 0;
+    this.quakeRemaining = 0;
+    this.quakeDuration = 0;
     this.fovPunch = 0;
     this.fovPunchRemaining = 0;
   }
@@ -178,9 +207,21 @@ export class CameraController {
   }
 
   private applyShake(delta: number): void {
-    if (this.trauma <= 0) return;
+    // Erdbeben zuerst abbauen: es laeuft auch, wenn kein Trauma mehr steht
+    let quakeAmount = 0;
+    if (this.quake > 0 && this.quakeDuration > 0) {
+      this.quakeRemaining = Math.max(0, this.quakeRemaining - delta);
+      const ratio = this.quakeRemaining / this.quakeDuration;
+      quakeAmount = this.quake * ratio * ratio;
+      if (this.quakeRemaining <= 0) {
+        this.quake = 0;
+        this.quakeDuration = 0;
+      }
+    }
 
-    const amplitude = this.trauma * this.trauma;
+    if (this.trauma <= 0 && quakeAmount <= 0) return;
+
+    const amplitude = this.trauma * this.trauma + quakeAmount * 0.55;
     const time = this.time;
 
     // Drei gegeneinander laufende Sinusse wirken wie weiches Rauschen

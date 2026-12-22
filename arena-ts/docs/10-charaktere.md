@@ -170,6 +170,65 @@ pnpm test:backpack        # Tabelle, Multiplikatoren, Fallschaden, Motor, Cooldo
 pnpm test:backpack-live   # eigener Server: Paketwurf, Aufheben, Sturz, Gleiter, Sani
 ```
 
+## Spezialangriffe (Taste Q)
+
+Jeder Charakter hat **einen** aktiven Spezialangriff auf **Q**. Die Werte
+stehen in `shared/customization/SkinConfig.ts` (`SKILLS`), damit Server
+(Schaden, Radius, Abklingzeit) und Client (HUD, Effekte, Sound) dieselbe
+Tabelle lesen. Nur IDs wandern durchs Netz.
+
+| Charakter | Angriff | Cooldown | Wirkung |
+| --- | --- | --- | --- |
+| **Ranger** | Taktik-Luftschlag | 22 s | Bodenpunkt bis 35 m markieren (0,8 s); danach 3 Mikro-Raketen, je 30 DMG im 4-m-Radius, Rueckstoss |
+| **Cyber** | Neon-Shuriken-Faecher | 16 s | Ninja-Ausfallschritt, 3 Wurfsterne (88 m/s) im engen Faecher, je 30 DMG, durchschlagen eine Holzwand |
+| **Heavy** | Seismischer Bodenschlag | 22 s | Schockwelle 8 m: 55 DMG, schleudert Gegner hoch und weg, 180 Strukturschaden an Waenden (Boeden/Rampen 90) |
+| **Scout** | EMP-Laserstrahl | 20 s | sofortiger, piercender Strahl 40 m: 50 DMG, **doppelt** gegen Schild/Ruestung (100), Treffer 4 s fuer das Team markiert |
+
+### Server
+
+`server/src/skills/CharacterSkillSystem.ts` haelt die Logik ohne Colyseus und
+Rapier: Abklingzeit pruefen (`checkSkill`), Zielpunkt auf die Reichweite
+klemmen (`aimTargetPoint`), Faecherrichtungen (`fanDirections`), Ziele im
+Radius mit Freundschutz (`filterSkillTargets`) und die Vorwarnzeit des
+Luftschlags. Der `GameRoom` setzt `characterSkillCooldownUntil` im Schema,
+wendet Schaden an und schickt **ein** Ereignis:
+
+```
+character_skill_fx { type, stage, skinId, byId, team, x/y/z, tx/ty/tz,
+                     radius, impulse, warningMs, impactIndex?, hits[], rays?, pieces? }
+```
+
+`stage` ist `warn` (Markierung), `cast` (Wurf), `impact` (Einschlag),
+`beam` (Laser) oder `hit` (Shuriken-Treffer). `hits[]` traegt Name, Ort,
+Schaden, HP, Schild und die Marker-Zeit. Der Luftschlag laeuft ueber eine
+Warteschlange im Tick - kein `setTimeout`, damit ein Runden-Reset keine
+Raketen in die alte Welt feuert. Schaden ignoriert Freundschutz genauso wie
+Kugeln (`isFriendlyFire`).
+
+### Client
+
+- `VfxManager` baut die Effekte: pulsierender Zielkreis mit Fadenkreuz und
+  Leitstrahl plus drei herabstuermende Raketen, Schockwellen-Torus mit
+  Gesteinsbrocken, Neon-Wurfsterne (eigene Projektile mit zwei Lichtbaendern),
+  EMP-Strahl mit Blitz-Helix und knisternder Kugel. Alles laeuft ueber
+  `addTimed` und wird automatisch aufgeraeumt; Lichtblitze kommen aus dem
+  vorhandenen `PointLight`-Pool.
+- `CameraController.addShake` und `quakeCamera` liefern abgestufte Wucht:
+  Trauma-Shake plus anhaltendes Erdbeben, beides nach Entfernung skaliert.
+- `AudioManager` synthetisiert je Angriff ein mehrschichtiges Design
+  (Beep-Lock + Raketenheulen + Sub-Bass, Sching + Whooshes + Funken,
+  Auflade-Brummen + Donner + Grollen, Kondensator-Fiepen + Ionen-Knall) mit
+  3D-Distanz-Abschwaechung.
+- Das HUD zeigt unten rechts neben dem Rucksack das **[Q]-Widget** mit Icon,
+  Name, Beschreibung und Live-Balken; ist der Angriff bereit, pulsiert es und
+  der Client spielt einen Klick-Sound. Die Charakter-Karten im Startmenue
+  nennen `Q · <Name>` und die Wirkung im Tooltip.
+
+```bash
+pnpm test:skill        # Tabelle, Abklingzeit, Zielpunkt, Radius, Freundschutz
+pnpm test:skill-live   # eigener Server (2605): alle vier Angriffe, 55 DMG, Freundschutz
+```
+
 ## Liege-Pose und Kapsel
 
 Mit **C** wechselt die Figur in die Liege-Stellung. Der `CharacterAnimator` kippt den Koerper um die Fuesse nach vorn, hebt den Kopf und dreht die Waffe gegen, damit der Lauf waagerecht bleibt; die Ueberblendung ist weich, damit Hinlegen und Aufstehen nicht springen. Die Rapier-Kapsel wird im Liegen auf **1,0 m** verkuerzt (`PhysicsWorld.setCharacterHeight`) und die Kamera sinkt auf **0,45 m**. In dieser Haltung tarnt hohes Gras vollstaendig - auch die Figur selbst, nicht nur Namensschild und Lebensbalken.

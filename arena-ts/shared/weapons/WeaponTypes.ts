@@ -17,9 +17,20 @@ export type WeaponId =
   | 'rocket';
 
 /** Aussehen und Flugverhalten eines Projektils im Client. */
-export type ProjectileKind = 'bullet' | 'pellet' | 'plasma' | 'tracer' | 'rocket';
+/**
+ * `shuriken` gehoert keinem Waffen-Loot: der Neon-Wurfstern ist der
+ * Spezialangriff des Cyber (Taste Q) und traegt keine Munition.
+ */
+export type ProjectileKind = 'bullet' | 'pellet' | 'plasma' | 'tracer' | 'rocket' | 'shuriken';
 
-const PROJECTILE_KINDS: readonly ProjectileKind[] = ['bullet', 'pellet', 'plasma', 'tracer', 'rocket'];
+const PROJECTILE_KINDS: readonly ProjectileKind[] = [
+  'bullet',
+  'pellet',
+  'plasma',
+  'tracer',
+  'rocket',
+  'shuriken',
+];
 
 export function isProjectileKind(value: unknown): value is ProjectileKind {
   return typeof value === 'string' && (PROJECTILE_KINDS as readonly string[]).includes(value);

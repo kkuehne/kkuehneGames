@@ -86,6 +86,21 @@ const MAX_CASINGS = 48;
 /** Lebensdauer einer Huelse in Sekunden */
 const CASING_LIFETIME = 1.2;
 
+/**
+ * Ein Effekt mit eigener Lebenszeit.
+ *
+ * Spezialangriffe brauchen keine Physik und keine Kollision - nur eine
+ * Gruppe, eine Dauer und eine Funktion, die pro Frame damit rechnet. Alles
+ * wird beim Ablauf automatisch aus Szene und Speicher geraeumt.
+ */
+interface TimedEffect {
+  group: THREE.Group;
+  age: number;
+  life: number;
+  tick: (group: THREE.Group, progress: number, delta: number) => void;
+  onDone?: () => void;
+}
+
 export class VfxManager {
   private readonly decals: Decal[] = [];
   private readonly debris: Debris[] = [];
@@ -95,6 +110,8 @@ export class VfxManager {
   private readonly beams = new Set<RibbonTrail>();
   private readonly flashLights: FlashLight[] = [];
   private readonly teamPacks = new Map<string, TeamPackView>();
+  /** Laufende Spezialangriff-Effekte (Markierung, Raketen, Strahl, Schockwelle) */
+  private readonly timed: TimedEffect[] = [];
   private packTime = 0;
   /** Geometrie und Material der Huelsen werden geteilt, nicht je Schuss neu */
   private casingGeometry: THREE.CylinderGeometry | null = null;
@@ -500,6 +517,7 @@ export class VfxManager {
     this.updatePuffs(delta);
     this.updateBlasts(delta);
     this.updateFlashLights(delta);
+    this.updateTimed(delta);
 
     for (const beam of [...this.beams]) {
       if (beam.update(delta)) continue;
@@ -678,6 +696,644 @@ export class VfxManager {
     });
   }
 
+  // --- Spezialangriffe (Taste Q) ------------------------------------------
+
+  /** Effekt mit Lebenszeit anmelden (Szene, Tick, Aufraeumen). */
+  private addTimed(
+    group: THREE.Group,
+    life: number,
+    tick: (group: THREE.Group, progress: number, delta: number) => void,
+    onDone?: () => void
+  ): void {
+    this.scene.add(group);
+    this.timed.push({ group, age: 0, life: Math.max(0.05, life), tick, onDone });
+  }
+
+  private updateTimed(delta: number): void {
+    for (let index = this.timed.length - 1; index >= 0; index -= 1) {
+      const effect = this.timed[index]!;
+      effect.age += delta;
+      const progress = Math.min(1, effect.age / effect.life);
+      effect.tick(effect.group, progress, delta);
+      if (progress < 1) continue;
+
+      this.disposeGroup(effect.group);
+      effect.onDone?.();
+      this.timed.splice(index, 1);
+    }
+  }
+
+  /** Gluehende Splitter (Funkenregen) mit Schwerkraft und Drall. */
+  private spawnSparks(
+    point: THREE.Vector3,
+    color: number,
+    count: number,
+    speed: number,
+    spread = 1
+  ): void {
+    for (let index = 0; index < count; index += 1) {
+      const size = 0.03 + Math.random() * 0.05;
+      const material = new THREE.MeshBasicMaterial({
+        // HDR: Funken sollen im Bloom kurz aufblitzen
+        color: new THREE.Color(color).multiplyScalar(2.4),
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const geometry = new THREE.BoxGeometry(size, size, size * 2.2);
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.copy(point);
+
+      this.scene.add(mesh);
+      this.debris.push({
+        mesh,
+        velocity: new THREE.Vector3(
+          (Math.random() - 0.5) * speed * spread,
+          Math.random() * speed * 0.9 + 1,
+          (Math.random() - 0.5) * speed * spread
+        ),
+        spin: new THREE.Vector3(
+          (Math.random() - 0.5) * 20,
+          (Math.random() - 0.5) * 20,
+          (Math.random() - 0.5) * 20
+        ),
+        life: 0,
+        maxLife: 0.28 + Math.random() * 0.4,
+      });
+    }
+  }
+
+  /** Hochgeschleuderte Erd- und Steinbrocken (Bodenschlag). */
+  private spawnRocks(point: THREE.Vector3, radius: number, count: number): void {
+    for (let index = 0; index < count; index += 1) {
+      const size = 0.1 + Math.random() * 0.22;
+      const material = new THREE.MeshStandardMaterial({
+        color: index % 3 === 0 ? 0x6b5a44 : 0x4a443c,
+        roughness: 0.95,
+        metalness: 0.1,
+      });
+      const geometry = new THREE.DodecahedronGeometry(size, 0);
+      const mesh = new THREE.Mesh(geometry, material);
+
+      const angle = Math.random() * Math.PI * 2;
+      // Nicht im Zentrum: sonst steht der Werfer in seinem eigenen Geröll
+      const ring = radius * (0.4 + Math.random() * 0.55);
+      mesh.position.set(
+        point.x + Math.cos(angle) * ring,
+        point.y + 0.2 + Math.random() * 0.4,
+        point.z + Math.sin(angle) * ring
+      );
+
+      this.scene.add(mesh);
+      this.debris.push({
+        mesh,
+        velocity: new THREE.Vector3(
+          Math.cos(angle) * (3 + Math.random() * 5),
+          5 + Math.random() * 5,
+          Math.sin(angle) * (3 + Math.random() * 5)
+        ),
+        spin: new THREE.Vector3(
+          (Math.random() - 0.5) * 9,
+          (Math.random() - 0.5) * 9,
+          (Math.random() - 0.5) * 9
+        ),
+        life: 0,
+        maxLife: 1.2 + Math.random() * 0.9,
+      });
+    }
+  }
+
+  /** Aufwirbelnde Staubwolken am Boden. */
+  private spawnDustCloud(point: THREE.Vector3, radius: number, count: number, color = 0x9c8f7c): void {
+    for (let index = 0; index < count; index += 1) {
+      const angle = Math.random() * Math.PI * 2;
+      const ring = radius * (0.3 + Math.random() * 0.55);
+      const material = new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.2,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.35, 10, 10), material);
+      mesh.position.set(
+        point.x + Math.cos(angle) * ring,
+        point.y + 0.2 + Math.random() * 0.6,
+        point.z + Math.sin(angle) * ring
+      );
+
+      this.scene.add(mesh);
+      this.puffs.push({
+        mesh,
+        material,
+        velocity: new THREE.Vector3(
+          Math.cos(angle) * (1.2 + Math.random() * 2.2),
+          1.1 + Math.random() * 1.4,
+          Math.sin(angle) * (1.2 + Math.random() * 2.2)
+        ),
+        life: 0,
+        maxLife: 1 + Math.random() * 0.7,
+        grow: 2.2 + Math.random() * 1.1,
+        baseOpacity: 0.2,
+      });
+    }
+  }
+
+  /**
+   * Ranger: pulsierende Bodenmarkierung mit Fadenkreuz und Leitstrahl.
+   *
+   * `warningSeconds` ist die echte Vorwarnzeit des Servers - Markierung und
+   * herabstuermende Raketen haengen daran, nicht an einer Client-Schaetzung.
+   */
+  public airStrikeWarning(point: THREE.Vector3, radius: number, warningSeconds: number): void {
+    const group = new THREE.Group();
+    group.position.set(point.x, point.y + 0.06, point.z);
+
+    const ringMaterial = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xff5a24).multiplyScalar(2.1),
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(radius * 0.86, radius, 64), ringMaterial);
+    ring.rotation.x = -Math.PI / 2;
+    group.add(ring);
+
+    const outerMaterial = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xffb066).multiplyScalar(1.4),
+      transparent: true,
+      opacity: 0.5,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const outer = new THREE.Mesh(new THREE.RingGeometry(radius * 1.08, radius * 1.16, 64), outerMaterial);
+    outer.rotation.x = -Math.PI / 2;
+    group.add(outer);
+
+    const crossMaterial = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xff7a2a).multiplyScalar(1.8),
+      transparent: true,
+      opacity: 0.7,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const cross = new THREE.Group();
+    const barA = new THREE.Mesh(new THREE.BoxGeometry(radius * 1.9, 0.02, 0.12), crossMaterial);
+    const barB = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, radius * 1.9), crossMaterial);
+    const center = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.5, 24), crossMaterial);
+    center.rotation.x = -Math.PI / 2;
+    center.position.y = 0.01;
+    cross.add(barA, barB, center);
+    group.add(cross);
+
+    // Leitstrahl vom Himmel auf den markierten Punkt
+    const beamMaterial = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xff8a3d).multiplyScalar(1.1),
+      transparent: true,
+      opacity: 0.24,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.34, 44, 8, 1, true), beamMaterial);
+    beam.position.y = 22;
+    group.add(beam);
+
+    this.addTimed(
+      group,
+      warningSeconds,
+      (_group, progress, delta) => {
+        const pulse = 0.55 + 0.45 * Math.abs(Math.sin(progress * Math.PI * 5));
+        ringMaterial.opacity = 0.85 * pulse * (1 - progress * 0.25);
+        outerMaterial.opacity = 0.5 * (1 - progress);
+        crossMaterial.opacity = 0.7 * pulse;
+        beamMaterial.opacity = 0.24 * (0.5 + 0.5 * pulse);
+
+        cross.rotation.y += delta * 2.6;
+        const tighten = 1 - progress * 0.12;
+        ring.scale.setScalar(tighten + Math.sin(progress * Math.PI * 6) * 0.03);
+        outer.scale.setScalar(1 + progress * 0.5);
+      }
+    );
+
+    this.airStrikeRockets(point, radius, warningSeconds);
+  }
+
+  /** Drei Raketen, die waehrend der Vorwarnzeit steil vom Himmel fallen. */
+  private airStrikeRockets(point: THREE.Vector3, radius: number, warningSeconds: number): void {
+    const count = 3;
+    const travel = 0.42;
+
+    for (let index = 0; index < count; index += 1) {
+      const delay = Math.max(0.08, warningSeconds - travel * 1.2 + index * 0.13);
+      const angle = (Math.PI * 2 * index) / count;
+      const target = new THREE.Vector3(
+        point.x + Math.cos(angle) * Math.min(1.4, radius * 0.35),
+        point.y,
+        point.z + Math.sin(angle) * Math.min(1.4, radius * 0.35)
+      );
+      const from = target.clone().add(
+        new THREE.Vector3(1.4 + index * 0.5, 38 + index * 2, 0.9 - index * 0.7)
+      );
+
+      const group = new THREE.Group();
+      const bodyMaterial = new THREE.MeshStandardMaterial({
+        color: 0x3a3f47,
+        metalness: 0.8,
+        roughness: 0.35,
+        emissive: 0x180a04,
+        emissiveIntensity: 1,
+      });
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 1.1, 8), bodyMaterial);
+      body.rotation.x = Math.PI / 2;
+      group.add(body);
+
+      const tipMaterial = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0xffb066).multiplyScalar(2.4),
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.34, 8), tipMaterial);
+      tip.rotation.x = -Math.PI / 2;
+      tip.position.z = 0.66;
+      group.add(tip);
+
+      // Flamme hinten: pulsierender Kegel in HDR-Orange
+      const flameMaterial = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0xff7a1a).multiplyScalar(2.6),
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.16, 1.1, 8), flameMaterial);
+      flame.rotation.x = Math.PI / 2;
+      flame.position.z = -0.9;
+      group.add(flame);
+
+      const trail = new RibbonTrail(this.scene, this.camera, {
+        color: 0xff8a3d,
+        width: 0.55,
+        life: 0.32,
+        opacity: 0.8,
+        taper: 0.35,
+        maxPoints: 14,
+      });
+      this.beams.add(trail);
+
+      const direction = target.clone().sub(from).normalize();
+      group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), direction);
+      group.visible = false;
+
+      this.addTimed(
+        group,
+        delay + travel + 0.05,
+        (rocket, progress, _delta) => {
+          const elapsed = progress * (delay + travel + 0.05);
+          if (elapsed < delay) {
+            rocket.visible = false;
+            return;
+          }
+
+          rocket.visible = true;
+          const flight = Math.min(1, (elapsed - delay) / travel);
+          // Beschleunigter Sturz: quadratisch nach unten
+          rocket.position.lerpVectors(from, target, flight * flight);
+          flame.scale.setScalar(0.8 + Math.random() * 0.5);
+          trail.push(rocket.position);
+        },
+        () => trail.release()
+      );
+    }
+  }
+
+  /**
+   * Ranger: Einschlag.
+   *
+   * Nutzt den vorhandenen Explosionspfad (Feuerball, Ring, Rauch) und legt
+   * Funkenregen, eine zweite weite Ringwelle und einen grellen Lichtblitz
+   * darueber. `index` staffelt Groesse und Helligkeit der drei Einschlaege.
+   */
+  public airStrikeImpact(point: THREE.Vector3, radius: number, index = 1): void {
+    this.explosion(point, radius);
+    this.muzzleFlash(point, 0xffd9a0, 26 + index * 3, 0.5);
+    this.spawnSparks(point, 0xffc46a, 22 + index * 6, 12, 1.2);
+    this.spawnDustCloud(point, radius * 1.1, 6, 0x6f665a);
+
+    const group = new THREE.Group();
+    group.position.set(point.x, point.y + 0.12, point.z);
+    const material = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xffb066).multiplyScalar(2),
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 64), material);
+    ring.rotation.x = -Math.PI / 2;
+    group.add(ring);
+
+    this.addTimed(group, 0.65, (_group, progress) => {
+      const scale = radius * (0.5 + progress * 1.9) + 0.4;
+      ring.scale.setScalar(scale);
+      material.opacity = 0.85 * (1 - progress);
+    });
+  }
+
+  /**
+   * Cyber: Wurf-Ausbruch an der Hand.
+   *
+   * Die Wurfsterne selbst sind echte Projektile (`ProjectileEntity`); hier
+   * gibt es nur den kurzen Neonblitz und die Funken beim Abwurf.
+   */
+  public shurikenCast(from: THREE.Vector3, rays: Array<{ x: number; y: number; z: number }>): void {
+    this.muzzleFlash(from, 0x38e8ff, 12, 0.14);
+    this.spawnSparks(from, 0xff4fd8, 10, 6);
+
+    for (const ray of rays) {
+      const end = from.clone().add(new THREE.Vector3(ray.x, ray.y, ray.z).multiplyScalar(2.4));
+      const trail = new RibbonTrail(this.scene, this.camera, {
+        color: 0x38e8ff,
+        width: 0.12,
+        life: 0.16,
+        opacity: 0.7,
+        taper: 0.4,
+        maxPoints: 4,
+      });
+      trail.push(from);
+      trail.push(end);
+      trail.release();
+      this.beams.add(trail);
+    }
+  }
+
+  /** Cyber: elektrisches Zerstieben beim Aufschlag. */
+  public shurikenHit(point: THREE.Vector3): void {
+    this.spawnSparks(point, 0x38e8ff, 14, 8);
+    this.spawnSparks(point, 0xff4fd8, 8, 5.5);
+    this.muzzleFlash(point, 0x7ef1ff, 7, 0.12);
+  }
+
+  /**
+   * Heavy: seismischer Bodenschlag.
+   *
+   * Boden-Torus 0 -> 8 m, vertikaler Energie-Ring, Erd- und Steinbrocken mit
+   * Schwerkraft, Staubwolken und ein helles Bodenlicht unter der Figur.
+   */
+  public seismicSlam(point: THREE.Vector3, radius: number): void {
+    const ground = new THREE.Vector3(point.x, point.y + 0.12, point.z);
+    this.muzzleFlash(new THREE.Vector3(point.x, point.y + 0.5, point.z), 0xffb14a, 24, 0.45);
+    this.spawnRocks(point, radius, 26);
+    this.spawnSparks(point, 0xffd08a, 24, 9);
+    this.spawnDustCloud(point, radius, 10, 0x8a7f6d);
+
+    const torusMaterial = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xff9a2e).multiplyScalar(1.9),
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const torus = new THREE.Mesh(new THREE.TorusGeometry(1, 0.085, 8, 64), torusMaterial);
+    torus.rotation.x = -Math.PI / 2;
+    torus.position.copy(ground);
+
+    const innerMaterial = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xffd9a0).multiplyScalar(2),
+      transparent: true,
+      opacity: 0.7,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const innerRing = new THREE.Mesh(new THREE.RingGeometry(0.7, 1, 64), innerMaterial);
+    innerRing.rotation.x = -Math.PI / 2;
+    innerRing.position.copy(ground);
+
+    const verticalMaterial = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xffcf8a).multiplyScalar(1.8),
+      transparent: true,
+      opacity: 0.55,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const vertical = new THREE.Mesh(new THREE.TorusGeometry(1, 0.05, 8, 64), verticalMaterial);
+    vertical.position.set(point.x, point.y + radius * 0.22, point.z);
+
+    // Druckwelle auf Brusthoehe: in der Egoansicht liegt der Bodenring sonst
+    // unter dem Bild - dieser Ring zieht quer durchs Sichtfeld.
+    const airMaterial = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xffb166).multiplyScalar(1.5),
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const airRing = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 64), airMaterial);
+    airRing.rotation.x = -Math.PI / 2;
+    airRing.position.set(point.x, point.y + 0.9, point.z);
+
+    const group = new THREE.Group();
+    group.add(torus, innerRing, vertical, airRing);
+
+    this.addTimed(group, 1.25, (_group, progress) => {
+      const spread = radius * (0.15 + progress * 0.95);
+      torus.scale.set(spread, spread, 1);
+      // Linear statt quadratisch: die Welle soll den ganzen Radius zeigen
+      torusMaterial.opacity = 0.85 * (1 - progress * 0.9);
+
+      const quick = Math.min(1, progress * 2.4);
+      innerRing.scale.setScalar(radius * (0.2 + quick * 1.05));
+      innerMaterial.opacity = 0.7 * (1 - quick);
+
+      vertical.scale.setScalar(radius * (0.35 + progress * 0.8));
+      verticalMaterial.opacity = 0.55 * (1 - progress * 0.85);
+
+      airRing.scale.setScalar(radius * (0.25 + progress * 0.85));
+      airMaterial.opacity = 0.45 * (1 - progress);
+    });
+  }
+
+  /**
+   * Scout: EMP-Laserstrahl.
+   *
+   * Dicker blau-violetter Kern mit weissem Innenstrahl, dazu eine
+   * spiralfoermige Blitz-Helix um die Achse, ein Muendungslicht und am
+   * Zielpunkt eine knisternde EMP-Kugel mit tanzenden Lichtboegen.
+   */
+  public empBeam(from: THREE.Vector3, to: THREE.Vector3): void {
+    const direction = to.clone().sub(from);
+    const length = direction.length();
+    if (length < 0.6) return;
+    const dir = direction.clone().normalize();
+
+    const layers: Array<{ color: number; width: number; opacity: number; life: number }> = [
+      { color: 0x5b3bff, width: 1.05, opacity: 0.45, life: 1 },
+      { color: 0xa98bff, width: 0.5, opacity: 0.85, life: 0.8 },
+      { color: 0xffffff, width: 0.16, opacity: 0.98, life: 0.55 },
+    ];
+    for (const layer of layers) {
+      const trail = new RibbonTrail(this.scene, this.camera, {
+        color: layer.color,
+        width: layer.width,
+        life: layer.life,
+        opacity: layer.opacity,
+        taper: 0.9,
+        maxPoints: 4,
+      });
+      trail.push(from.clone().addScaledVector(dir, 0.4));
+      trail.push(to);
+      trail.release();
+      this.beams.add(trail);
+    }
+
+    this.muzzleFlash(from, 0x9f8bff, 34, 0.22);
+
+    // Blitz-Helix: Punkte auf einer Schraube um die Strahlachse
+    const outer = new THREE.Group();
+    outer.position.copy(from);
+    outer.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+    const inner = new THREE.Group();
+    outer.add(inner);
+
+    const helixMaterial = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xc8b4ff).multiplyScalar(2.6),
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const steps = 44;
+    for (let step = 0; step < steps; step += 1) {
+      const t = step / steps;
+      const angle = t * Math.PI * 10;
+      const geometry = new THREE.SphereGeometry(0.045 + (1 - t) * 0.02, 6, 5);
+      const spark = new THREE.Mesh(geometry, helixMaterial);
+      spark.position.set(Math.cos(angle) * 0.34, Math.sin(angle) * 0.34, t * length * 0.95);
+      inner.add(spark);
+    }
+
+    this.addTimed(outer, 0.32, (_group, progress, delta) => {
+      inner.rotation.z += delta * 26;
+      helixMaterial.opacity = 0.9 * (1 - progress);
+    });
+
+    this.empOrb(to);
+  }
+
+  /** Knisternde EMP-Kugel am Zielpunkt (Lichtboegen, Ringe, Kern). */
+  private empOrb(point: THREE.Vector3): void {
+    const group = new THREE.Group();
+    group.position.copy(point);
+
+    const coreMaterial = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0x9f8bff).multiplyScalar(2.4),
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.7, 16, 12), coreMaterial);
+    group.add(core);
+
+    const shellMaterial = new THREE.MeshBasicMaterial({
+      color: 0xc8b4ff,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.7,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(1.15, 1), shellMaterial);
+    group.add(shell);
+
+    const arcMaterial = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xffffff).multiplyScalar(1.6),
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const arcs: THREE.Mesh[] = [];
+    for (let arc = 0; arc < 6; arc += 1) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 1.4), arcMaterial);
+      mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+      group.add(mesh);
+      arcs.push(mesh);
+    }
+
+    this.addTimed(group, 0.75, (_group, progress, delta) => {
+      core.scale.setScalar(0.8 + Math.sin(progress * Math.PI * 8) * 0.15 + progress * 0.6);
+      coreMaterial.opacity = 0.85 * (1 - progress);
+      shellMaterial.opacity = 0.7 * (1 - progress);
+      shell.rotation.y += delta * 3;
+      shell.rotation.x += delta * 1.7;
+
+      for (const arc of arcs) {
+        arc.rotation.z += delta * 12;
+        arc.rotation.x += delta * 7;
+        // tanzende Lichtboegen: kurze, zufaellige Sprünge
+        arc.position.set(
+          (Math.random() - 0.5) * 0.7,
+          (Math.random() - 0.5) * 0.7,
+          (Math.random() - 0.5) * 0.7
+        );
+      }
+    });
+  }
+
+  /**
+   * Team-Marker nach einem EMP-Treffer.
+   *
+   * Leuchtender Ring plus Drahtgitter-Kugel ueber der Figur; der Aufrufer
+   * blendet ihn nur fuer das eigene Team ein.
+   */
+  public revealMarker(
+    point: THREE.Vector3,
+    seconds = 4,
+    follow?: () => THREE.Vector3 | null
+  ): void {
+    const group = new THREE.Group();
+    group.position.set(point.x, point.y + 1.9, point.z);
+
+    const ringMaterial = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0x9f8bff).multiplyScalar(2),
+      transparent: true,
+      opacity: 0.8,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.04, 8, 32), ringMaterial);
+    group.add(ring);
+
+    const shellMaterial = new THREE.MeshBasicMaterial({
+      color: 0x9f8bff,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+    });
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), shellMaterial);
+    group.add(shell);
+
+    this.addTimed(group, seconds, (_group, progress, delta) => {
+      // Marker laeuft mit: die Schema-Position des Ziels lebt weiter
+      const current = follow?.() ?? null;
+      if (current) group.position.set(current.x, current.y + 1.9, current.z);
+      else group.position.y += Math.sin(progress * Math.PI * 6) * 0.0022;
+      ring.rotation.y += delta * 2.2;
+      ring.scale.setScalar(1 + Math.sin(progress * Math.PI * 4) * 0.1);
+      ringMaterial.opacity = 0.8 * (1 - progress * 0.75);
+      shellMaterial.opacity = 0.55 * (1 - progress * 0.8);
+    });
+  }
+
   public dispose(): void {
     for (const decal of this.decals) this.disposeGroup(decal.group);
     for (const piece of this.debris) this.disposeMesh(piece.mesh);
@@ -689,6 +1345,8 @@ export class VfxManager {
     }
     for (const pack of this.teamPacks.values()) this.disposeGroup(pack.group);
     this.teamPacks.clear();
+    for (const effect of this.timed) this.disposeGroup(effect.group);
+    this.timed.length = 0;
 
     this.decals.length = 0;
     this.debris.length = 0;

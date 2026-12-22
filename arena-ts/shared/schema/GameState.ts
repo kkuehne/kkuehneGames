@@ -148,6 +148,18 @@ export class Player extends Schema {
   @type('number') abilityCooldownEndsAt: number = 0;
   /** Volle Abklingzeit des aktuellen Rucksacks (fuer den HUD-Balken) */
   @type('number') abilityCooldownMs: number = 22_000;
+
+  // --- Charakter-Spezialangriff (Taste Q) -------------------------------
+  /**
+   * Zeitstempel (ms), ab dem [Q] wieder bereit ist; 0 = sofort bereit.
+   *
+   * Die Abklingzeit haengt am Charakter (Skin), nicht am Rucksack: der Server
+   * setzt sie beim Beitritt und nach jedem Einsatz autoritativ.
+   */
+  @type('number') characterSkillCooldownUntil: number = 0;
+  /** Volle Abklingzeit des Spezialangriffs (fuer den HUD-Balken) */
+  @type('number') characterSkillCooldownMs: number = 22_000;
+
   /** Gleitschirm offen? (nur Optik und Fallschutz) */
   @type('boolean') isGliding: boolean = false;
   /** Zeitstempel (ms), bis zu dem der Baupaket-Buff laeuft; 0 = kein Buff */

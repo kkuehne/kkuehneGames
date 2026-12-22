@@ -86,6 +86,9 @@ pnpm test:skin      # 41 Pruefungen: Skins, Akzentfarben, Rucksaecke, Bot-Looks,
 pnpm test:team      # Teammodus: Team-Wahl, Freundschutz, faire Bots, Deckung, Punkte
 pnpm test:lobby     # Raumnamen, Passwort-Regeln, Metadaten, Raumliste
 pnpm test:backpack  # Rucksaecke, Munition, Fallschaden, Team-Gleiter, Motor, Cooldowns
+pnpm test:skill     # 45 Pruefungen: vier Spezialangriffe (Q), Abklingzeit-Sperre,
+                    #                   Zielpunkt/Reichweite, Radius, Schildfaktor,
+                    #                   Strukturschaden, Freundschutz, Schema
 ```
 
 Navigation im echten Server (Server muss laufen):
@@ -99,6 +102,8 @@ pnpm test:build-live # Bauen am echten Server (2603): Turbo-Takt, kein-halt, Sta
 pnpm test:ammo-live # Spitzhacke, Trockenklick/Auto-Wechsel und Kill-Drop am echten Server (2602)
 pnpm test:backpack-live # Rucksaecke am echten Server (2598): Paket, Aufheben, Sturz, Gleiter, Sani
 pnpm test:lobby-live # Lobby am echten Server (2604): zwei Raeume, Liste, Passwort, autoDispose
+pnpm test:skill-live # Spezialangriffe am echten Server (2605): Warnphase, 3 Shuriken,
+                    #                   8-m-Welle, 40-m-Strahl, 55 DMG im FFA, 0 DMG am Teamkameraden
 ```
 
 ## Live nachsehen (nur lesen)

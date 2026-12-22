@@ -82,7 +82,11 @@ import { WeaponAttachment } from '../weapons/WeaponAttachment.ts';
 import { muzzleFlashColor, muzzleLightPeak } from '../weapons/WeaponMeshFactory.ts';
 import { WeaponJuice } from '../weapons/WeaponJuice.ts';
 import { LOOT, isWeaponUnlocked, rarityStyle, type LootRarity } from '@arena/shared/loot/LootTypes';
-import { normalizeSkinConfig, type SkinConfig } from '@arena/shared/customization/SkinConfig';
+import {
+  skillForPlayer,
+  normalizeSkinConfig,
+  type SkinConfig,
+} from '@arena/shared/customization/SkinConfig';
 import {
   backpackDefinition,
   hasActiveAbility,
@@ -475,6 +479,7 @@ export class GameApp {
       onBotCount: this.changeBotCount,
       onToggleEndless: this.toggleEndless,
       onAbility: this.useAbility,
+      onSkill: this.useCharacterSkill,
     });
     this.input.setPitchLimits(CAMERA.firstPerson.pitchMin, CAMERA.firstPerson.pitchMax);
     this.hud.onOverlayClick(() => this.input?.requestLock());
@@ -1011,6 +1016,126 @@ export class GameApp {
         this.hud.setStatus(`${message.label ?? 'Dieser Rucksack'}: nur passiv - Leertaste im Fall`);
       }
     });
+
+    // --- Spezialangriff (Q) ------------------------------------------------
+    // Ein Ereignis traegt Markierung, Einschlag, Strahl und Treffer. VFX,
+    // Kamera-Shake und Audio haengen allein daran.
+    network.onCharacterSkill((message) => {
+      const from = new THREE.Vector3(message.x, message.y, message.z);
+      const to = new THREE.Vector3(message.tx, message.ty, message.tz);
+      // Wirkung am Ziel und Laerm am Werfer sind zwei verschiedene Distanzen
+      const distance = this.camera.position.distanceTo(to);
+      const sourceDistance = this.camera.position.distanceTo(from);
+
+      switch (message.type) {
+        case 'tactical_air_strike': {
+          if (message.stage === 'warn') {
+            const warning = Math.max(0.25, (message.warningMs || 800) / 1000);
+            this.vfx.airStrikeWarning(to, message.radius, warning);
+            this.audio.skillWarning(sourceDistance);
+            this.minimap.addPing(to.x, to.z, true);
+            return;
+          }
+          if (message.stage !== 'impact') return;
+
+          const index = message.impactIndex ?? 1;
+          this.vfx.airStrikeImpact(to, message.radius, index);
+          this.audio.skillAirStrike(distance, index);
+          this.minimap.addPing(to.x, to.z, true);
+
+          // Abgestufter Shake: je naeher am Einschlag, desto mehr Wucht
+          const strength = Math.max(0, 1 - distance / 30);
+          this.camera3d.addShake(0.5 + strength * 0.55);
+          this.camera3d.quakeCamera(0.2 + strength * 0.5, 0.32);
+          this.applyExplosionImpulse(message.x, message.y, message.z, message.radius + 1.5);
+          return;
+        }
+
+        case 'seismic_slam': {
+          this.vfx.seismicSlam(to, message.radius);
+          this.audio.skillSlam(distance);
+          this.minimap.addPing(to.x, to.z, true);
+
+          const strength = Math.max(0, 1 - distance / (message.radius * 2.2));
+          if (strength > 0) {
+            this.camera3d.addShake(0.55 * strength);
+            this.camera3d.quakeCamera(0.35 + strength * 0.65, 0.9);
+          }
+
+          // Wer in der Welle steht, fliegt - der Werfer selbst nicht.
+          if (message.byId !== this.network?.sessionId) {
+            this.applyExplosionImpulse(
+              to.x,
+              to.y,
+              to.z,
+              message.radius,
+              EXPLOSION_FEEL.rocketPlayer * 1.6
+            );
+          }
+          return;
+        }
+
+        case 'neon_shuriken_fan': {
+          if (message.stage === 'cast') {
+            const rays =
+              message.rays ??
+              (typeof message.dx === 'number'
+                ? [{ x: message.dx, y: message.dy ?? 0, z: message.dz ?? 0 }]
+                : []);
+            this.vfx.shurikenCast(from, rays);
+            this.audio.skillShuriken(sourceDistance);
+            this.camera3d.addShake(0.12);
+            return;
+          }
+          if (message.stage !== 'hit') return;
+          this.vfx.shurikenHit(from);
+          this.audio.skillShurikenHit(distance);
+          return;
+        }
+
+        case 'emp_laser': {
+          this.vfx.empBeam(from, to);
+          this.audio.skillEmp(sourceDistance);
+          this.camera3d.addShake(0.18);
+
+          // Leuchtende Marker: nur das eigene Team sieht die getroffenen Gegner
+          const me = this.network?.state?.players.get(this.network?.sessionId ?? '');
+          const myTeam = normalizeTeamId(me?.team);
+          const teamWide = message.team !== 'none';
+          if (teamWide && myTeam !== message.team) return;
+
+          for (const hit of message.hits ?? []) {
+            if (!hit.markedUntil) continue;
+            const seconds = Math.max(0.2, (hit.markedUntil - Date.now()) / 1000);
+            // Das Ziel bewegt sich weiter - der Marker laeuft mit
+            const target = this.network?.state?.players.get(hit.id);
+            this.vfx.revealMarker(
+              new THREE.Vector3(hit.x, hit.y, hit.z),
+              seconds,
+              target
+                ? () =>
+                    target.alive
+                      ? new THREE.Vector3(target.x, target.y, target.z)
+                      : null
+                : undefined
+            );
+          }
+          return;
+        }
+
+        default:
+          return;
+      }
+    });
+
+    network.onCharacterSkillDenied((message) => {
+      if (message.reason === 'cooldown') {
+        const seconds = Math.ceil((message.remainingMs ?? 0) / 1000);
+        this.hud.setStatus(`${message.label ?? 'Spezialangriff'} bereit in ${seconds} s`);
+      } else if (message.reason === 'ended') {
+        this.hud.setStatus('Spezialangriff erst in der naechsten Runde');
+      }
+    });
   }
 
   // --- Hauptschleife ------------------------------------------------------
@@ -1162,6 +1287,7 @@ export class GameApp {
       const me = state.players.get(ownId);
       if (me) {
         this.updateBackpackHud(me);
+        this.updateSkillHud(me);
         // Eigenes Status-Badge: "Im hohen Gras getarnt"
         this.hud.setStealth(me.concealed === true);
         // Ausdauer-Balken direkt unter den Lebenspunkten
@@ -1750,7 +1876,13 @@ export class GameApp {
    * wie seine uebrige Bewegung - selbst. Dadurch fuehlt sich ein Rocket-Jump
    * sofort an und nicht erst nach einem Netzwerk-Roundtrip.
    */
-  private applyExplosionImpulse(x: number, y: number, z: number, radius: number): void {
+  private applyExplosionImpulse(
+    x: number,
+    y: number,
+    z: number,
+    radius: number,
+    power: number = EXPLOSION_FEEL.rocketPlayer
+  ): void {
     const me = this.network?.state?.players.get(this.network.sessionId ?? '');
     if (!me || !me.alive) return;
 
@@ -1758,7 +1890,7 @@ export class GameApp {
       { x, y, z },
       { x: this.position.x, y: this.position.y + PLAYER.eyeHeight * 0.5, z: this.position.z },
       radius,
-      EXPLOSION_FEEL.rocketPlayer,
+      power,
       { upBias: 0.85, minimumUp: 0.6 }
     );
 
@@ -2984,6 +3116,11 @@ export class GameApp {
       hints.push({ keys: ['Leertaste'], label: 'Gleitschirm im Fall', active: this.gliding });
     }
 
+    // Spezialangriff des Charakters: Q
+    const skill = skillForPlayer(me);
+    const skillReady = Date.now() >= (me.characterSkillCooldownUntil ?? 0);
+    hints.push({ keys: ['Q'], label: skill.label, active: skillReady });
+
     this.hud.setActions(hints);
   }
 
@@ -3014,6 +3151,52 @@ export class GameApp {
     this.network?.sendAbility();
   };
 
+  /**
+   * Q-Taste: Spezialangriff des Charakters.
+   *
+   * Der Client schickt nur Ziel und Blickrichtung mit - Schaden, Radius und
+   * Abklingzeit rechnet der Server (`server/skills/CharacterSkillSystem.ts`).
+   */
+  private useCharacterSkill = (): void => {
+    const me = this.network?.state?.players.get(this.network.sessionId ?? '');
+    if (!me || !me.alive) return;
+
+    const skill = skillForPlayer(me);
+    this.network?.sendCharacterSkill(this.characterSkillAim(skill.range));
+  };
+
+  /**
+   * Zielhinweis fuer den Spezialangriff aus der Kamera.
+   *
+   * `x/y/z` ist der Punkt in Blickrichtung auf Reichweite (Ranger markiert
+   * dort den Boden), `dx/dy/dz` die normierte Blickrichtung (Scout-Laser).
+   */
+  private characterSkillAim(range: number): {
+    x: number;
+    y: number;
+    z: number;
+    dx: number;
+    dy: number;
+    dz: number;
+  } {
+    const yaw = this.input?.yaw ?? 0;
+    const pitch = this.input?.pitch ?? 0;
+    const cos = Math.cos(pitch);
+    const dx = -Math.sin(yaw) * cos;
+    const dy = -Math.sin(pitch);
+    const dz = -Math.cos(yaw) * cos;
+    const originY = this.position.y + PLAYER.eyeHeight;
+
+    return {
+      x: this.position.x + dx * range,
+      y: originY + dy * range,
+      z: this.position.z + dz * range,
+      dx,
+      dy,
+      dz,
+    };
+  }
+
   /** HUD-Zeile: Rucksack, Passiv-Bonus und [F]-Countdown. */
   private updateBackpackHud(me: Player): void {
     const definition = backpackDefinition(me.backpackId);
@@ -3042,6 +3225,30 @@ export class GameApp {
       teamGlider,
       medic: definition.id === 'medic_pack' && me.alive && me.hp < 50,
     });
+  }
+
+  /**
+   * HUD-Zeile: [Q] Spezialangriff mit Icon, Name und Live-Countdown.
+   *
+   * Der Klick-Sound kommt genau einmal - naemlich im Frame des Wechsels von
+   * Cooldown auf bereit (`setSkill` meldet das).
+   */
+  private updateSkillHud(me: Player): void {
+    const skill = skillForPlayer(me);
+    const remaining = Math.max(0, (me.characterSkillCooldownUntil ?? 0) - Date.now());
+
+    const becameReady = this.hud.setSkill({
+      name: skill.label,
+      icon: skill.icon,
+      description: skill.description,
+      cooldownRemainingMs: remaining,
+      cooldownMs: me.characterSkillCooldownMs || skill.cooldownMs,
+    });
+
+    if (becameReady) {
+      this.audio.skillReady();
+      this.hud.setStatus(`${skill.label} bereit - Q`);
+    }
   }
 
   /** Schwierigkeit der KI durchschalten (Taste N). */

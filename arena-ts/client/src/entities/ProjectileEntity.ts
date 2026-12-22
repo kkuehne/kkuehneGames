@@ -53,6 +53,8 @@ export class ProjectileEntity {
   private trails: RibbonTrail[] = [];
   private flame: THREE.Mesh | null = null;
   private flameMaterial: THREE.MeshBasicMaterial | null = null;
+  /** Shuriken: innerer Stern, der sich unabhaengig vom Flug dreht */
+  private spinner: THREE.Object3D | null = null;
   private smokeTimer = 0;
   private initialized = false;
 
@@ -116,6 +118,8 @@ export class ProjectileEntity {
       this.updateFlame(delta);
       this.updateSmoke(delta);
     }
+    // Neon-Wurfstern: ultraschnelle Drehung um die Flugachse
+    if (this.spinner) this.spinner.rotation.z += delta * 46;
     this.updateSmokeParticles(delta);
   }
 
@@ -158,6 +162,9 @@ export class ProjectileEntity {
         break;
       case 'rocket':
         this.buildRocket();
+        break;
+      case 'shuriken':
+        this.buildShuriken(color);
         break;
       case 'bullet':
       default:
@@ -220,6 +227,95 @@ export class ProjectileEntity {
       opacity: bright ? 0.95 : 0.7,
       taper: 0.6,
       maxPoints: 6,
+    });
+  }
+
+  /**
+   * Cyber: Neon-Shuriken.
+   *
+   * Vier geschliffene Klingen aus duennen Kegeln um einen gluehenden Kern,
+   * gehalten in einem inneren Stern, der sich im Flug 46 rad/s dreht. Zwei
+   * Leuchtbaender (Cyan und Magenta) haengen an der Flugspur - genau die
+   * Neon-Lichtschweife aus der Beschreibung.
+   */
+  private buildShuriken(color: number): void {
+    const coreGeometry = new THREE.SphereGeometry(0.14, 10, 10);
+    const coreMaterial = new THREE.MeshBasicMaterial({
+      // HDR: der Kern soll im Bloom ausbrennen
+      color: new THREE.Color(0xc8fbff).multiplyScalar(2.6),
+    });
+    this.track(coreGeometry, coreMaterial);
+    this.group.add(new THREE.Mesh(coreGeometry, coreMaterial));
+
+    // Glow: macht den Wurfstern auch auf 20 m noch sichtbar
+    const glowGeometry = new THREE.SphereGeometry(0.34, 12, 10);
+    const glowMaterial = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0x38e8ff).multiplyScalar(1.1),
+      transparent: true,
+      opacity: 0.4,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.track(glowGeometry, glowMaterial);
+    this.group.add(new THREE.Mesh(glowGeometry, glowMaterial));
+
+    const spinner = new THREE.Group();
+    const bladeMaterial = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color || 0x35e8ff).multiplyScalar(1.8),
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const tipMaterial = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xff4fd8).multiplyScalar(2.2),
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    // Materialien werden geteilt: einmal anmelden, mehrfach verwenden
+    this.ownMaterials.push(bladeMaterial, tipMaterial);
+
+    for (let blade = 0; blade < 4; blade += 1) {
+      const angle = (Math.PI / 2) * blade;
+      const geometry = new THREE.ConeGeometry(0.1, 0.62, 4);
+      geometry.rotateX(Math.PI / 2);
+      geometry.translate(0, 0.34, 0);
+      geometry.rotateZ(angle);
+      const mesh = new THREE.Mesh(geometry, bladeMaterial);
+      this.ownGeometries.push(geometry);
+      spinner.add(mesh);
+
+      const tipGeometry = new THREE.SphereGeometry(0.045, 6, 6);
+      this.ownGeometries.push(tipGeometry);
+      const tip = new THREE.Mesh(tipGeometry, tipMaterial);
+      tip.position.set(
+        Math.cos(angle - Math.PI / 2) * 0.66,
+        Math.sin(angle - Math.PI / 2) * 0.66,
+        0
+      );
+      spinner.add(tip);
+    }
+
+    this.group.add(spinner);
+    this.spinner = spinner;
+
+    this.createTrail({
+      color: 0x38e8ff,
+      width: 0.3,
+      life: 0.26,
+      opacity: 0.9,
+      taper: 0.6,
+      maxPoints: 8,
+    });
+    this.createTrail({
+      color: 0xff4fd8,
+      width: 0.14,
+      life: 0.34,
+      opacity: 0.75,
+      taper: 0.5,
+      maxPoints: 10,
     });
   }
 

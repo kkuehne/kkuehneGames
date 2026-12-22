@@ -769,6 +769,110 @@
   background: linear-gradient(90deg, #475569, var(--pack-color));
 }
 
+/* --- Spezialangriff [Q] ---------------------------------------------------
+   Steht direkt neben dem Rucksack: gleiche Breite, eigene Akzentfarbe je
+   Charakter. Bereit = pulsierendes Leuchten, Cooldown = gedeckter Balken. */
+
+#skillPanel {
+  --skill-color: #ff8a3d;
+  width: 100%;
+}
+
+#skillHead {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+#skillIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  color: #0b1220;
+  background: linear-gradient(180deg, #f2f8ff, var(--skill-color));
+}
+
+#skillName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#skillPanel #skillDesc {
+  margin: 2px 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#skillCooldown {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.76rem;
+  color: #c7d5ea;
+  font-variant-numeric: tabular-nums;
+}
+
+#skillCooldown kbd {
+  font-family: inherit;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #0b1220;
+  background: linear-gradient(180deg, #e7f0ff, #b6cbea);
+  border-radius: 5px;
+  padding: 1px 6px;
+}
+
+#skillPanel.ready #skillCooldown kbd {
+  background: linear-gradient(180deg, #fff6e8, var(--skill-color));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--skill-color) 70%, transparent);
+}
+
+#skillPanel.ready {
+  animation: skill-ready-pulse 1.6s ease-in-out infinite;
+}
+
+#skillPanel.cooldown #skillCooldownLabel {
+  color: #facc15;
+}
+
+@keyframes skill-ready-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 rgba(0, 0, 0, 0);
+  }
+  50% {
+    box-shadow: 0 0 18px color-mix(in srgb, var(--skill-color) 55%, transparent);
+  }
+}
+
+#skillBar {
+  margin-top: 6px;
+  height: 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+}
+
+#skillFill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, var(--skill-color), #fff3e8);
+  transition: width 0.1s linear;
+}
+
+#skillPanel.cooldown #skillFill {
+  background: linear-gradient(90deg, #475569, var(--skill-color));
+}
+
 #weaponPanel {
   width: 100%;
 }

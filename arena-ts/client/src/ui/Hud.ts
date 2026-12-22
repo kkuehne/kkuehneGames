@@ -109,6 +109,12 @@ export class Hud {
   private readonly backpackCooldownLabel: HTMLElement;
   private readonly backpackFill: HTMLElement;
   private readonly backpackKey: HTMLElement;
+  private readonly skillPanel: HTMLElement;
+  private readonly skillIcon: HTMLElement;
+  private readonly skillName: HTMLElement;
+  private readonly skillDesc: HTMLElement;
+  private readonly skillCooldownLabel: HTMLElement;
+  private readonly skillFill: HTMLElement;
   private readonly buffRow: HTMLElement;
   private readonly stealthBadge: HTMLElement;
   private readonly mountBadge: HTMLElement;
@@ -150,6 +156,9 @@ export class Hud {
   private scopeActive = false;
   private lastActionSignature = '';
   private lastBackpackSignature = '';
+  private lastSkillSignature = '';
+  /** true = [Q] war beim letzten Frame schon bereit (Aufleuchten nur einmal) */
+  private lastSkillReady = true;
   private lastDebugSignature = '';
   private lastSlotsSignature = '';
   private lastBuffsSignature = '';
@@ -204,6 +213,12 @@ export class Hud {
     this.backpackCooldownLabel = Hud.require('backpackCooldownLabel');
     this.backpackFill = Hud.require('backpackFill');
     this.backpackKey = Hud.require('backpackKey');
+    this.skillPanel = Hud.require('skillPanel');
+    this.skillIcon = Hud.require('skillIcon');
+    this.skillName = Hud.require('skillName');
+    this.skillDesc = Hud.require('skillDesc');
+    this.skillCooldownLabel = Hud.require('skillCooldownLabel');
+    this.skillFill = Hud.require('skillFill');
     this.buffRow = Hud.require('buffRow');
     this.stealthBadge = Hud.require('stealthBadge');
     this.mountBadge = Hud.require('mountBadge');
@@ -540,6 +555,46 @@ export class Hud {
     const progress = 1 - Math.max(0, info.cooldownRemainingMs) / total;
     this.backpackCooldownLabel.textContent = `${remaining.toFixed(1)} s`;
     this.backpackFill.style.width = `${Math.round(Math.min(1, Math.max(0, progress)) * 100)}%`;
+  }
+
+  /**
+   * [Q]-Widget: Icon, Name und Live-Countdown des Spezialangriffs.
+   *
+   * Rueckgabe `true` genau in dem Frame, in dem der Angriff wieder bereit
+   * wird - der Aufrufer spielt dann den Klick-Sound. Das Aufleuchten selbst
+   * macht die CSS-Klasse `ready` (Puls-Animation).
+   */
+  public setSkill(info: {
+    name: string;
+    icon: string;
+    description: string;
+    cooldownRemainingMs: number;
+    cooldownMs: number;
+  }): boolean {
+    const remaining = Math.max(0, info.cooldownRemainingMs);
+    const ready = remaining <= 50;
+    const becameReady = ready && !this.lastSkillReady;
+    this.lastSkillReady = ready;
+
+    const signature = `${info.name}|${info.icon}|${info.description}`;
+    if (signature !== this.lastSkillSignature) {
+      this.lastSkillSignature = signature;
+      this.skillIcon.textContent = info.icon;
+      this.skillName.textContent = info.name;
+      this.skillDesc.textContent = info.description;
+      this.skillPanel.title = `${info.name} (Q) - ${info.description}`;
+    }
+
+    const total = Math.max(1, info.cooldownMs);
+    const progress = ready ? 1 : 1 - remaining / total;
+    this.skillFill.style.width = `${Math.round(Math.min(1, Math.max(0, progress)) * 100)}%`;
+    this.skillCooldownLabel.textContent = ready
+      ? 'bereit'
+      : `${(remaining / 1000).toFixed(1)} s`;
+    this.skillPanel.classList.toggle('ready', ready);
+    this.skillPanel.classList.toggle('cooldown', !ready);
+
+    return becameReady;
   }
 
   /**

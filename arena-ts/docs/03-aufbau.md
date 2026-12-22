@@ -41,6 +41,7 @@ arena-ts/
 │       ├── index.ts            Colyseus-Server, bindet an 0.0.0.0:2567
 │       ├── rooms/GameRoom.ts   Spielregeln: Treffer, HP, Respawn, Waffen, Rucksaecke
 │       ├── rooms/CharacterMotor.ts  peakFallY je Spieler, Landung und Ausnahmen
+│       ├── skills/CharacterSkillSystem.ts  Spezialangriffe (Q): Abklingzeit, Ziel, Einschlaege
 │       ├── lobby/RoomDirectory.ts   Raumliste fuer den Browser (matchMaker.query)
 │       ├── match/MatchManager.ts  Runden-Loop: Phase, Siegbedingung, Top 3, Reset
 │       ├── schema/GameState.ts Re-Export der Schema-Klassen
@@ -78,7 +79,7 @@ arena-ts/
 │       ├── weapons/WeaponJuice.ts      Rueckstoss, Traegheit, Landung, Nachladen
 │       ├── weapons/WeaponFeel.ts        Rueckstoss, Kamerawackeln, Zoom
 │       ├── effects/RibbonTrail.ts      3D-Baender fuer Tracer und Strahlen
-│       ├── effects/VfxManager.ts       Decals, Truemmer, Explosionen
+│       ├── effects/VfxManager.ts       Decals, Truemmer, Explosionen, Spezialangriff-Effekte
 │       ├── audio/AudioManager.ts       Schuesse, Nachladen, Treffer, Minigun
 │       ├── audio/WeaponAudio.ts        Minigun-Motor und Zischen
 │       ├── entities/ProjectileEntity.ts Projektil-Optik je Typ (Tracer, Rakete, Schrot)

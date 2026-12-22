@@ -74,6 +74,7 @@ pnpm test           # Smoke-Test gegen einen laufenden Server
 pnpm test:world     # Karte, Spawns, Truhen, Laufwege (ohne Server)
 pnpm test:loadout   # Start-Loadout, 3-Waffen-Limit, [G]-Drop, lmg-Werte
 pnpm test:prone     # Liegen (C), Zweibein fuer Sniper/LMG, Sniper 65/105, Ausdauer
+pnpm test:skill     # Spezialangriffe (Q): Werte, Abklingzeit, Radius, Freundschutz
 ```
 
 Alle Testbefehle (deterministisch und live) stehen in [docs/18-tests.md](docs/18-tests.md).
@@ -92,6 +93,8 @@ Alle Testbefehle (deterministisch und live) stehen in [docs/18-tests.md](docs/18
   auf. **Alles** ist ablegbar (auch die Spitzhacke): **[G]** wirft die Waffe in der
   Hand vor dich, **[E]** tauscht sie an einer Bodenwaffe.
 - Bots sind normale Spieler im Schema: gleiche HP, gleiche Waffen, gleiche Regeln.
+- **Q** ist der Spezialangriff des Charakters: Luftschlag (Ranger),
+  Shuriken-Faecher (Cyber), Bodenschlag (Heavy) oder EMP-Laser (Scout).
 
 Regeln im Detail: [docs/11-teams.md](docs/11-teams.md).
 

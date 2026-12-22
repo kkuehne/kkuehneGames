@@ -24,6 +24,7 @@ Tastenbelegung und der Wechsel zwischen Ego- und Aussenansicht.
 | **R** | nachladen |
 | **Shift** | Sprint – 1,45× Tempo, solange man läuft |
 | **F** | Rucksack-Fähigkeit · gehalten: Zielfernrohr (Sniper) bzw. Vorwärmen (Minigun) |
+| **Q** | Spezialangriff des Charakters - Luftschlag, Shuriken, Bodenschlag oder EMP-Laser |
 | **C** | hinlegen/aufstehen - im Liegen 35 % Tempo, Leertaste steht auf |
 | **V** | Perspektive umschalten (First / Third Person) |
 | **T** | Endlosmodus an/aus (kein Rundentimer) |

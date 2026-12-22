@@ -81,7 +81,16 @@ import {
   getBotDifficulty,
   isBotDifficultyId,
 } from '@arena/shared/ai/BotDifficulty';
-import { normalizeSkinConfig } from '@arena/shared/customization/SkinConfig';
+import {
+  SKILLS,
+  SKILL_SHURIKEN_WEAPON_ID,
+  normalizeSkinConfig,
+  normalizeSkinId,
+  skillForPlayer,
+  type CharacterSkillEvent,
+  type SkillDefinition,
+  type SkillHitReport,
+} from '@arena/shared/customization/SkinConfig';
 import {
   DEFAULT_ROOM_NAME,
   hasRoomPassword,
@@ -135,6 +144,16 @@ import { writeWeaponSlots } from '../weapons/weaponSchema.ts';
 import { LootManager } from '../loot/LootManager.ts';
 import { BarrelSystem, type BarrelExplosion } from '../world/BarrelSystem.ts';
 import { EXPLOSION_FEEL } from '@arena/shared/physics/ExplosionImpulse';
+import {
+  CharacterSkillSystem,
+  aimTargetPoint,
+  fanDirections,
+  filterSkillTargets,
+  shieldAdjustedDamage,
+  structureDamageFor,
+  type AirStrikeImpact,
+  type SkillAim,
+} from '../skills/CharacterSkillSystem.ts';
 
 /** Was der Client an Position und Blickrichtung schickt. */
 export interface PlayerStateMessage {
@@ -174,6 +193,24 @@ export interface SwitchWeaponMessage {
 /** Direkter Slot-Wechsel aus dem HUD (Tasten 1-5). */
 export interface SwitchSlotMessage {
   index: number;
+}
+
+/**
+ * Q-Taste: Spezialangriff des Charakters.
+ *
+ * Beide Felder sind optional - je nach Charakter zaehlt etwas anderes:
+ * Ranger den Bodenpunkt (`x`/`z`), Scout die Blickrichtung (`dx`/`dy`/`dz`),
+ * Cyber und Heavy kommen ohne Zielhinweis aus (Blickrichtung des Spielers).
+ */
+export interface CharacterSkillMessage {
+  /** Anvisierter Bodenpunkt (Ranger-Luftschlag) */
+  x?: number;
+  y?: number;
+  z?: number;
+  /** Blickrichtung (EMP-Laser) */
+  dx?: number;
+  dy?: number;
+  dz?: number;
 }
 
 export interface JoinOptions {
@@ -290,6 +327,8 @@ export class GameRoom extends Room<GameState> {
   /** Begehbares Raster fuer die Bot-Navigation (Kisten, Bauwerke, Decks) */
   private readonly nav = new NavGrid(WORLD.halfSize);
   private readonly bots = new BotManager();
+  /** Spezialangriffe (Taste Q): Abklingzeit-Gate und Vorwarnzeit des Luftschlags */
+  private readonly skills = new CharacterSkillSystem();
   /** Aktuelle Karte (Seed-generiert) - Server und Client bauen identisch daraus */
   private map!: ArenaMap;
   /** Offene Welt der aktuellen Runde (Landschaft, Festungen, Sprungpads) */
@@ -518,6 +557,11 @@ export class GameRoom extends Room<GameState> {
     // F-Taste: aktive Rucksack-Faehigkeit
     this.onMessage('ability', (client: Client) => {
       this.handleAbility(client);
+    });
+
+    // Q: Spezialangriff des Charakters (siehe server/skills/CharacterSkillSystem.ts)
+    this.onMessage('character-skill', (client: Client, message: CharacterSkillMessage = {}) => {
+      this.handleCharacterSkill(client, message);
     });
 
     // Minigun vorwaermen (Rechtsklick), ohne einen Schuss auszuloesen
@@ -809,6 +853,8 @@ export class GameRoom extends Room<GameState> {
     this.pieceCountByOwner.clear();
 
     for (const id of [...this.state.projectiles.keys()]) this.state.projectiles.delete(id);
+    // Angekuendigte Luftschlaege gehoeren zur alten Welt
+    this.skills.clear();
 
     // Truhen und Loot an die neuen Positionen
     this.loot.reset(this.map, this.terrain);
@@ -840,6 +886,8 @@ export class GameRoom extends Room<GameState> {
       player.respawnAt = 0;
       player.abilityCooldownEndsAt = 0;
       player.abilityCooldownMs = backpackDefinition(player.backpackId).ability.cooldownMs;
+      player.characterSkillCooldownUntil = 0;
+      player.characterSkillCooldownMs = skillForPlayer(player).cooldownMs;
       player.isGliding = false;
       player.buildBuffEndsAt = 0;
       player.isProne = false;
@@ -959,6 +1007,8 @@ export class GameRoom extends Room<GameState> {
     player.backpackId = look.backpackId;
     player.abilityCooldownMs = backpackDefinition(look.backpackId).ability.cooldownMs;
     player.abilityCooldownEndsAt = 0;
+    player.characterSkillCooldownUntil = 0;
+    player.characterSkillCooldownMs = skillForPlayer(player).cooldownMs;
     // Plateau-Startpunkte tragen ihre Deckhoehe; Gelaende-Spawns nicht.
     const spawnY = spawn.y ?? groundHeightAt(this.terrain, spawn.x, spawn.z);
     player.x = spawn.x;
@@ -1504,6 +1554,463 @@ export class GameRoom extends Room<GameState> {
       y: player.y,
       z: player.z,
     });
+  }
+
+  // --- Charakter-Spezialangriff (Taste Q) ---------------------------------
+
+  /**
+   * Q-Taste: der Spezialangriff des gewaehlten Charakters.
+   *
+   * Wie bei [F] ist der Server die Wahrheit: er prueft Abklingzeit, Match-Phase
+   * und Leben, setzt die Abklingzeit und meldet das Ergebnis an alle Clients
+   * (`character_skill_fx`). Der Client zeigt nur HUD und Effekte.
+   */
+  private handleCharacterSkill(client: Client, message: CharacterSkillMessage): void {
+    const player = this.state.players.get(client.sessionId);
+    if (!player || !player.alive) return;
+
+    const now = Date.now();
+    const check = this.skills.check(player, now, { playing: this.match.isPlaying() });
+    const skill = check.skill;
+
+    // Die volle Laenge steht immer im Schema - der HUD-Balken stimmt so auch
+    // nach einer Ablehnung.
+    player.characterSkillCooldownMs = skill.cooldownMs;
+
+    if (!check.ok) {
+      this.clients.getById(client.sessionId)?.send('character-skill-denied', {
+        reason: check.reason ?? 'cooldown',
+        remainingMs: check.remainingMs,
+        label: skill.label,
+      });
+      return;
+    }
+
+    player.characterSkillCooldownUntil = now + skill.cooldownMs;
+
+    switch (skill.id) {
+      case 'tactical_air_strike':
+        this.castAirStrike(player, message, skill, now);
+        return;
+      case 'neon_shuriken_fan':
+        this.castShurikenFan(player, skill);
+        return;
+      case 'seismic_slam':
+        this.castSeismicSlam(player, skill);
+        return;
+      case 'emp_laser':
+        this.castEmpLaser(player, message, skill, now);
+        return;
+      default:
+        return;
+    }
+  }
+
+  /**
+   * Gemeinsamer Rahmen eines `character_skill_fx`-Ereignisses.
+   *
+   * Startpunkt ist die Brust des Werfers (nicht die Fuesse): von dort gehen
+   * Shuriken, Laser und Markierung optisch aus.
+   */
+  private skillEventBase(
+    player: Pick<Player, 'id' | 'name' | 'skinId' | 'team' | 'x' | 'y' | 'z'>,
+    skill: SkillDefinition
+  ): CharacterSkillEvent {
+    return {
+      type: skill.id,
+      stage: 'cast',
+      skinId: normalizeSkinId(player.skinId),
+      byId: player.id,
+      byName: player.name,
+      team: normalizeTeamId(player.team),
+      x: player.x,
+      y: player.y + PLAYER.eyeHeight * 0.9,
+      z: player.z,
+      tx: player.x,
+      ty: player.y,
+      tz: player.z,
+      radius: skill.radius,
+      impulse: skill.impulse,
+      warningMs: skill.warningMs,
+      hits: [],
+      pieces: [],
+    };
+  }
+
+  /** Trefferbericht fuer das Broadcast-Event (nach dem Schaden gelesen). */
+  private skillHit(victim: Player, damage: number, markedUntil = 0): SkillHitReport {
+    return {
+      id: victim.id,
+      name: victim.name,
+      x: victim.x,
+      y: victim.y,
+      z: victim.z,
+      damage,
+      hp: victim.hp,
+      shield: victim.shield,
+      markedUntil,
+    };
+  }
+
+  /**
+   * Ranger: Bodenpunkt markieren, drei Mikro-Raketen einplanen.
+   *
+   * Der Zielpunkt wird auf 35 m geklemmt und auf die Gelaendehoehe gelegt;
+   * die Einschlaege selbst laufen ueber `updateCharacterSkills`.
+   */
+  private castAirStrike(
+    player: Player,
+    message: CharacterSkillMessage,
+    skill: SkillDefinition,
+    now: number
+  ): void {
+    const aim: SkillAim = { x: message.x, y: message.y, z: message.z };
+    const plan = this.skills.planAirStrike(
+      {
+        id: player.id,
+        name: player.name,
+        skinId: player.skinId,
+        x: player.x,
+        y: player.y,
+        z: player.z,
+        ry: player.ry,
+        team: normalizeTeamId(player.team),
+      },
+      aim,
+      now,
+      (x, z) => groundHeightAt(this.terrain, x, z)
+    );
+
+    const event = this.skillEventBase(player, skill);
+    event.stage = 'warn';
+    event.tx = plan.point.x;
+    event.ty = plan.point.y;
+    event.tz = plan.point.z;
+    event.warningMs = plan.warnMs;
+    this.broadcast('character_skill_fx', event);
+  }
+
+  /** Faellige Luftschlag-Einschlaege aus der Warteschlange abarbeiten. */
+  private updateCharacterSkills(now: number): void {
+    for (const impact of this.skills.update(now)) this.applyAirStrikeImpact(impact);
+  }
+
+  /**
+   * Ein Einschlag des Luftschlags.
+   *
+   * Voller Schaden im 4-m-Radius (kein Splash-Abfall), Deckung schluckt ihn
+   * wie bei jeder Explosion. Bauteile brechen, Fass-Ketten zuenden, Bots
+   * fliegen - und alle Clients bekommen Ort und Treffer fuer Feuerball,
+   * Schockwelle und Kamera-Shake.
+   */
+  private applyAirStrikeImpact(impact: AirStrikeImpact): void {
+    const owner = this.state.players.get(impact.byId);
+    const skill = SKILLS.tactical_air_strike;
+    const origin = { x: impact.x, y: impact.y + 0.2, z: impact.z };
+    const hits: SkillHitReport[] = [];
+
+    const targets = filterSkillTargets(
+      this.state.players.values(),
+      origin,
+      impact.radius,
+      (victim) =>
+        victim.id !== impact.byId &&
+        victim.alive &&
+        this.match.isPlaying() &&
+        !this.isFriendlyFire(impact.byId, victim)
+    );
+
+    for (const victim of targets) {
+      const targetY = victim.y + PLAYER.eyeHeight * 0.5;
+      if (!explosionReaches(this.physics, origin, { x: victim.x, y: targetY, z: victim.z }, victim.id)) {
+        continue;
+      }
+      this.applyDamage(victim, impact.byId, impact.damage, 'explosion');
+      hits.push(this.skillHit(victim, impact.damage));
+    }
+
+    const pieces = this.damageStructuresInRadius(origin, impact.radius, skill, impact.byId);
+
+    this.bots.applyExplosionImpulse(
+      origin,
+      impact.radius,
+      EXPLOSION_FEEL.rocketPlayer * EXPLOSION_FEEL.botScale
+    );
+    this.barrels?.igniteNear(origin, impact.radius, impact.byId, 1);
+
+    const event: CharacterSkillEvent = {
+      type: skill.id,
+      stage: 'impact',
+      skinId: normalizeSkinId(owner?.skinId),
+      byId: impact.byId,
+      byName: owner?.name ?? 'Luftschlag',
+      team: normalizeTeamId(owner?.team),
+      x: impact.x,
+      y: impact.y + 0.2,
+      z: impact.z,
+      tx: impact.x,
+      ty: impact.y,
+      tz: impact.z,
+      radius: impact.radius,
+      impulse: skill.impulse,
+      warningMs: 0,
+      impactIndex: impact.index,
+      hits,
+      pieces,
+    };
+    this.broadcast('character_skill_fx', event);
+  }
+
+  /** Cyber: drei Neon-Shuriken im engen Faecher. */
+  private castShurikenFan(player: Player, skill: SkillDefinition): void {
+    const rays = fanDirections(player.ry, skill.count, skill.spreadRad);
+    for (const ray of rays) this.spawnSkillProjectile(player, ray, skill);
+
+    const middle = rays[Math.floor(rays.length / 2)] ?? { x: 0, y: 0, z: -1 };
+    const event = this.skillEventBase(player, skill);
+    event.stage = 'cast';
+    event.dx = middle.x;
+    event.dy = middle.y;
+    event.dz = middle.z;
+    event.tx = player.x + middle.x * skill.range;
+    event.ty = player.y + PLAYER.eyeHeight * 0.9;
+    event.tz = player.z + middle.z * skill.range;
+    event.rays = rays;
+    this.broadcast('character_skill_fx', event);
+  }
+
+  /**
+   * Eigenes Projektil fuer einen Spezialangriff.
+   *
+   * Kein Waffenpfad: die Shuriken haben keine Munition, keinen Schadensabfall
+   * und keine Schwerkraft. `pierce: 1` laesst sie durch eine Holzwand fliegen
+   * (60 % Restenergie, wie bei jedem Durchschlag).
+   */
+  private spawnSkillProjectile(
+    player: Player,
+    direction: { x: number; y: number; z: number },
+    skill: SkillDefinition
+  ): void {
+    this.lastShotAt.set(player.id, Date.now());
+
+    const projectile = new Projectile();
+    projectile.ownerId = player.id;
+    projectile.weaponId = SKILL_SHURIKEN_WEAPON_ID;
+    projectile.color = player.color;
+    projectile.damage = skill.damage;
+    projectile.x = player.x;
+    projectile.y = player.y + PLAYER.eyeHeight * 0.9;
+    projectile.z = player.z;
+    projectile.vx = direction.x * skill.projectileSpeed;
+    projectile.vy = direction.y * skill.projectileSpeed;
+    projectile.vz = direction.z * skill.projectileSpeed;
+    projectile.kind = 'shuriken';
+    projectile.gravityScale = 0;
+    projectile.acceleration = 0;
+    projectile.maxSpeed = skill.projectileSpeed;
+    projectile.damageFalloffStart = 0;
+    projectile.damageFalloffEnd = 0;
+    projectile.damageFalloffMin = 1;
+    projectile.distance = 0;
+    projectile.explosionRadius = 0;
+    projectile.pierce = 1;
+    projectile.bornAt = Date.now();
+
+    this.state.projectiles.set(String(this.nextProjectileId), projectile);
+    this.nextProjectileId += 1;
+  }
+
+  /** Heavy: Schockwelle rund um den Panzer. */
+  private castSeismicSlam(player: Player, skill: SkillDefinition): void {
+    const origin = { x: player.x, y: player.y + 0.3, z: player.z };
+    const hits: SkillHitReport[] = [];
+
+    const targets = filterSkillTargets(
+      this.state.players.values(),
+      { x: player.x, y: player.y + PLAYER.eyeHeight * 0.5, z: player.z },
+      skill.radius,
+      (victim) =>
+        victim.id !== player.id &&
+        victim.alive &&
+        this.match.isPlaying() &&
+        !this.isFriendlyFire(player.id, victim)
+    );
+
+    for (const victim of targets) {
+      this.applyDamage(victim, player.id, skill.damage, 'explosion');
+      hits.push(this.skillHit(victim, skill.damage));
+    }
+
+    const pieces = this.damageStructuresInRadius(origin, skill.radius, skill, player.id);
+
+    // Kraeftiger als eine Rakete: der Bodenschlag wirft hoch und weit.
+    this.bots.applyExplosionImpulse(
+      origin,
+      skill.radius,
+      EXPLOSION_FEEL.rocketPlayer * 1.6 * EXPLOSION_FEEL.botScale
+    );
+    this.barrels?.igniteNear(origin, skill.radius, player.id, 0);
+
+    const event = this.skillEventBase(player, skill);
+    event.stage = 'impact';
+    event.x = origin.x;
+    event.y = origin.y;
+    event.z = origin.z;
+    event.tx = origin.x;
+    event.ty = player.y;
+    event.tz = origin.z;
+    event.hits = hits;
+    event.pieces = pieces;
+    this.broadcast('character_skill_fx', event);
+  }
+
+  /** Scout: sofortiger, piercender Ionen-Strahl mit Team-Markern. */
+  private castEmpLaser(
+    player: Player,
+    message: CharacterSkillMessage,
+    skill: SkillDefinition,
+    now: number
+  ): void {
+    const direction = this.laserDirection(player, message);
+    const origin = {
+      x: player.x,
+      y: player.y + PLAYER.eyeHeight * 0.9,
+      z: player.z,
+    };
+    const trace = this.traceLaser(player.id, origin, direction, skill.range);
+
+    const hits: SkillHitReport[] = [];
+    const markedUntil = skill.revealMs > 0 ? now + skill.revealMs : 0;
+    for (const hit of trace.hits) {
+      if (hit.kind === 'player' && hit.ownerId) {
+        const victim = this.state.players.get(hit.ownerId);
+        if (!victim || !victim.alive || victim.id === player.id) continue;
+        if (this.isFriendlyFire(player.id, victim)) continue;
+
+        // Schild und Ruestung doppelt: der Laser brennt durch blaue Schilde.
+        const amount = shieldAdjustedDamage(skill, victim);
+        this.applyDamage(victim, player.id, amount, 'weapon');
+        hits.push(this.skillHit(victim, amount, markedUntil));
+        continue;
+      }
+
+      if (hit.kind === 'piece' && hit.ownerId) {
+        this.damagePieceById(hit.ownerId, skill.structureDamage, player.id);
+        continue;
+      }
+
+      if (hit.kind === 'barrel' && hit.ownerId) {
+        this.barrels?.damage(hit.ownerId, skill.damage, player.id);
+      }
+    }
+
+    const event = this.skillEventBase(player, skill);
+    event.stage = 'beam';
+    event.dx = direction.x;
+    event.dy = direction.y;
+    event.dz = direction.z;
+    event.tx = trace.end.x;
+    event.ty = trace.end.y;
+    event.tz = trace.end.z;
+    event.markedUntil = markedUntil;
+    event.hits = hits;
+    this.broadcast('character_skill_fx', event);
+  }
+
+  /** Blickrichtung des Lasers aus der Client-Meldung (sonst Blickachse). */
+  private laserDirection(
+    player: Player,
+    message: CharacterSkillMessage
+  ): { x: number; y: number; z: number } {
+    const dx = message.dx ?? 0;
+    const dy = message.dy ?? 0;
+    const dz = message.dz ?? 0;
+    const length = Math.hypot(dx, dy, dz);
+    if (Number.isFinite(length) && length > 1e-4) {
+      return { x: dx / length, y: dy / length, z: dz / length };
+    }
+    // yaw 0 = -Z (Spielkonvention)
+    return { x: -Math.sin(player.ry), y: 0, z: -Math.cos(player.ry) };
+  }
+
+  /**
+   * Strahl mit Durchschlag durch Figuren und Bauteile.
+   *
+   * `traceShot` stoppt an der ersten Figur - der EMP-Laser soll aber durch das
+   * ganze Team schneiden. Deshalb setzt dieser Strahl hinter jedem Treffer neu
+   * an (0,8 m hinter Figuren, 0,45 m hinter Bauteilen).
+   */
+  private traceLaser(
+    ownerId: string,
+    origin: { x: number; y: number; z: number },
+    direction: { x: number; y: number; z: number },
+    range: number
+  ): {
+    hits: Array<{ kind: string; ownerId: string | null; x: number; y: number; z: number }>;
+    end: { x: number; y: number; z: number };
+  } {
+    const hits: Array<{ kind: string; ownerId: string | null; x: number; y: number; z: number }> = [];
+    const end = {
+      x: origin.x + direction.x * range,
+      y: origin.y + direction.y * range,
+      z: origin.z + direction.z * range,
+    };
+    if (!this.physics) return { hits, end };
+
+    let point = { x: origin.x, y: origin.y, z: origin.z };
+    let remaining = range;
+
+    for (let step = 0; step < 32 && remaining > 0.05; step += 1) {
+      const hit = this.physics.raycast(point, direction, remaining, ownerId);
+      if (!hit) break;
+
+      hits.push({ kind: hit.kind, ownerId: hit.ownerId, x: hit.x, y: hit.y, z: hit.z });
+      end.x = hit.x;
+      end.y = hit.y;
+      end.z = hit.z;
+
+      // Boden und Arena-Raender schlucken den Rest
+      if (hit.kind !== 'player' && hit.kind !== 'piece') break;
+
+      const offset = hit.kind === 'player' ? 0.8 : 0.45;
+      remaining -= hit.distance + offset;
+      point = {
+        x: hit.x + direction.x * offset,
+        y: hit.y + direction.y * offset,
+        z: hit.z + direction.z * offset,
+      };
+    }
+
+    return { hits, end };
+  }
+
+  /**
+   * Strukturschaden im Radius (Bodenschlag, Luftschlag).
+   *
+   * Waende nehmen vollen Schaden, Boeden und Rampen die Haelfte - sonst
+   * reisst der Panzer seinem Team den Boden unter den Fuessen weg.
+   */
+  private damageStructuresInRadius(
+    origin: { x: number; y: number; z: number },
+    radius: number,
+    skill: SkillDefinition,
+    byId: string
+  ): string[] {
+    if (skill.structureDamage <= 0) return [];
+
+    const affected: string[] = [];
+    for (const piece of [...this.building.all]) {
+      const bounds = pieceBounds(piece, piece.config);
+      if (distanceToBounds(bounds, origin) > radius) continue;
+
+      const amount = structureDamageFor(skill, piece.type);
+      if (amount <= 0) continue;
+
+      this.damagePieceById(piece.id, amount, byId);
+      affected.push(piece.id);
+    }
+
+    return affected;
   }
 
   /** Naechster verletzter Teamkamerad im Sani-Radius (ohne sich selbst). */
@@ -2115,6 +2622,9 @@ export class GameRoom extends Room<GameState> {
     // Haltung und Ausdauer: Zweibein-Auflage messen, Verbrauch fortschreiben
     this.updateStance(now, deltaSeconds);
 
+    // Angekuendigte Spezialangriffe (Luftschlag): faellige Einschlaege jetzt
+    this.updateCharacterSkills(now);
+
     this.state.projectiles.forEach((projectile, key) => {
       if (now - projectile.bornAt > PROJECTILE.lifetimeMs) {
         finished.push(key);
@@ -2174,6 +2684,32 @@ export class GameRoom extends Room<GameState> {
           const victim = this.state.players.get(hit.ownerId);
           if (victim && victim.alive) {
             this.applyDamage(victim, projectile.ownerId, hit.damage);
+
+            // Shuriken-Treffer: Funkenregen und Neon-Knacken bei allen Clients
+            if (projectile.weaponId === SKILL_SHURIKEN_WEAPON_ID) {
+              const shooter = this.state.players.get(projectile.ownerId);
+              this.broadcast('character_skill_fx', {
+                type: 'neon_shuriken_fan',
+                stage: 'hit',
+                skinId: normalizeSkinId(shooter?.skinId),
+                byId: projectile.ownerId,
+                byName: shooter?.name ?? 'Shuriken',
+                team: normalizeTeamId(shooter?.team),
+                x: hit.x,
+                y: hit.y,
+                z: hit.z,
+                tx: victim.x,
+                ty: victim.y,
+                tz: victim.z,
+                dx: projectile.vx,
+                dy: projectile.vy,
+                dz: projectile.vz,
+                radius: 0,
+                impulse: 0,
+                warningMs: 0,
+                hits: [this.skillHit(victim, hit.damage)],
+              } satisfies CharacterSkillEvent);
+            }
           }
           continue;
         }
@@ -2828,6 +3364,7 @@ export class GameRoom extends Room<GameState> {
     player.alive = true;
     player.respawnAt = 0;
     player.abilityCooldownEndsAt = 0;
+    player.characterSkillCooldownUntil = 0;
     player.isGliding = false;
     player.buildBuffEndsAt = 0;
     player.endurance = ENDURANCE.max;

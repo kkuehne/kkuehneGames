@@ -13,6 +13,7 @@ import type { BuildAim } from '@arena/shared/building/BuildSnapping';
 import type { GameState } from '@arena/shared/schema/GameState';
 import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
 import type { GameModeId, TeamChoice, TeamId } from '@arena/shared/teams/TeamConfig';
+import type { CharacterSkillEvent } from '@arena/shared/customization/SkinConfig';
 
 export interface HitMessage {
   id: string;
@@ -75,7 +76,8 @@ export interface ProjectileImpactMessage {
   ny: number;
   nz: number;
   kind: string;
-  weaponId: WeaponId;
+  /** Waffen-Kennung; Spezialangriffe tragen eigene IDs (z. B. `skill_shuriken`) */
+  weaponId: string;
   /** Wer geschossen hat (fuer den Strahl vom Lauf zum Einschlag) */
   byId: string;
 }
@@ -392,6 +394,44 @@ export class NetworkManager {
   /** F-Taste: aktive Rucksack-Faehigkeit. */
   public sendAbility(): void {
     this.room?.send('ability', {});
+  }
+
+  /**
+   * Q-Taste: Spezialangriff des Charakters.
+   *
+   * Der Zielpunkt (Ranger) und die Blickrichtung (Scout) gehen mit; ohne
+   * Angaben rechnet der Server mit der Blickachse des Spielers.
+   */
+  public sendCharacterSkill(aim: {
+    x?: number;
+    y?: number;
+    z?: number;
+    dx?: number;
+    dy?: number;
+    dz?: number;
+  }): void {
+    this.room?.send('character-skill', aim);
+  }
+
+  /** Server lehnt den Spezialangriff ab (Abklingzeit oder Siegerpodest). */
+  public onCharacterSkillDenied(
+    callback: (message: {
+      reason: 'cooldown' | 'ended' | 'dead';
+      remainingMs?: number;
+      label?: string;
+    }) => void
+  ): void {
+    this.room?.onMessage('character-skill-denied', callback);
+  }
+
+  /**
+   * Spezialangriff-Ereignis: Markierung, Einschlag, Strahl oder Treffer.
+   *
+   * Ein Ereignis versorgt VFX, Kamera-Shake und Audio - inklusive der
+   * Trefferliste, aus der die Clients ihre Marker bauen.
+   */
+  public onCharacterSkill(callback: (message: CharacterSkillEvent) => void): void {
+    this.room?.onMessage<CharacterSkillEvent>('character_skill_fx', callback);
   }
 
   /** Server lehnt die Faehigkeit ab (Cooldown oder rein passiver Rucksack). */

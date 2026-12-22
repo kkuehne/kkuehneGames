@@ -44,6 +44,8 @@ export interface InputHandlers {
   onToggleEndless: () => void;
   /** F: aktive Rucksack-Faehigkeit (Halten bleibt Zielfernrohr/Vorwaermen) */
   onAbility: () => void;
+  /** Q: Spezialangriff des Charakters */
+  onSkill: () => void;
 }
 
 /**
@@ -57,7 +59,8 @@ export interface InputHandlers {
  * - **rechts** zeigt nur die Bauvorschau und baut beim Loslassen ein Teil,
  * - **Mitte (Mausrad-Klick)** baut sofort im Turbo-Takt, solange sie haelt.
  *
- * Bau-Tasten (B, Q) gibt es nicht; **V** bleibt fuer die Perspektive frei.
+ * Bauen liegt komplett auf der Maus; **Q** ist der Spezialangriff des
+ * Charakters, **V** bleibt fuer die Perspektive.
  */
 export class InputController {
   public yaw = 0;
@@ -208,7 +211,7 @@ export class InputController {
       return;
     }
 
-    // V bleibt frei fuer die Perspektive - B und Q sind ersatzlos weg.
+    // V bleibt frei fuer die Perspektive - B ist ersatzlos weg, Q der Skill.
     if (event.code === 'KeyV') {
       this.handlers.onToggleView();
       return;
@@ -226,6 +229,11 @@ export class InputController {
 
     if (event.code === 'KeyF') {
       this.handlers.onAbility();
+      return;
+    }
+
+    if (event.code === 'KeyQ') {
+      this.handlers.onSkill();
       return;
     }
 

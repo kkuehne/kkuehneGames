@@ -37,6 +37,8 @@
     "test:skin": "tsx --tsconfig ./tsconfig.base.json scripts/skin.test.ts",
     "test:team": "tsx --tsconfig ./tsconfig.base.json scripts/team.test.ts",
     "test:backpack": "tsx --tsconfig ./tsconfig.base.json scripts/backpack.test.ts",
+    "test:skill": "tsx --tsconfig ./tsconfig.base.json scripts/character-skill.test.ts",
+    "test:skill-live": "node scripts/skill-smoke.mjs",
     "test:backpack-live": "node scripts/backpack-smoke.mjs",
     "test:team-live": "node scripts/team-smoke.mjs",
     "test:compass": "tsx --tsconfig ./tsconfig.base.json scripts/compass.test.ts",
