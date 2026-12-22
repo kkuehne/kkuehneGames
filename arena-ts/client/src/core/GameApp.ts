@@ -1,13 +1,11 @@
 import * as THREE from 'three';
 
-import { CAMERA, NETWORK, PLAYER } from '@arena/shared/config/GameConfig';
+import { CAMERA, PLAYER } from '@arena/shared/config/GameConfig';
 import { PhysicsWorld, type CharacterHandle } from '@arena/shared/physics/PhysicsWorld';
 import { explosionImpulseAt, EXPLOSION_FEEL } from '@arena/shared/physics/ExplosionImpulse';
 import type { Player } from '@arena/shared/schema/GameState';
 import type { ArenaMap } from '@arena/shared/map/MapTemplates';
 import { TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
-import { canSprint } from '@arena/shared/movement/Endurance';
-import { MOVEMENT } from '@arena/shared/movement/MovementConfig';
 
 import type { OpenWorld } from '@arena/shared/world/WorldGenerator';
 import { FoliageBuilder } from '../graphics/FoliageBuilder.ts';
@@ -42,7 +40,6 @@ import { BuildPreview } from '../building/BuildPreview.ts';
 import { BuildingView } from '../building/BuildingView.ts';
 import { WeaponAttachment } from '../weapons/WeaponAttachment.ts';
 import { WeaponJuice } from '../weapons/WeaponJuice.ts';
-import { skillForPlayer } from '@arena/shared/customization/SkinConfig';
 import {
   backpackDefinition,
   type BackpackDefinition,
@@ -59,6 +56,7 @@ import { WeaponViewSync } from './WeaponViewSync.ts';
 import { InputController } from './InputController.ts';
 import { RoomFlow } from './RoomFlow.ts';
 import { CameraSync } from './CameraSync.ts';
+import { InputActions } from './InputActions.ts';
 import { MatchControls } from './MatchControls.ts';
 import { ProjectileSync } from '../entities/ProjectileSync.ts';
 import { LootSync } from '../loot/LootSync.ts';
@@ -407,26 +405,26 @@ export class GameApp {
     await PhysicsWorld.initialize();
 
     this.input = new InputController(this.graphics.domElement, {
-      onPrimaryAction: this.primaryAction,
-      onSecondaryAction: this.secondaryAction,
-      onSlot: this.selectSlot,
-      onCycle: this.cycleWeapon,
-      onToggleProne: this.toggleProne,
+      onPrimaryAction: this.inputActions.primaryAction,
+      onSecondaryAction: this.inputActions.secondaryAction,
+      onSlot: this.inputActions.selectSlot,
+      onCycle: this.inputActions.cycleWeapon,
+      onToggleProne: this.inputActions.toggleProne,
       onCycleDifficulty: this.matchControls.cycleDifficulty,
-      onBuildStart: this.buildStart,
-      onBuildEnd: this.buildEnd,
-      onBuildCancel: this.buildCancel,
-      onBuildCycle: this.buildCycle,
-      onTurboStart: this.turboStart,
-      onTurboEnd: this.turboEnd,
-      onTurboCancel: this.turboCancel,
+      onBuildStart: this.inputActions.buildStart,
+      onBuildEnd: this.inputActions.buildEnd,
+      onBuildCancel: this.inputActions.buildCancel,
+      onBuildCycle: this.inputActions.buildCycle,
+      onTurboStart: this.inputActions.turboStart,
+      onTurboEnd: this.inputActions.turboEnd,
+      onTurboCancel: this.inputActions.turboCancel,
       onToggleView: this.matchControls.toggleView,
       onInteract: this.lootSync.interact,
       onDropWeapon: this.lootSync.dropWeapon,
       onBotCount: this.matchControls.changeBotCount,
       onToggleEndless: this.matchControls.toggleEndless,
-      onAbility: this.useAbility,
-      onSkill: this.useCharacterSkill,
+      onAbility: this.inputActions.useAbility,
+      onSkill: this.inputActions.useCharacterSkill,
     });
     this.input.setPitchLimits(CAMERA.firstPerson.pitchMin, CAMERA.firstPerson.pitchMax);
     this.hud.onOverlayClick(() => this.input?.requestLock());
@@ -631,7 +629,7 @@ export class GameApp {
     this.worldSetup.updateShadowFocus();
     this.ui.updateWorldHud(state, hudDue);
     this.ui.updateOverlayState();
-    this.sendState(delta);
+    this.inputActions.sendState(delta);
   }
 
   public syncLocalPlayer(entity: PlayerEntity, player: Player): void {
@@ -649,9 +647,9 @@ export class GameApp {
     if (!wasAlive && player.alive) {
       this.matchControls.applyRespawn(player.x, player.z, player.y);
       // Respawn steht immer auf - der Server setzt die Haltung zurueck.
-      this.setProne(false);
+      this.inputActions.setProne(false);
     }
-    if (!player.alive && this.isProne) this.setProne(false);
+    if (!player.alive && this.isProne) this.inputActions.setProne(false);
 
     if (player.alive) {
       this.hud.hideDeath();
@@ -695,219 +693,6 @@ export class GameApp {
     this.grounded = false;
   }
 
-  public sendState(delta: number): void {
-    const network = this.network;
-    const input = this.input;
-    if (!network || !input) return;
-
-    this.sendAccumulator += delta;
-    const interval = 1 / NETWORK.clientStateHz;
-    if (this.sendAccumulator < interval) return;
-    this.sendAccumulator = 0;
-
-    network.sendState(this.position.x, this.position.y, this.position.z, input.yaw, {
-      gliding: this.gliding,
-      pad: performance.now() < this.padFlightUntil,
-      prone: this.isProne,
-      sprint:
-        input.sprinting &&
-        !this.isProne &&
-        canSprint(this.network?.state?.players.get(this.network.sessionId)?.endurance ?? 100),
-      zoom: this.scoped,
-    });
-  }
-
-  /**
-   * Rechtsklick gedrueckt: **nur** die Vorschau aufziehen.
-   *
-   * Gebaut wird beim Loslassen (`buildEnd`) - und nur, wenn in der Zwischenzeit
-   * nicht am Mausrad gedreht wurde. Turbo-Bauen liegt auf der mittleren
-   * Maustaste (`turboStart`).
-   */
-  public buildStart = (): void => {
-    this.audio.ensure();
-    // Bau-Strich-Sperre: Runterbau-Wunsch und Hauptrichtung einfrieren
-    this.buildController.beginStroke();
-    this.buildHeld = true;
-    this.turboBuildAt = 0;
-    this.hud.setBuildHint(this.buildController.pieceName, true);
-  };
-
-  /**
-   * Rechtsklick losgelassen: **jetzt** wird gebaut - genau ein Teil.
-   *
-   * Wurde am Mausrad gedreht, bleibt es bei der Vorwahl: nichts wird gesetzt.
-   */
-  public buildEnd = (): void => {
-    if (this.buildHeld && this.buildController.shouldBuildOnRelease()) {
-      this.buildPlacement.placeBuild(true);
-    }
-
-    this.buildController.endStroke();
-    this.turboBuildAt = 0;
-
-    // Vorschau bleibt an, solange die Mitteltaste noch turbo-baut
-    this.buildHeld = this.input?.turboHeld === true;
-    this.hud.setBuildHint(this.buildController.pieceName, this.buildHeld);
-  };
-
-  /** Rechtsklick abgebrochen (Fokus/Pointer Lock weg): Vorschau aus, kein Fehlklick. */
-  public buildCancel = (): void => {
-    this.buildController.endStroke();
-    this.turboBuildAt = 0;
-    this.buildHeld = this.input?.turboHeld === true;
-    this.hud.setBuildHint(this.buildController.pieceName, this.buildHeld);
-  };
-
-  /**
-   * Mittlere Maustaste (Mausrad-Klick) gedrueckt: Turbo-Bau **sofort**.
-   *
-   * Der erste Auftrag geht in diesem Frame raus, danach alle 85 ms, solange
-   * die Taste haelt (`updateTurboBuild`). Vorschau ist dabei an.
-   */
-  public turboStart = (): void => {
-    this.audio.ensure();
-    this.buildController.beginTurbo();
-    this.buildHeld = true;
-    this.hud.setBuildHint(this.buildController.pieceName, true);
-
-    // Erster Auftrag ohne Verzoegerung
-    if (this.buildController.turboWantsBuild()) this.buildPlacement.placeBuild(true);
-    this.turboBuildAt = performance.now();
-  };
-
-  /** Mittlere Maustaste losgelassen: Turbo aus, Vorschau nur bei Rechtsklick. */
-  public turboEnd = (): void => {
-    this.buildController.endTurbo();
-    this.turboBuildAt = 0;
-    this.buildHeld = this.input?.previewHeld === true;
-    this.hud.setBuildHint(this.buildController.pieceName, this.buildHeld);
-  };
-
-  /** Mittlere Maustaste abgebrochen (Fokus/Pointer Lock weg): nichts bauen. */
-  public turboCancel = (): void => {
-    this.buildController.endTurbo();
-    this.turboBuildAt = 0;
-    this.buildHeld = this.input?.previewHeld === true;
-    this.hud.setBuildHint(this.buildController.pieceName, this.buildHeld);
-  };
-
-  /**
-   * Mausrad bei gehaltenem Rechtsklick: Wand -> Boden -> Rampe -> Wand.
-   *
-   * Die Wahl bleibt gespeichert (auch im Browser), der naechste Rechtsklick
-   * baut sie sofort. Ohne Rechtsklick wechselt dasselbe Rad die Waffe.
-   */
-  public buildCycle = (direction: 1 | -1): void => {
-    // Mausrad im Zug = reine Auswahl: Teil wechseln, aber nichts bauen, bis die
-    // rechte Maustaste neu gedrueckt wird.
-    this.buildController.cyclePiece(direction);
-    this.hud.setBuildHint(this.buildController.pieceName, this.buildHeld);
-    this.hud.setBuildSlots(this.buildHeld ? this.buildController.pieceType : null);
-    this.hud.setStatus(`Bauen: ${this.buildController.pieceName}`);
-  };
-
-  /** Taste C: Hinlegen/Aufstehen (Bauen hat keine Tasten mehr). */
-  public toggleProne = (): void => {
-    const network = this.network;
-    const me = network?.state?.players.get(network?.sessionId ?? '');
-    if (!me?.alive) return;
-
-    this.setProne(!this.isProne);
-  };
-
-  /** Liege-Stellung umschalten: Kapsel, Kamera und Statuszeile ziehen mit. */
-  public setProne(value: boolean): void {
-    if (value === this.isProne) return;
-    this.isProne = value;
-    this.localEntity?.setProne(value);
-    // Eigene Figur bleibt in der Egoansicht unsichtbar (auch nach dem Umschalten).
-    if (this.localEntity) this.localEntity.group.visible = !this.firstPerson;
-
-    const character = this.character;
-    const physics = this.physics;
-    if (character && physics) {
-      physics.setCharacterHeight(
-        character,
-        value ? MOVEMENT.prone.capsuleHeight : 1.8
-      );
-      physics.setCharacterPosition(
-        character,
-        this.position.x,
-        this.position.y,
-        this.position.z
-      );
-    }
-
-    // Aufstehen sperrt den Sprung kurz - sonst huepft Leertaste sofort los.
-    this.jumpBlockedUntil = value
-      ? 0
-      : performance.now() + MOVEMENT.prone.standUpCooldownMs;
-    this.jumpLocked = !value;
-
-    this.hud.setStatus(
-      value ? 'Hinlegen - C oder Leertaste steht auf' : 'Aufgestanden'
-    );
-  }
-
-  /**
-   * Linksklick: schiessen - immer und ohne Ausnahme.
-   *
-   * Fuer den Bau gibt es nur noch die rechte Taste, damit mitten im Gefecht
-   * niemand versehentlich Deckung statt Blei bekommt.
-   */
-  public primaryAction = (): void => {
-    // Erste echte Nutzer-Geste: AudioContext aufwecken
-    this.audio.ensure();
-    this.localCombat.shoot();
-  };
-
-  /** R: nachladen - Bauen hat keine Tasten mehr. */
-  public secondaryAction = (): void => {
-    this.localCombat.reload();
-  };
-
-  public selectSlot = (index: number): void => {
-    // Waehrend der Bau-Vorschau waehlen 1-3 das Bauteil - nicht die Waffe
-    const building = Boolean(this.input?.previewHeld) || Boolean(this.input?.turboHeld);
-    if (building) {
-      const type = this.buildController.selectPieceByIndex(index);
-      if (type) {
-        this.hud.setBuildSlots(type);
-        this.hud.setStatus(`Bauen: ${this.buildController.pieceName}`);
-        return;
-      }
-    }
-
-    // Der Slot ist die Identitaet (doppelte Waffen erlaubt) - nicht die Art
-    this.network?.sendSwitchSlot(index);
-  };
-
-  /**
-   * Mausrad: zum naechsten belegten Slot.
-   *
-   * Die Slots kommen aus dem Schema (`player.weapons`), nicht aus einer festen
-   * Waffenreihenfolge - leere Slots werden uebersprungen, doppelte Waffen sind
-   * eigene Stationen.
-   */
-  public cycleWeapon = (direction: 1 | -1): void => {
-    const network = this.network;
-    const me = network?.state?.players.get(network.sessionId);
-    if (!me || !me.weapons || me.weapons.length === 0) return;
-
-    const count = me.weapons.length;
-    const active = Number(me.activeSlot ?? 0);
-
-    for (let step = 1; step <= count; step += 1) {
-      const index = (((active + direction * step) % count) + count) % count;
-      const slot = me.weapons[index];
-      if (!slot || !slot.weaponId) continue;
-      if (index === active) return;
-      network?.sendSwitchSlot(index);
-      return;
-    }
-  };
-
   public currentWeaponId(): WeaponId {
     const network = this.network;
     const me = network?.state?.players.get(network.sessionId ?? '');
@@ -927,66 +712,6 @@ export class GameApp {
   /** Bau-Reichweite inklusive Bau-Rucksack (+2 m). */
   public buildReach(): number {
     return BUILD_AIM_DISTANCE + this.ownBackpack().buildReachBonus;
-  }
-
-  /**
-   * F-Taste: aktive Rucksack-Faehigkeit.
-   *
-   * Der Server entscheidet ueber Cooldown und Wirkung; der Client schickt nur
-   * den Wunsch. Bauen liegt auf der rechten Maustaste und kommt F nie in die
-   * Quere.
-   */
-  public useAbility = (): void => {
-    const me = this.network?.state?.players.get(this.network.sessionId ?? '');
-    if (!me || !me.alive) return;
-
-    this.network?.sendAbility();
-  };
-
-  /**
-   * Q-Taste: Spezialangriff des Charakters.
-   *
-   * Der Client schickt nur Ziel und Blickrichtung mit - Schaden, Radius und
-   * Abklingzeit rechnet der Server (`server/skills/CharacterSkillSystem.ts`).
-   */
-  public useCharacterSkill = (): void => {
-    const me = this.network?.state?.players.get(this.network.sessionId ?? '');
-    if (!me || !me.alive) return;
-
-    const skill = skillForPlayer(me);
-    this.network?.sendCharacterSkill(this.characterSkillAim(skill.range));
-  };
-
-  /**
-   * Zielhinweis fuer den Spezialangriff aus der Kamera.
-   *
-   * `x/y/z` ist der Punkt in Blickrichtung auf Reichweite (Ranger markiert
-   * dort den Boden), `dx/dy/dz` die normierte Blickrichtung (Scout-Laser).
-   */
-  public characterSkillAim(range: number): {
-    x: number;
-    y: number;
-    z: number;
-    dx: number;
-    dy: number;
-    dz: number;
-  } {
-    const yaw = this.input?.yaw ?? 0;
-    const pitch = this.input?.pitch ?? 0;
-    const cos = Math.cos(pitch);
-    const dx = -Math.sin(yaw) * cos;
-    const dy = -Math.sin(pitch);
-    const dz = -Math.cos(yaw) * cos;
-    const originY = this.position.y + PLAYER.eyeHeight;
-
-    return {
-      x: this.position.x + dx * range,
-      y: originY + dy * range,
-      z: this.position.z + dz * range,
-      dx,
-      dy,
-      dz,
-    };
   }
 
   /** Winkel auf -PI..PI normieren (yaw springt sonst beim Uebergang). */
@@ -1015,8 +740,12 @@ export class GameApp {
 
   public readonly localCombat = new LocalCombat(this);
 
-  private readonly projectileSync = new ProjectileSync(this);
-  private readonly cameraSync = new CameraSync(this);
+  public readonly projectileSync = new ProjectileSync(this);
+
+  public readonly cameraSync = new CameraSync(this);
+
   public readonly matchControls = new MatchControls(this);
+
+  public readonly inputActions = new InputActions(this);
 
 }

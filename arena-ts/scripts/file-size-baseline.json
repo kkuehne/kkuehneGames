@@ -3,11 +3,11 @@
   "updated": "2026-12-22",
   "files": {
     "shared/map/ArenaLayout.ts": 1541,
-    "client/src/core/GameApp.ts": 1022,
     "shared/world/WorldGenerator.ts": 875,
     "shared/building/BuildSnapping.ts": 779,
     "client/src/core/NetworkManager.ts": 778,
     "shared/map/MapGenerator.ts": 774,
+    "client/src/core/GameApp.ts": 751,
     "shared/map/MapTemplates.ts": 737,
     "shared/physics/PhysicsWorld.ts": 703,
     "shared/terrain/TerrainGenerator.ts": 679,

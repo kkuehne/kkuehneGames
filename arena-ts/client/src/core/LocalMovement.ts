@@ -109,7 +109,7 @@ export class LocalMovement {
       this.app.moveSpeedRatio += (moveTarget - this.app.moveSpeedRatio) * Math.min(1, delta * 8);
 
       // Leertaste im Liegen steht auf (und springt nicht sofort).
-      if (this.app.isProne && input.jumpRequested) this.app.setProne(false);
+      if (this.app.isProne && input.jumpRequested) this.app.inputActions.setProne(false);
 
       if (inWater) {
         // Schwimmen: Auftrieb zieht zur Oberflaeche, Leertaste hebt an
