@@ -37,9 +37,9 @@ export class CameraSync {
 
     this.app.camera3d.update(delta, {
       firstPerson: this.app.firstPerson,
-      x: this.app.position.x,
-      y: this.app.position.y,
-      z: this.app.position.z,
+      x: this.app.body.position.x,
+      y: this.app.body.position.y,
+      z: this.app.body.position.z,
       yaw: input.yaw,
       pitch: input.pitch,
       baseFov: this.app.firstPerson ? CAMERA.firstPerson.fov : CAMERA.fov,

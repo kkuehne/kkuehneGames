@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-import { PhysicsWorld, type CharacterHandle } from '@arena/shared/physics/PhysicsWorld';
+import type { PhysicsWorld } from '@arena/shared/physics/PhysicsWorld';
 import type { Player } from '@arena/shared/schema/GameState';
 import { WorldSetup } from '../world/WorldSetup.ts';
 import { CompassHUD } from '../ui/CompassHUD.ts';
@@ -27,6 +27,7 @@ import {
 } from '@arena/shared/customization/BackpackConfig';
 import { BUILD_AIM_DISTANCE } from '@arena/shared/building/BuildSnapping';
 import { isFriendly, normalizeTeamId, type GameModeId, type TeamChoice } from '@arena/shared/teams/TeamConfig';
+import { BodyState } from './BodyState.ts';
 import { bootstrapScene } from './SceneBootstrap.ts';
 import { startApp } from './AppStartup.ts';
 import { GameLoop } from './GameLoop.ts';
@@ -118,10 +119,6 @@ export class GameApp {
   public readonly juice = this.boot.juice;
   /** Liege-Stellung (Taste C) - der Server spiegelt sie ins Schema */
   public isProne = false;
-  /** Nach dem Aufstehen kurz gesperrt, damit Leertaste nicht sofort springt */
-  public jumpBlockedUntil = 0;
-  /** Leertaste war beim Aufstehen noch gehalten - erst loslassen, dann springen */
-  public jumpLocked = false;
   public readonly audio = new AudioManager();
   public lastYaw = 0;
   public lastPitch = 0;
@@ -137,33 +134,12 @@ export class GameApp {
    */
   public joinChoice: { gameMode: GameModeId; team: TeamChoice } | null = null;
   public joinNoticeShown = false;
-  public readonly position = new THREE.Vector3();
+  /** Koerper der eigenen Figur: Position, Fall, Sprung, Wegstoss, Gleitschirm */
+  public readonly body = new BodyState();
 
   public physics: PhysicsWorld | null = null;
-  public character: CharacterHandle | null = null;
   public readonly pieceBodies = new Map<string, ReturnType<PhysicsWorld['addBuildingPiece']>>();
 
-  public velocityY = 0;
-  public grounded = true;
-  /** Schwimmzustand - unter Wasser laeuft die Figur langsamer */
-  public swimming = false;
-  /** Nach einem Sprungpad: waagerechter Schub und reduzierte Schwerkraft */
-  public launchX = 0;
-  public launchZ = 0;
-  public launchTime = 0;
-  /** Wegstoss einer Explosion (Rocket-Jump) */
-  public knockX = 0;
-  public knockZ = 0;
-  public knockTime = 0;
-  public padCooldownAt = 0;
-  /** Bis wann der Sprungpad-Flug als "Pad" gemeldet wird (Fallschutz) */
-  public padFlightUntil = 0;
-  /** Gleitschirm offen? (nur Paragleiter) */
-  public gliding = false;
-  /** Nach der Landung: so lange bleibt der Schirm zu (ms, performance.now) */
-  public glideRearmAt = 0;
-  /** Hoechster Punkt seit dem Verlassen des Bodens (fuer die 3,5-m-Regel) */
-  public airbornePeakY = 0;
   public sendAccumulator = 0;
   public wasLocked = false;
 
@@ -238,20 +214,20 @@ export class GameApp {
         // Huelsen anderer Spieler nur in der Naehe - sonst regnet es Messing
         // am ganzen Horizont.
         entity.weapon.onCasing = (position, velocity) => {
-          if (position.distanceToSquared(this.position) > 45 * 45) return;
+          if (position.distanceToSquared(this.body.position) > 45 * 45) return;
           this.vfx.ejectCasing(position, velocity);
           this.vfx.casingPuff(position);
         };
 
         if (entity.isLocal) {
           this.localEntity = entity;
-          this.position.set(player.x, player.y, player.z);
+          this.body.position.set(player.x, player.y, player.z);
           entity.setLocalTransform(player.x, player.y, player.z, player.ry);
           // Startblick vom Server uebernehmen (zeigt zur Arenamitte)
           if (this.input) this.input.yaw = player.ry;
 
-          if (!this.character && this.physics) {
-            this.character = this.physics.createCharacter({
+          if (!this.body.character && this.physics) {
+            this.body.character = this.physics.createCharacter({
               x: player.x,
               z: player.z,
               // leicht ueber dem Boden starten, damit die Kapsel nicht steckt
@@ -284,8 +260,8 @@ export class GameApp {
       // aus der Steuerung, damit Sprung und Blickneigung sofort stimmen.
       if (entity.isLocal) {
         entity.update(delta, {
-          grounded: this.grounded,
-          verticalSpeed: this.velocityY,
+          grounded: this.body.grounded,
+          verticalSpeed: this.body.velocityY,
           pitch: this.input?.pitch ?? 0,
         });
       } else {
@@ -339,7 +315,7 @@ export class GameApp {
     // Chunks folgen dem Spieler: laden, was in Sicht kommt, entladen, was weg ist.
     // Neue Chunks veraendern den Schattenwurf, deshalb fordern sie ein neues
     // Standbild der Schattenkarte an.
-    if (this.worldSetup.chunks?.update(this.position, delta)) this.worldSetup.shadowDirty = true;
+    if (this.worldSetup.chunks?.update(this.body.position, delta)) this.worldSetup.shadowDirty = true;
     // Wolken ziehen langsam ueber den Himmel (und reisen mit der Kamera)
     this.environment.update(delta, this.camera);
     // Faesser: Schema -> Darstellung und lokale Kollisionskoerper

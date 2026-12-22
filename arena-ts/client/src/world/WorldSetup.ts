@@ -139,30 +139,30 @@ export class WorldSetup {
     // Plateau-Startpunkte tragen ihre Deckhoehe bereits im Punkt.
     const groundY = start.y ?? this.terrain.getHeightAt(start.x, start.z);
 
-    this.app.character = this.app.physics.createCharacter({
+    this.app.body.character = this.app.physics.createCharacter({
       x: start.x,
       z: start.z,
       feetY: groundY + 0.05,
       ownerId: this.app.network?.sessionId ?? 'local',
     });
 
-    this.app.position.set(start.x, groundY, start.z);
-    this.app.velocityY = 0;
-    this.app.grounded = true;
-    this.app.swimming = false;
-    this.app.launchTime = 0;
-    this.app.launchX = 0;
-    this.app.launchZ = 0;
-    this.app.knockTime = 0;
-    this.app.knockX = 0;
-    this.app.knockZ = 0;
-    this.app.gliding = false;
-    this.app.glideRearmAt = 0;
-    this.app.padFlightUntil = 0;
-    this.app.airbornePeakY = groundY;
+    this.app.body.position.set(start.x, groundY, start.z);
+    this.app.body.velocityY = 0;
+    this.app.body.grounded = true;
+    this.app.body.swimming = false;
+    this.app.body.launchTime = 0;
+    this.app.body.launchX = 0;
+    this.app.body.launchZ = 0;
+    this.app.body.knockTime = 0;
+    this.app.body.knockX = 0;
+    this.app.body.knockZ = 0;
+    this.app.body.gliding = false;
+    this.app.body.glideRearmAt = 0;
+    this.app.body.padFlightUntil = 0;
+    this.app.body.airbornePeakY = groundY;
 
     // Erste Chunks sofort laden, damit der Start nicht in der Luft haengt
-    this.chunks.update(this.app.position, 0);
+    this.chunks.update(this.app.body.position, 0);
 
     this.app.hud.setStatus(
       `Welt ${map.seed} · ${map.halfSize * 2} × ${map.halfSize * 2} m · ` +
@@ -182,11 +182,11 @@ export class WorldSetup {
     const world = this.world;
     if (!world) return;
 
-    const dx = this.app.position.x - this.shadowFocus.x;
-    const dz = this.app.position.z - this.shadowFocus.y;
+    const dx = this.app.body.position.x - this.shadowFocus.x;
+    const dz = this.app.body.position.z - this.shadowFocus.y;
     if (!Number.isFinite(dx) || dx * dx + dz * dz > SHADOW_FOCUS_STEP * SHADOW_FOCUS_STEP) {
-      world.setShadowFocus(this.app.position.x, this.app.position.z);
-      this.shadowFocus.set(this.app.position.x, this.app.position.z);
+      world.setShadowFocus(this.app.body.position.x, this.app.body.position.z);
+      this.shadowFocus.set(this.app.body.position.x, this.app.body.position.z);
       this.shadowDirty = true;
     }
 

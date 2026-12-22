@@ -56,9 +56,9 @@ export class LootSync {
 
       if (!full || item.kind !== 'weapon') return;
       const distance = Math.hypot(
-        item.x - this.app.position.x,
-        item.y - (this.app.position.y + 1),
-        item.z - this.app.position.z
+        item.x - this.app.body.position.x,
+        item.y - (this.app.body.position.y + 1),
+        item.z - this.app.body.position.z
       );
       if (distance > nearestWeaponDistance) return;
 
@@ -98,9 +98,9 @@ export class LootSync {
 
       if (chest.isOpened) return;
 
-      const dx = chest.x - this.app.position.x;
-      const dz = chest.z - this.app.position.z;
-      const dy = chest.y + 0.4 - (this.app.position.y + 1);
+      const dx = chest.x - this.app.body.position.x;
+      const dz = chest.z - this.app.body.position.z;
+      const dy = chest.y + 0.4 - (this.app.body.position.y + 1);
       const distance = Math.hypot(dx, dy, dz);
 
       if (distance > nearestDistance) return;

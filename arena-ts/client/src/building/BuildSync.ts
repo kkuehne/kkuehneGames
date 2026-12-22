@@ -27,7 +27,7 @@ export class BuildSync {
     // Bodenkontakt, Blickneigung und Blickrichtung fuer das Runterbauen (mit
     // Hysterese, damit die Vorschau an der Kante nicht zittert)
     this.app.buildController.updateBuildState(
-      this.app.grounded,
+      this.app.body.grounded,
       this.app.input?.pitch ?? 0,
       this.app.input?.yaw ?? 0
     );
@@ -56,7 +56,7 @@ export class BuildSync {
     }
 
     const target = this.app.buildController.computeTarget(
-      this.app.position,
+      this.app.body.position,
       this.app.input?.yaw ?? 0,
       this.app.input?.pitch ?? 0,
       this.app.buildReach(),
@@ -99,7 +99,7 @@ export class BuildSync {
     if (now - this.app.turboBuildAt < TURBO_BUILD_INTERVAL_MS) return;
 
     const target = this.app.buildController.computeTarget(
-      this.app.position,
+      this.app.body.position,
       input.yaw,
       input.pitch,
       this.app.buildReach(),
@@ -165,7 +165,7 @@ export class BuildSync {
     if (!me?.alive) return;
 
     const height = this.app.isProne ? MOVEMENT.prone.capsuleHeight : 1.8;
-    let liftTo = this.app.position.y;
+    let liftTo = this.app.body.position.y;
 
     state.buildings.forEach((piece) => {
       const type = piece.type;
@@ -183,9 +183,9 @@ export class BuildSync {
           baseY: piece.baseY,
         },
         config,
-        this.app.position.x,
-        this.app.position.y,
-        this.app.position.z,
+        this.app.body.position.x,
+        this.app.body.position.y,
+        this.app.body.position.z,
         height
       );
       if (!stuck) return;
@@ -194,24 +194,24 @@ export class BuildSync {
       if (top > liftTo) liftTo = top;
     });
 
-    if (liftTo <= this.app.position.y + 0.01) return;
+    if (liftTo <= this.app.body.position.y + 0.01) return;
 
-    this.app.position.y = liftTo + 0.02;
-    this.app.velocityY = 0;
-    this.app.grounded = true;
-    this.app.airbornePeakY = this.app.position.y;
-    if (this.app.physics && this.app.character) {
+    this.app.body.position.y = liftTo + 0.02;
+    this.app.body.velocityY = 0;
+    this.app.body.grounded = true;
+    this.app.body.airbornePeakY = this.app.body.position.y;
+    if (this.app.physics && this.app.body.character) {
       this.app.physics.setCharacterPosition(
-        this.app.character,
-        this.app.position.x,
-        this.app.position.y,
-        this.app.position.z
+        this.app.body.character,
+        this.app.body.position.x,
+        this.app.body.position.y,
+        this.app.body.position.z
       );
     }
     this.app.localEntity?.setLocalTransform(
-      this.app.position.x,
-      this.app.position.y,
-      this.app.position.z,
+      this.app.body.position.x,
+      this.app.body.position.y,
+      this.app.body.position.z,
       this.app.input?.yaw ?? 0
     );
     this.app.hud.setStatus('Aus dem Bauteil befreit - nach oben ist frei');

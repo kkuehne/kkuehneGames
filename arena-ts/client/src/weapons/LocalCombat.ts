@@ -61,9 +61,9 @@ export class LocalCombat {
     this.app.camera.getWorldDirection(cameraDirection);
 
     const origin = new THREE.Vector3(
-      this.app.position.x,
-      this.app.position.y + (this.app.firstPerson ? CAMERA.firstPerson.eyeHeight : PLAYER.eyeHeight),
-      this.app.position.z
+      this.app.body.position.x,
+      this.app.body.position.y + (this.app.firstPerson ? CAMERA.firstPerson.eyeHeight : PLAYER.eyeHeight),
+      this.app.body.position.z
     );
     const aimPoint = this.app.camera.position.clone().add(cameraDirection.multiplyScalar(70));
     const direction = aimPoint.sub(origin).normalize();

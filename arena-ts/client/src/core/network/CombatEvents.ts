@@ -89,9 +89,9 @@ export class CombatEvents {
 
   public onExplosion(message: ExplosionMessage): void {
     const distance = Math.hypot(
-      message.x - this.app.position.x,
-      message.y - (this.app.position.y + PLAYER.eyeHeight),
-      message.z - this.app.position.z
+      message.x - this.app.body.position.x,
+      message.y - (this.app.body.position.y + PLAYER.eyeHeight),
+      message.z - this.app.body.position.z
     );
 
     this.app.camera3d.onExplosion(distance);

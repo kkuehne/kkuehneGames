@@ -188,9 +188,9 @@ export class WeaponViewSync {
 
     for (const height of WEAPON_MOUNT.probeHeights) {
       const origin = {
-        x: this.app.position.x,
-        y: this.app.position.y + height,
-        z: this.app.position.z,
+        x: this.app.body.position.x,
+        y: this.app.body.position.y + height,
+        z: this.app.body.position.z,
       };
       const hit = physics.raycast(
         origin,
@@ -203,7 +203,7 @@ export class WeaponViewSync {
       const probe: WallProbe = {
         kind: hit.kind,
         distance: hit.distance,
-        height: hit.y - this.app.position.y,
+        height: hit.y - this.app.body.position.y,
       };
       if (!isValidMountSurface(probe)) continue;
       if (!best || probe.distance < best.distance) best = probe;

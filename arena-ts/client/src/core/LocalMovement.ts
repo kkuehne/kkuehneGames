@@ -46,9 +46,9 @@ export class LocalMovement {
     const impulse = explosionImpulseAt(
       { x, y, z },
       {
-        x: this.app.position.x,
-        y: this.app.position.y + PLAYER.eyeHeight * 0.5,
-        z: this.app.position.z,
+        x: this.app.body.position.x,
+        y: this.app.body.position.y + PLAYER.eyeHeight * 0.5,
+        z: this.app.body.position.z,
       },
       radius,
       power,
@@ -57,11 +57,11 @@ export class LocalMovement {
 
     if (impulse.magnitude < 0.4) return;
 
-    this.app.velocityY += impulse.y;
-    this.app.knockX += impulse.x;
-    this.app.knockZ += impulse.z;
-    this.app.knockTime = Math.max(this.app.knockTime, 0.6);
-    this.app.grounded = false;
+    this.app.body.velocityY += impulse.y;
+    this.app.body.knockX += impulse.x;
+    this.app.body.knockZ += impulse.z;
+    this.app.body.knockTime = Math.max(this.app.body.knockTime, 0.6);
+    this.app.body.grounded = false;
   }
 
   public update(delta: number): void {
@@ -69,18 +69,18 @@ export class LocalMovement {
     const input = this.app.input;
     const state = this.app.network?.state;
     const physics = this.app.physics;
-    const character = this.app.character;
+    const character = this.app.body.character;
     if (!entity || !input || !state) return;
 
     const me = state.players.get(this.app.network?.sessionId ?? '');
     const canMove = Boolean(me?.alive);
 
     // Erst loslassen, dann wieder springen duerfen (Aufstehen per Leertaste).
-    if (!input.jumpRequested) this.app.jumpLocked = false;
+    if (!input.jumpRequested) this.app.body.jumpLocked = false;
 
     // See? Dann wird geschwommen, nicht gelaufen.
-    const groundY = this.app.worldSetup.terrain ? this.app.worldSetup.terrain.getHeightAt(this.app.position.x, this.app.position.z) : 0;
-    const inWater = isInWater(groundY, this.app.position.y);
+    const groundY = this.app.worldSetup.terrain ? this.app.worldSetup.terrain.getHeightAt(this.app.body.position.x, this.app.body.position.z) : 0;
+    const inWater = isInWater(groundY, this.app.body.position.y);
     this.setSwimming(inWater);
 
     if (canMove && physics && character) {
@@ -111,8 +111,8 @@ export class LocalMovement {
           this.app.currentWeaponStats().moveSpeedMultiplier *
           sprint *
           stance *
-          (this.app.gliding ? FALL_DAMAGE.gliderSpeedMultiplier : 1) *
-          moveSpeedFactor(inWater, this.app.position.y) *
+          (this.app.body.gliding ? FALL_DAMAGE.gliderSpeedMultiplier : 1) *
+          moveSpeedFactor(inWater, this.app.body.position.y) *
           delta;
 
         desiredX = (dirX * cos + dirZ * sin) * step;
@@ -120,31 +120,31 @@ export class LocalMovement {
       }
 
       // Sprungpad: der seitliche Schub klingt im Flug ab
-      if (this.app.launchTime > 0) {
-        desiredX += this.app.launchX * delta;
-        desiredZ += this.app.launchZ * delta;
+      if (this.app.body.launchTime > 0) {
+        desiredX += this.app.body.launchX * delta;
+        desiredZ += this.app.body.launchZ * delta;
         const drag = Math.exp(-MOVEMENT.jumpPad.glideDrag * delta);
-        this.app.launchX *= drag;
-        this.app.launchZ *= drag;
-        this.app.launchTime = Math.max(0, this.app.launchTime - delta);
+        this.app.body.launchX *= drag;
+        this.app.body.launchZ *= drag;
+        this.app.body.launchTime = Math.max(0, this.app.body.launchTime - delta);
       }
 
       // Explosions-Wegstoss (Rocket-Jump): seitlich plus einmaliger Schub nach oben
-      if (this.app.knockTime > 0) {
-        desiredX += this.app.knockX * delta;
-        desiredZ += this.app.knockZ * delta;
+      if (this.app.body.knockTime > 0) {
+        desiredX += this.app.body.knockX * delta;
+        desiredZ += this.app.body.knockZ * delta;
         const drag = Math.exp(-4.5 * delta);
-        this.app.knockX *= drag;
-        this.app.knockZ *= drag;
-        this.app.knockTime = Math.max(0, this.app.knockTime - delta);
-        if (this.app.knockTime === 0) {
-          this.app.knockX = 0;
-          this.app.knockZ = 0;
+        this.app.body.knockX *= drag;
+        this.app.body.knockZ *= drag;
+        this.app.body.knockTime = Math.max(0, this.app.body.knockTime - delta);
+        if (this.app.body.knockTime === 0) {
+          this.app.body.knockX = 0;
+          this.app.body.knockZ = 0;
         }
       }
 
       // Wippen der Waffe: weich zwischen Stehen und Laufen ueberblenden
-      const moveTarget = length > 0 && this.app.grounded ? 1 : 0;
+      const moveTarget = length > 0 && this.app.body.grounded ? 1 : 0;
       this.app.weaponViewSync.moveSpeedRatio += (moveTarget - this.app.weaponViewSync.moveSpeedRatio) * Math.min(1, delta * 8);
 
       // Leertaste im Liegen steht auf (und springt nicht sofort).
@@ -152,79 +152,79 @@ export class LocalMovement {
 
       if (inWater) {
         // Schwimmen: Auftrieb zieht zur Oberflaeche, Leertaste hebt an
-        this.app.grounded = false;
-        this.app.gliding = false;
-        this.app.launchTime = 0;
-        this.app.launchX = 0;
-        this.app.launchZ = 0;
-        this.app.knockTime = 0;
-        this.app.knockX = 0;
-        this.app.knockZ = 0;
-        this.app.velocityY = swimVerticalSpeed(this.app.position.y, input.jumpRequested);
+        this.app.body.grounded = false;
+        this.app.body.gliding = false;
+        this.app.body.launchTime = 0;
+        this.app.body.launchX = 0;
+        this.app.body.launchZ = 0;
+        this.app.body.knockTime = 0;
+        this.app.body.knockX = 0;
+        this.app.body.knockZ = 0;
+        this.app.body.velocityY = swimVerticalSpeed(this.app.body.position.y, input.jumpRequested);
       } else {
         // Gleitschirm: Leertaste im freien Fall ab 3,5 m oeffnet das Segel.
         // Danach sinkt die Figur konstant mit 3,5 m/s statt zu fallen.
         if (
           canOpenGlider({
             backpackId: backpack.id,
-            airborne: !this.app.grounded,
-            fallDistance: this.app.airbornePeakY - this.app.position.y,
-            rearmAt: this.app.glideRearmAt,
+            airborne: !this.app.body.grounded,
+            fallDistance: this.app.body.airbornePeakY - this.app.body.position.y,
+            rearmAt: this.app.body.glideRearmAt,
             now: performance.now(),
           }) &&
           input.jumpRequested
         ) {
-          this.app.gliding = true;
-          this.app.velocityY = -FALL_DAMAGE.gliderSinkRate;
+          this.app.body.gliding = true;
+          this.app.body.velocityY = -FALL_DAMAGE.gliderSinkRate;
           this.app.hud.setStatus('Gleitschirm offen - sanft sinken');
         }
 
-        if (input.jumpRequested && this.app.grounded && !this.app.jumpLocked && performance.now() >= this.app.jumpBlockedUntil) {
-          this.app.velocityY = PLAYER.jumpSpeed;
-          this.app.grounded = false;
-          this.app.airbornePeakY = this.app.position.y;
+        if (input.jumpRequested && this.app.body.grounded && !this.app.body.jumpLocked && performance.now() >= this.app.body.jumpBlockedUntil) {
+          this.app.body.velocityY = PLAYER.jumpSpeed;
+          this.app.body.grounded = false;
+          this.app.body.airbornePeakY = this.app.body.position.y;
         }
 
         // Nur in der Luft wirkt Schwerkraft - sonst wuerde die Figur bei
         // Bodenkontakt langsam in den Boden sinken.
-        if (this.app.grounded) {
-          this.app.velocityY = 0;
-        } else if (this.app.gliding) {
-          this.app.velocityY = -FALL_DAMAGE.gliderSinkRate;
+        if (this.app.body.grounded) {
+          this.app.body.velocityY = 0;
+        } else if (this.app.body.gliding) {
+          this.app.body.velocityY = -FALL_DAMAGE.gliderSinkRate;
         } else {
           const gravity =
-            this.app.launchTime > 0
+            this.app.body.launchTime > 0
               ? PLAYER.gravity * MOVEMENT.jumpPad.glideGravityScale
               : PLAYER.gravity;
-          this.app.velocityY += gravity * delta;
+          this.app.body.velocityY += gravity * delta;
         }
       }
 
       // Die Physik entscheidet ueber Rampen, Waende, Kanten und Bodenkontakt
       const result = physics.moveCharacter(character, {
         x: desiredX,
-        y: this.app.velocityY * delta,
+        y: this.app.body.velocityY * delta,
         z: desiredZ,
       });
 
       // Landung: vor dem Nullsetzen der Fallgeschwindigkeit merken
-      const fallSpeed = -this.app.velocityY;
-      const wasGrounded = this.app.grounded;
-      const wasGliding = this.app.gliding;
+      const fallSpeed = -this.app.body.velocityY;
+      const wasGrounded = this.app.body.grounded;
+      const wasGliding = this.app.body.gliding;
 
-      this.app.grounded = result.grounded && !inWater;
-      if (this.app.grounded) {
-        if (this.app.velocityY <= 0) this.app.velocityY = 0;
-        this.app.launchTime = 0;
-        this.app.launchX = 0;
-        this.app.launchZ = 0;
-        this.app.knockTime = 0;
-        this.app.knockX = 0;
-        this.app.knockZ = 0;
+      this.app.body.grounded = result.grounded && !inWater;
+      if (this.app.body.grounded) {
+        if (this.app.body.velocityY <= 0) this.app.body.velocityY = 0;
+        this.app.body.launchTime = 0;
+        this.app.body.launchX = 0;
+        this.app.body.launchZ = 0;
+        this.app.body.knockTime = 0;
+        this.app.body.knockX = 0;
+        this.app.body.knockZ = 0;
 
         if (wasGliding) {
-          this.app.gliding = false;
-          this.app.glideRearmAt = performance.now() + FALL_DAMAGE.gliderRearmMs;
+          this.app.body.gliding = false;
+          this.app.body.glideRearmAt = performance.now() + FALL_DAMAGE.gliderRearmMs;
           this.app.hud.setStatus('Gelandet - Gleitschirm in 3 s bereit');
         }
       }
@@ -233,26 +233,26 @@ export class LocalMovement {
         this.app.juice.onLand(fallSpeed);
       }
 
-      this.app.position.set(result.x, result.y, result.z);
+      this.app.body.position.set(result.x, result.y, result.z);
 
       // Hoechster Punkt seit dem Verlassen des Bodens - Grundlage der 3,5-m-Regel
-      if (this.app.grounded) this.app.airbornePeakY = this.app.position.y;
-      else this.app.airbornePeakY = Math.max(this.app.airbornePeakY, this.app.position.y);
+      if (this.app.body.grounded) this.app.body.airbornePeakY = this.app.body.position.y;
+      else this.app.body.airbornePeakY = Math.max(this.app.body.airbornePeakY, this.app.body.position.y);
 
-      const beforeX = this.app.position.x;
-      const beforeZ = this.app.position.z;
-      clampToArena(this.app.position, PLAYER.radius, WORLD.halfSize);
+      const beforeX = this.app.body.position.x;
+      const beforeZ = this.app.body.position.z;
+      clampToArena(this.app.body.position, PLAYER.radius, WORLD.halfSize);
 
-      if (beforeX !== this.app.position.x || beforeZ !== this.app.position.z) {
-        physics.setCharacterPosition(character, this.app.position.x, this.app.position.y, this.app.position.z);
+      if (beforeX !== this.app.body.position.x || beforeZ !== this.app.body.position.z) {
+        physics.setCharacterPosition(character, this.app.body.position.x, this.app.body.position.y, this.app.body.position.z);
       }
 
       // Steht die Figur auf einem Sprungpad?
       this.tryJumpPad();
     }
 
-    entity.setLocalTransform(this.app.position.x, this.app.position.y, this.app.position.z, input.yaw);
-    entity.setGliding(this.app.gliding);
+    entity.setLocalTransform(this.app.body.position.x, this.app.body.position.y, this.app.body.position.z, input.yaw);
+    entity.setGliding(this.app.body.gliding);
 
     physics?.step(delta);
   }
@@ -260,8 +260,8 @@ export class LocalMovement {
   /** Schwimmzustand setzen und einmalig melden (kein Status-Spam). */
   /** Schwimm-Zustand setzen (See = schwimmen statt laufen). */
   public setSwimming(value: boolean): void {
-    if (value === this.app.swimming) return;
-    this.app.swimming = value;
+    if (value === this.app.body.swimming) return;
+    this.app.body.swimming = value;
     this.app.hud.setStatus(value ? 'Schwimmen - im Wasser langsamer' : 'Wieder an Land');
   }
 
@@ -272,22 +272,22 @@ export class LocalMovement {
   /** Steht die Figur auf einem Sprungpad? Dann Schub in Blickrichtung. */
   public tryJumpPad(): void {
     const world = this.app.worldSetup.openWorld;
-    if (!world || this.app.swimming) return;
+    if (!world || this.app.body.swimming) return;
 
     const now = performance.now();
-    if (now < this.app.padCooldownAt) return;
+    if (now < this.app.body.padCooldownAt) return;
 
-    const pad = jumpPadAt(world.jumpPads, this.app.position.x, this.app.position.y, this.app.position.z);
+    const pad = jumpPadAt(world.jumpPads, this.app.body.position.x, this.app.body.position.y, this.app.body.position.z);
     if (!pad) return;
 
     const launch = jumpPadLaunch(pad);
-    this.app.velocityY = launch.up;
-    this.app.launchX = launch.x;
-    this.app.launchZ = launch.z;
-    this.app.launchTime = 6;
-    this.app.grounded = false;
-    this.app.padFlightUntil = now + 6000;
-    this.app.padCooldownAt = now + MOVEMENT.jumpPad.cooldownMs;
+    this.app.body.velocityY = launch.up;
+    this.app.body.launchX = launch.x;
+    this.app.body.launchZ = launch.z;
+    this.app.body.launchTime = 6;
+    this.app.body.grounded = false;
+    this.app.body.padFlightUntil = now + 6000;
+    this.app.body.padCooldownAt = now + MOVEMENT.jumpPad.cooldownMs;
     this.app.hud.setStatus(`Sprungpad: ${pad.label}`);
   }
 }

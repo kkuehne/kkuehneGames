@@ -43,7 +43,7 @@ export class BuildPlacement {
     const yaw = this.app.input?.yaw ?? 0;
     const pitch = this.app.input?.pitch ?? 0;
     const target = this.app.buildController.computeTarget(
-      this.app.position,
+      this.app.body.position,
       yaw,
       pitch,
       this.app.buildReach(),
@@ -130,10 +130,10 @@ export class BuildPlacement {
       hanging: target.descend,
       // Steht die Figur fest, ist die Anschlusszelle vor ihr immer baubar
       playerStand: {
-        x: this.app.position.x,
-        z: this.app.position.z,
-        feetY: this.app.position.y,
-        grounded: this.app.grounded,
+        x: this.app.body.position.x,
+        z: this.app.body.position.z,
+        feetY: this.app.body.position.y,
+        grounded: this.app.body.grounded,
       },
     });
   }
@@ -197,9 +197,9 @@ export class BuildPlacement {
         baseY: target.baseY,
       },
       getPieceConfig(type),
-      this.app.position.x,
-      this.app.position.y,
-      this.app.position.z,
+      this.app.body.position.x,
+      this.app.body.position.y,
+      this.app.body.position.z,
       height
     );
   }

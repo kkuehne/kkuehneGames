@@ -102,20 +102,20 @@ export class MatchControls {
         : this.app.worldSetup.terrain
           ? this.app.worldSetup.terrain.getHeightAt(x, z)
           : 0;
-    this.app.position.set(x, groundY, z);
-    this.app.velocityY = 0;
-    this.app.grounded = true;
-    this.app.swimming = false;
-    this.app.launchTime = 0;
-    this.app.launchX = 0;
-    this.app.launchZ = 0;
-    this.app.gliding = false;
-    this.app.glideRearmAt = 0;
-    this.app.padFlightUntil = 0;
-    this.app.airbornePeakY = groundY;
+    this.app.body.position.set(x, groundY, z);
+    this.app.body.velocityY = 0;
+    this.app.body.grounded = true;
+    this.app.body.swimming = false;
+    this.app.body.launchTime = 0;
+    this.app.body.launchX = 0;
+    this.app.body.launchZ = 0;
+    this.app.body.gliding = false;
+    this.app.body.glideRearmAt = 0;
+    this.app.body.padFlightUntil = 0;
+    this.app.body.airbornePeakY = groundY;
 
-    if (this.app.physics && this.app.character) {
-      this.app.physics.setCharacterPosition(this.app.character, x, groundY + 0.05, z);
+    if (this.app.physics && this.app.body.character) {
+      this.app.physics.setCharacterPosition(this.app.body.character, x, groundY + 0.05, z);
     }
 
     this.app.localEntity?.setLocalTransform(x, groundY, z, this.app.input?.yaw ?? 0);

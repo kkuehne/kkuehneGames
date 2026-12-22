@@ -93,8 +93,8 @@ export class GameUiBridge {
     }));
 
     this.app.minimap.update({
-      x: this.app.position.x,
-      z: this.app.position.z,
+      x: this.app.body.position.x,
+      z: this.app.body.position.z,
       yaw: this.app.input?.yaw ?? 0,
       players,
       chests,
@@ -152,8 +152,8 @@ export class GameUiBridge {
     }
 
     this.app.compass.update({
-      x: this.app.position.x,
-      z: this.app.position.z,
+      x: this.app.body.position.x,
+      z: this.app.body.position.z,
       yaw: this.app.input?.yaw ?? 0,
       markers,
     });
@@ -236,7 +236,7 @@ export class GameUiBridge {
       const ready = Date.now() >= (me.abilityCooldownEndsAt ?? 0);
       hints.push({ keys: ['F'], label: backpack.ability.label, active: ready });
     } else if (backpack.hasGlider) {
-      hints.push({ keys: ['Leertaste'], label: 'Gleitschirm im Fall', active: this.app.gliding });
+      hints.push({ keys: ['Leertaste'], label: 'Gleitschirm im Fall', active: this.app.body.gliding });
     }
 
     // Spezialangriff des Charakters: Q

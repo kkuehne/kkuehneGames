@@ -21,23 +21,23 @@ export function installDebugHooks(app: GameApp): void {
       fov: app.camera.fov,
       yaw: app.input?.yaw ?? 0,
       pitch: app.input?.pitch ?? 0,
-      x: app.position.x,
-      y: app.position.y,
-      z: app.position.z,
-      grounded: app.grounded,
-      velocityY: app.velocityY,
-      gliding: app.gliding,
+      x: app.body.position.x,
+      y: app.body.position.y,
+      z: app.body.position.z,
+      grounded: app.body.grounded,
+      velocityY: app.body.velocityY,
+      gliding: app.body.gliding,
     }),
     snapshot: () => {
-      const physicsPosition = app.physics && app.character
-        ? app.physics.getCharacterPosition(app.character)
+      const physicsPosition = app.physics && app.body.character
+        ? app.physics.getCharacterPosition(app.body.character)
         : null;
 
       return {
-        x: app.position.x,
-        y: app.position.y,
-        z: app.position.z,
-        grounded: app.grounded,
+        x: app.body.position.x,
+        y: app.body.position.y,
+        z: app.body.position.z,
+        grounded: app.body.grounded,
         mapSeed: app.worldSetup.worldSeed,
         mapSize: app.worldSetup.map ? app.worldSetup.map.halfSize * 2 : 0,
         round: app.network?.state?.round ?? 0,
@@ -46,11 +46,11 @@ export function installDebugHooks(app: GameApp): void {
         building: app.buildHeld,
         buildPiece: app.buildController.pieceType,
         firstPerson: app.firstPerson,
-        hasCharacter: app.character !== null,
+        hasCharacter: app.body.character !== null,
         hasPhysics: app.physics !== null,
         physicsY: physicsPosition?.feetY ?? null,
         colliders: app.physics?.colliderCount ?? 0,
-        velocityY: app.velocityY,
+        velocityY: app.body.velocityY,
         fov: app.camera.fov,
         yaw: app.input?.yaw ?? 0,
         selfId: app.network?.sessionId ?? null,

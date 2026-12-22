@@ -127,7 +127,7 @@ export class InputActions {
     // Eigene Figur bleibt in der Egoansicht unsichtbar (auch nach dem Umschalten).
     if (this.app.localEntity) this.app.localEntity.group.visible = !this.app.firstPerson;
 
-    const character = this.app.character;
+    const character = this.app.body.character;
     const physics = this.app.physics;
     if (character && physics) {
       physics.setCharacterHeight(
@@ -136,17 +136,17 @@ export class InputActions {
       );
       physics.setCharacterPosition(
         character,
-        this.app.position.x,
-        this.app.position.y,
-        this.app.position.z
+        this.app.body.position.x,
+        this.app.body.position.y,
+        this.app.body.position.z
       );
     }
 
     // Aufstehen sperrt den Sprung kurz - sonst huepft Leertaste sofort los.
-    this.app.jumpBlockedUntil = value
+    this.app.body.jumpBlockedUntil = value
       ? 0
       : performance.now() + MOVEMENT.prone.standUpCooldownMs;
-    this.app.jumpLocked = !value;
+    this.app.body.jumpLocked = !value;
 
     this.app.hud.setStatus(
       value ? 'Hinlegen - C oder Leertaste steht auf' : 'Aufgestanden'
@@ -259,12 +259,12 @@ export class InputActions {
     const dx = -Math.sin(yaw) * cos;
     const dy = -Math.sin(pitch);
     const dz = -Math.cos(yaw) * cos;
-    const originY = this.app.position.y + PLAYER.eyeHeight;
+    const originY = this.app.body.position.y + PLAYER.eyeHeight;
 
     return {
-      x: this.app.position.x + dx * range,
+      x: this.app.body.position.x + dx * range,
       y: originY + dy * range,
-      z: this.app.position.z + dz * range,
+      z: this.app.body.position.z + dz * range,
       dx,
       dy,
       dz,
@@ -281,9 +281,9 @@ export class InputActions {
     if (this.app.sendAccumulator < interval) return;
     this.app.sendAccumulator = 0;
 
-    network.sendState(this.app.position.x, this.app.position.y, this.app.position.z, input.yaw, {
-      gliding: this.app.gliding,
-      pad: performance.now() < this.app.padFlightUntil,
+    network.sendState(this.app.body.position.x, this.app.body.position.y, this.app.body.position.z, input.yaw, {
+      gliding: this.app.body.gliding,
+      pad: performance.now() < this.app.body.padFlightUntil,
       prone: this.app.isProne,
       sprint:
         input.sprinting &&
