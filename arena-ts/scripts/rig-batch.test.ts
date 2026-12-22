@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 
 import { RigBatch, type RigPartSet } from '../client/src/entities/RigBatch.ts';
+import { CharacterRig } from '../client/src/entities/CharacterRig.ts';
 
 const failures: string[] = [];
 
@@ -121,6 +122,7 @@ check(
     (mesh) => mesh.getVisibleAt(0) === false
   )
 );
+check('... auch die Bodenmarkierung', batch.batch('ring').getVisibleAt(0) === false);
 batch.setVisible(rigHandle, true);
 batch.writeMatrices();
 
@@ -196,6 +198,56 @@ const thirdPosition = positionOf(matrixOf(grown, growing.stats.instances.cloth -
 check('Matrizen der neuen Figur stimmen', near(thirdPosition.z, 6), thirdPosition.z.toFixed(2));
 
 // --- Aufraeumen --------------------------------------------------------
+// --- Echte Figur: Ring gehoert zur Sichtbarkeit ------------------------
+const ringScene = new THREE.Group();
+const ringBatch = new RigBatch(ringScene);
+const figure = new CharacterRig(
+  { skinId: 'ranger', accentColor: 'cyan', backpackId: 'ammo_pack' } as never,
+  0x38bdf8,
+  ringBatch
+);
+ringBatch.writeMatrices();
+const ringMesh = ringBatch.batch('ring');
+const visibleRings = (): number => {
+  let visible = 0;
+  for (let id = 0; id < ringMesh.maxInstanceCount; id += 1) {
+    if (ringMesh.getVisibleAt(id)) visible += 1;
+  }
+  return visible;
+};
+check('Figur bringt genau eine Bodenmarkierung mit', visibleRings() === 1, visibleRings());
+
+// Jedes Teil muss eine gleichmaessige Skalierung haben. Eine verzerrte
+// X-Achse waere genau das Zeichen fuer eine doppelt eingerechnete
+// Eltern-Skalierung.
+const scaleMatrix = new THREE.Matrix4();
+const basis = new THREE.Vector3();
+let stretched = 0;
+for (const kind of ['cloth', 'trim', 'metal', 'glow', 'ring'] as const) {
+  const mesh = ringBatch.batch(kind);
+  for (let id = 0; id < mesh.maxInstanceCount; id += 1) {
+    mesh.getMatrixAt(id, scaleMatrix);
+    if (!scaleMatrix.elements.some((value) => value !== 0)) continue;
+    basis.setFromMatrixColumn(scaleMatrix, 0);
+    const sx = basis.length();
+    basis.setFromMatrixColumn(scaleMatrix, 1);
+    const sy = basis.length();
+    if (Math.abs(sx - sy) > 0.01 * Math.max(sx, sy)) stretched += 1;
+  }
+}
+check('keine Achse ist verzerrt (Eltern-Skalierung nur einmal)', stretched === 0, stretched);
+
+figure.setVisible(false);
+ringBatch.writeMatrices();
+check('ausgeblendete Figur blendet auch den Ring aus', visibleRings() === 0, visibleRings());
+
+figure.setVisible(true);
+ringBatch.writeMatrices();
+check('wieder sichtbar heisst wieder Ring', visibleRings() === 1, visibleRings());
+
+figure.dispose();
+ringBatch.dispose();
+
 batch.dispose();
 growing.dispose();
 check('dispose nimmt die Wurzel aus der Szene', !scene.children.includes(batch.root));

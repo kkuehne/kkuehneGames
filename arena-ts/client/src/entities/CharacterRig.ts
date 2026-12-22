@@ -1,5 +1,5 @@
 import { CharacterRigParts } from './CharacterRigParts.ts';
-import { CharacterBackpackParts } from './CharacterBackpackParts.ts';
+import { CharacterBackpackParts, GLIDER_SAIL } from './CharacterBackpackParts.ts';
 import * as THREE from 'three';
 
 import {
@@ -334,7 +334,7 @@ export class CharacterRig {
     const amount = Math.max(0, Math.min(1, this.gliderOpen));
 
     sail.visible = amount > 0.02;
-    sail.scale.setScalar(0.22 + amount * 0.78);
+    sail.scale.setScalar(GLIDER_SAIL.foldedScale + amount * (1 - GLIDER_SAIL.foldedScale));
     left.rotation.z = -1.4 + amount * 1.28;
     right.rotation.z = 1.4 - amount * 1.28;
   }

@@ -311,6 +311,16 @@ RigBatch: 4 BatchedMeshes (cloth | trim | metal | glow) fuer ALLE Figuren
 
 ## Werkzeuge fuer die Session
 
+**Was auf dem Testbild was ist** (`client/spike/rig-batch.png`): Die breite
+helle Flaeche beim rechten Charakter ist das **offene Gleitschirmsegel**
+(2,54 m Spannweite, `GLIDER_SAIL` in `CharacterBackpackParts`) - kein
+verzerrtes Kopfteil. Es steht deshalb als letzte Figur, damit es nicht ueber
+die Nachbarn liegt; Kopfteile sind hoechstens 0,26 m breit. `pnpm spike:rig`
+schreibt die Zahlen dazu in den Bericht (sichtbare Ringe, Spannweite), und
+`pnpm test:rigbatch` prueft, dass keine Instanz eine ungleichmaessige
+Skalierung hat (das waere das Zeichen fuer doppelt eingerechnete
+Eltern-Skalierung) und dass eine ausgeblendete Figur auch ihren Ring verliert.
+
 ```bash
 pnpm dev                                    # Server + Client (Ports 2567 / 5173)
 pnpm audit:drawcalls                        # Standard-URL, Median/Mittel/p95

@@ -7,6 +7,14 @@ import type { CharacterRig } from './CharacterRig.ts';
 import type { CharacterRigParts } from './CharacterRigParts.ts';
 
 /**
+ * Masse des Gleitschirmsegels (Meter). Der Fluegelmittelpunkt liegt
+ * `offset` von der Mitte entfernt, jeder Fluegel ist `span` breit - offen
+ * ergibt das eine Spannweite von `2 * offset + span` (2,54 m). Im Rucksack
+ * liegt das Segel mit `foldedScale` gefaltet.
+ */
+export const GLIDER_SAIL = { span: 1.25, chord: 0.95, offset: 0.645, foldedScale: 0.22 } as const;
+
+/**
  * CharacterBackpackParts - die vier Rucksaecke und das Gleitschirmsegel.
  *
  * Aus `CharacterRigParts` ausgelagert (Dateigroesse, Regel 2): der Rucksack
@@ -112,19 +120,18 @@ export class CharacterBackpackParts {
     const right = new THREE.Group();
     sail.add(left, right);
 
-    const span = 1.25;
-    const chord = 0.95;
+    const { span, chord } = GLIDER_SAIL;
 
     // Zwei Segelfluegel, an der Mitte aufgehaengt
-    this.light(span, 0.02, chord, color, -span / 2 - 0.02, 0, 0, left);
-    this.light(span, 0.02, chord, color, span / 2 + 0.02, 0, 0, right);
+    this.light(span, 0.02, chord, color, -GLIDER_SAIL.offset, 0, 0, left);
+    this.light(span, 0.02, chord, color, GLIDER_SAIL.offset, 0, 0, right);
     // Streben zum Gestell
     this.box(0.02, 0.02, chord, 'metal', -0.06, -0.02, 0, left);
     this.box(0.02, 0.02, chord, 'metal', 0.06, -0.02, 0, right);
 
     left.rotation.z = -1.4;
     right.rotation.z = 1.4;
-    sail.scale.setScalar(0.22);
+    sail.scale.setScalar(GLIDER_SAIL.foldedScale);
     sail.visible = false;
 
     this.rig.gliderSail = sail;

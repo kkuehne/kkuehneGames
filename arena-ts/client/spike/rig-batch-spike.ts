@@ -17,6 +17,7 @@ import { CharacterRig } from '../src/entities/CharacterRig.ts';
 import { CharacterAnimator } from '../src/entities/CharacterAnimator.ts';
 import { RigBatch } from '../src/entities/RigBatch.ts';
 import { RIG_MATERIAL_CLASSES } from '../src/entities/RigMaterials.ts';
+import { GLIDER_SAIL } from '../src/entities/CharacterBackpackParts.ts';
 import { WeaponAttachment } from '../src/weapons/WeaponAttachment.ts';
 import { WeaponBatch } from '../src/weapons/WeaponBatch.ts';
 import type { SkinConfig } from '@arena/shared/customization/SkinConfig';
@@ -65,9 +66,11 @@ function place(x: number, yaw: number, look: SkinConfig, color: number, speed: n
 
 const looks: SkinConfig[] = [
   { skinId: 'ranger', accentColor: 'cyan', backpackId: 'ammo_pack' },
-  { skinId: 'cyber', accentColor: 'magenta', backpackId: 'glider_pack' },
   { skinId: 'heavy', accentColor: 'orange', backpackId: 'builder_pack' },
   { skinId: 'scout', accentColor: 'lime', backpackId: 'medic_pack' },
+  // Gleitschirm zuletzt: das offene Segel ist 2,5 m breit und soll nicht
+  // ueber die Nachbarn liegen (es ist kein verzerrtes Kopfteil).
+  { skinId: 'cyber', accentColor: 'magenta', backpackId: 'glider_pack' },
 ];
 
 const spacing = 1.35;
@@ -85,13 +88,13 @@ const placed = looks.map((look, index) =>
 
 // Teamfarbe auf dem Trim (blau links, rot rechts)
 placed[0]!.rig.setTeam('blue');
-placed[3]!.rig.setTeam('red');
+placed[2]!.rig.setTeam('red');
 
 // Gleitschirm aufgeklappt
-placed[1]!.rig.setGliderOpen(true);
+placed[3]!.rig.setGliderOpen(true);
 
-// Treffer-Gluehen bei der dritten Figur
-placed[2]!.rig.setHitGlow(1);
+// Treffer-Gluehen bei der zweiten Figur
+placed[1]!.rig.setHitGlow(1);
 
 // Waffe in der Hand (Pistole) - sitzt am weaponMount des Torsos
 const weapon = new WeaponAttachment(0x38bdf8, weaponBatch);
@@ -108,8 +111,8 @@ const lmg = new WeaponAttachment(0x38bdf8, weaponBatch);
 lmg.setWeapon('lmg');
 lmg.group.position.set(0, 0, 0);
 lmg.group.rotation.set(0, 0, 0);
-placed[2]!.rig.weaponMount.add(lmg.group);
-placed[2]!.weapon = lmg;
+placed[1]!.rig.weaponMount.add(lmg.group);
+placed[1]!.weapon = lmg;
 
 // Tote/getarnte Figur daneben: darf nicht gezeichnet werden
 const hiddenRig = new CharacterRig(
@@ -153,7 +156,7 @@ const frame = (): void => {
   if (frames === 90) {
     const instances = batch.stats.instances;
     const total =
-      instances.cloth + instances.trim + instances.metal + instances.glow;
+      instances.cloth + instances.trim + instances.metal + instances.glow + instances.ring;
     const hiddenVisible = (() => {
       const mesh = batch.batch('cloth');
       let visible = 0;
@@ -163,11 +166,24 @@ const frame = (): void => {
       return visible;
     })();
 
+    // Ringe: die ausgeblendete Figur darf keinen sichtbaren Ring haben
+    const ringMesh = batch.batch('ring');
+    let visibleRings = 0;
+    for (let id = 0; id < ringMesh.maxInstanceCount; id += 1) {
+      if (ringMesh.getVisibleAt(id)) visibleRings += 1;
+    }
+
+    // Spannweite des offenen Segels: zwei Fluegel plus Mittelstueck
+    const sail = placed[3]!.rig.gliderSail;
+    const sailSpan = sail ? (2 * GLIDER_SAIL.offset + GLIDER_SAIL.span) * sail.scale.x : 0;
+
     const lines = [
       `Figuren: ${batch.stats.rigs} Rigs, ${total} Teile in ${RIG_MATERIAL_CLASSES.length} Batches`,
-      `Instanzen: cloth ${instances.cloth}, trim ${instances.trim}, metal ${instances.metal}, glow ${instances.glow}`,
+      `Instanzen: cloth ${instances.cloth}, trim ${instances.trim}, metal ${instances.metal}, glow ${instances.glow}, ring ${instances.ring}`,
       `Draw-Calls (Pipeline): ${pipeline.drawCalls}`,
       `Sichtbare cloth-Instanzen: ${hiddenVisible} (die ausgeblendete Figur fehlt)`,
+      `Sichtbare Ringe: ${visibleRings} von ${batch.stats.instances.ring} (ausgeblendete Figur ohne Ring)`,
+      `Segel offen: ${sailSpan.toFixed(2)} m Spannweite (Paragleiter, kein verzerrtes Teil)`,
     ];
 
     const report = document.getElementById('report');
