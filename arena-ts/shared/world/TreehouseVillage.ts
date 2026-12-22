@@ -272,3 +272,36 @@ export function buildTreehouseVillage(options: {
   };
 }
 
+
+/**
+ * Zufaelliger Respawn-Punkt auf einer Baumhaus-Veranda.
+ *
+ * Die Veranda ist ein Ring um die Kabine: innen die Wand (`cabinHalf`), aussen
+ * die Deckkante (`deckRadius`). Ein Punkt genau in der Mitte laege **im Haus** -
+ * deshalb wird Winkel und Radius gezogen. Hoehe ist die Veranda (`deckY`).
+ *
+ * `random` ist einsetzbar (Tests), Standard ist `Math.random`.
+ */
+export function treehouseRespawnPoint(
+  village: TreehouseVillage,
+  random: () => number = Math.random
+): TreehousePoint | null {
+  const sites = village.treehouses;
+  if (sites.length === 0) return null;
+
+  const index = Math.min(sites.length - 1, Math.floor(random() * sites.length));
+  const site = sites[index]!;
+
+  const angle = random() * Math.PI * 2;
+  // 0,7 m Abstand zur Kabinenwand und zur Deckkante - niemand spawnt in der Wand
+  // oder mit einem Fuss in der Luft.
+  const inner = site.cabinHalf + 0.7;
+  const outer = Math.max(inner, site.deckRadius - 0.7);
+  const radius = inner + random() * (outer - inner);
+
+  return {
+    x: site.x + Math.cos(angle) * radius,
+    y: site.deckY,
+    z: site.z + Math.sin(angle) * radius,
+  };
+}

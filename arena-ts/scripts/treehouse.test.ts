@@ -22,7 +22,7 @@ import { buildMapChests, buildMapPhysics } from '../shared/map/MapGenerator.ts';
 import { PhysicsWorld } from '../shared/physics/PhysicsWorld.ts';
 import { generateFoliage } from '../shared/terrain/FoliageGenerator.ts';
 import { addTreehouseStructurePhysics } from '../shared/world/TreehousePhysics.ts';
-import { TREEHOUSE } from '../shared/world/TreehouseVillage.ts';
+import { TREEHOUSE, treehouseRespawnPoint } from '../shared/world/TreehouseVillage.ts';
 import { generateOpenWorld } from '../shared/world/WorldGenerator.ts';
 import { NavGrid } from '../server/src/ai/NavGrid.ts';
 import { findPath } from '../server/src/ai/Pathfinder.ts';
@@ -452,6 +452,50 @@ console.log('-- Rampe begehen --');
 }
 
 // --- Ergebnis ------------------------------------------------------------
+// --- Respawn auf den Veranden -------------------------------------------
+console.log('');
+console.log('Respawn: zufaellig auf den Baumhaus-Veranden');
+console.log('');
+
+{
+  const village = world.treehouses;
+  const sites = village.treehouses;
+  let outside = 0;
+  let inCabin = 0;
+  let wrongHeight = 0;
+  const seen = new Set<string>();
+
+  // Fester Zufall: 200 Ziehungen, deterministisch verteilt
+  let cursor = 0;
+  const random = (): number => {
+    cursor = (cursor * 1103515245 + 12345) % 2147483648;
+    return cursor / 2147483648;
+  };
+  cursor = 42;
+
+  for (let index = 0; index < 200; index += 1) {
+    const point = treehouseRespawnPoint(village, random);
+    if (!point) break;
+
+    const site = sites.find(
+      (entry) => Math.hypot(point.x - entry.x, point.z - entry.z) <= entry.deckRadius + 0.01
+    );
+    if (!site) {
+      outside += 1;
+      continue;
+    }
+    seen.add(site.id);
+    const distance = Math.hypot(point.x - site.x, point.z - site.z);
+    if (distance < site.cabinHalf) inCabin += 1;
+    if (Math.abs(point.y - site.deckY) > 1e-6) wrongHeight += 1;
+  }
+
+  check('jeder Respawn-Punkt liegt auf einer Veranda', outside === 0, `${outside} daneben`);
+  check('niemand spawnt in der Kabine', inCabin === 0, `${inCabin} in der Wand`);
+  check('Hoehe ist die Veranda (deckY)', wrongHeight === 0, `${wrongHeight} falsch`);
+  check('alle Baumhaeuser kommen vor', seen.size === sites.length, `${seen.size}/${sites.length}`);
+}
+
 console.log('');
 if (failures.length > 0) {
   console.log(`${failures.length} Pruefung(en) fehlgeschlagen:`);

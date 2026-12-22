@@ -137,6 +137,11 @@ beiden Ebenen - wie bei einer Rampe. Faellt eine Planke, verschwindet ihr
 Collider, ihre Zellen werden gesperrt und alle Clients bekommen
 `bridge-plank-destroyed`.
 
+**Respawn** landet immer auf einer Veranda: `treehouseRespawnPoint()` zieht ein
+zufaelliges Haus und einen zufaelligen Punkt im Veranda-Ring (0,7 m Abstand zur
+Kabinenwand und zur Deckkante, Hoehe = `deckY`). Ohne Dorf (Werkzeugkarte) gilt
+weiter der Karten-Spawn.
+
 Optik und Collider kommen aus derselben Datei (`shared/world/TreehousePhysics.ts`);
 die Modelle baut der Client (`client/src/world/TreehouseBuilder.ts` plus
 `TreehouseCabinBuilder.ts`) und verschmilzt sie je Material. Die Planken sind

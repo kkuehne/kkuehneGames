@@ -10,6 +10,9 @@ import {
   randomSpawnFrom,
 } from '@arena/shared/utils/ArenaMath';
 import {
+  treehouseRespawnPoint,
+} from '@arena/shared/world/TreehouseVillage';
+import {
   groundHeightAt,
 } from '@arena/shared/terrain/TerrainGenerator';
 import {
@@ -143,13 +146,22 @@ export class PlayerLifecycleSystem extends RoomSystem {
 
   public respawn(player: Player): void {
     this.room.combat.cancelAutoSwitch(player.id);
-    const spawn = randomSpawnFrom(player.isBot ? this.map.botSpawns : this.map.spawnPoints);
+    // Respawn immer auf den Baumhaeusern: zufaelliges Haus, zufaelliger Punkt
+    // auf der Veranda (nicht im Haus). Nur ohne Dorf (Werkzeugkarte) gilt der
+    // alte Karten-Spawn.
+    const village = this.openWorld?.treehouses ?? null;
+    const treehouse = village ? treehouseRespawnPoint(village) : null;
+    const spawn =
+      treehouse ?? randomSpawnFrom(player.isBot ? this.map.botSpawns : this.map.spawnPoints);
     const spawnY = spawn.y ?? groundHeightAt(this.terrain, spawn.x, spawn.z);
 
     player.x = spawn.x;
     player.y = spawnY;
     player.z = spawn.z;
-    player.ry = Math.atan2(spawn.x, spawn.z);
+    // Blick zur Dorfmitte (bzw. zur Weltmitte ohne Dorf)
+    player.ry = village
+      ? Math.atan2(spawn.x - village.x, spawn.z - village.z)
+      : Math.atan2(spawn.x, spawn.z);
     player.hp = PLAYER.maxHp;
     player.shield = 0;
     player.alive = true;
