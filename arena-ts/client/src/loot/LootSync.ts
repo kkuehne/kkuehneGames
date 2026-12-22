@@ -1,8 +1,8 @@
 import { LOOT } from '@arena/shared/loot/LootTypes';
 import type { GameState } from '@arena/shared/schema/GameState';
 
-import { ChestEntity } from '../entities/ChestEntity.ts';
 import { LootEntity } from '../entities/LootEntity.ts';
+import { ChestBatch } from './ChestBatch.ts';
 
 import { readWeaponSlots } from '../core/weaponSlots.ts';
 
@@ -20,14 +20,17 @@ import type { GameApp } from '../core/GameApp.ts';
 export class LootSync {
   /** Loot-Items und Truhen aus dem Serverzustand */
   public readonly lootEntities = new Map<string, LootEntity>();
-  public readonly chestEntities = new Map<string, ChestEntity>();
+  /** Alle Truhen instanziert - ein Bestand, wenige Draw-Calls */
+  public readonly chests: ChestBatch;
   public lootTime = 0;
   /** Naechste geschlossene Truhe in Reichweite (fuer [E]) */
   public nearestChestId: string | null = null;
   /** Waffe am Boden in Reichweite, waehrend die Slots voll sind (fuer [G]/[E]) */
   public nearestWeaponLootId: string | null = null;
 
-  constructor(private readonly app: GameApp) {}
+  constructor(private readonly app: GameApp) {
+    this.chests = new ChestBatch(app.scene);
+  }
 
   /** Items aus dem Zustand: erzeugen, animieren, entfernen. */
   public updateLoot(state: GameState, delta: number): void {
@@ -77,25 +80,16 @@ export class LootSync {
 
   /** Truhen: Deckel animieren und die naechste fuer [E] finden. */
   public updateChests(state: GameState, delta: number): void {
-    const seen = new Set<string>();
+    // Truhen stehen fest und werfen Schatten - ein neues Standbild reicht,
+    // wenn eine Truhe dazukommt oder verschwindet.
+    if (this.chests.sync(state.chests, delta, performance.now() / 1000)) {
+      this.app.worldSetup.shadowDirty = true;
+    }
+
     let nearest: string | null = null;
     let nearestDistance: number = LOOT.chestInteractRadius;
 
     state.chests?.forEach((chest, id) => {
-      seen.add(id);
-
-      let entity = this.chestEntities.get(id);
-      if (!entity) {
-        entity = new ChestEntity(chest);
-        this.app.scene.add(entity.group);
-        this.chestEntities.set(id, entity);
-        // Truhen stehen fest und werfen Schatten - einmal neu backen reicht
-        this.app.worldSetup.shadowDirty = true;
-      }
-
-      entity.setOpened(chest.isOpened);
-      entity.update(delta);
-
       if (chest.isOpened) return;
 
       const dx = chest.x - this.app.body.position.x;
@@ -107,13 +101,6 @@ export class LootSync {
       nearest = id;
       nearestDistance = distance;
     });
-
-    for (const [id, entity] of this.chestEntities) {
-      if (seen.has(id)) continue;
-      entity.dispose();
-      this.chestEntities.delete(id);
-      this.app.worldSetup.shadowDirty = true;
-    }
 
     this.nearestChestId = nearest;
   }

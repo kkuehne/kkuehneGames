@@ -48,6 +48,8 @@
     "test:lobby-live": "node scripts/lobby-smoke.mjs",
     "test:map": "tsx --tsconfig ./tsconfig.base.json scripts/map.test.ts",
     "test:world": "tsx --tsconfig ./tsconfig.base.json scripts/world.test.ts",
+    "test:meshcount": "tsx --tsconfig ./tsconfig.base.json scripts/mesh-count.test.ts",
+    "census:world": "tsx --tsconfig ./tsconfig.base.json scripts/world-census.ts",
     "test:terrain": "tsx --tsconfig ./tsconfig.base.json scripts/terrain.test.ts",
     "test:openworld": "tsx --tsconfig ./tsconfig.base.json scripts/openworld.test.ts",
     "test:stealth": "tsx --tsconfig ./tsconfig.base.json scripts/stealth.test.ts",

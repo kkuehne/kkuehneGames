@@ -5,6 +5,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import type { WeaponId } from '@arena/shared/weapons/WeaponTypes';
 
 import { TextureFactory } from '../graphics/TextureFactory.ts';
+import { mergeSiblingMeshes } from '../graphics/MeshMerge.ts';
 
 
 import { buildMinigun, buildRocket } from './mesh/LauncherMeshBuilder.ts';
@@ -32,11 +33,32 @@ export function createWeaponModel(weaponId: WeaponId, materials: WeaponMaterials
   const magazine = model.root.getObjectByName('magazine') ?? null;
   const travel: Record<string, number> = { pistol: 0.14, sniper: 0.17 };
 
-  return {
+  const complete: WeaponModel = {
     ...model,
     magazine,
     magazineTravel: magazine ? (travel[weaponId] ?? 0.14) : 0,
   };
+
+  // Statische Teile je Material verschmelzen: eine Waffe bestand aus bis zu
+  // 45 Meshes, die sich nicht gegeneinander bewegen. Verschmolzen wird nur
+  // innerhalb eines Knotens; alles, was die Animation anfasst (Schlitten,
+  // Magazin, Kammer, Leuchtkern, Muendungsfeuer ...), bleibt ein eigenes Mesh.
+  mergeSiblingMeshes(complete.root, [
+    complete.muzzle,
+    complete.flash,
+    complete.spin,
+    complete.slide,
+    complete.pump,
+    complete.bolt,
+    complete.warhead,
+    complete.magazine,
+    complete.ejectPort,
+    complete.charge,
+    complete.belt?.pivot,
+    ...(complete.belt?.links ?? []),
+  ]);
+
+  return complete;
 }
 
 

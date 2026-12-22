@@ -1,6 +1,8 @@
 import { CharacterRigParts } from './CharacterRigParts.ts';
 import * as THREE from 'three';
 
+import { mergeSiblingMeshes } from '../graphics/MeshMerge.ts';
+
 import {
   ACCENT_COLORS,
   SKINS,
@@ -206,6 +208,12 @@ export class CharacterRig {
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.02;
     this.group.add(ring);
+
+    // Innerhalb jedes Gelenks sind die vielen kleinen Teile bewegungslos:
+    // sie werden je Material zu einer Geometrie verschmolzen. Aus ~50 Meshes
+    // werden so ~25 - sichtbar aendert sich nichts, die Gelenke (und damit
+    // die Animation) bleiben getrennt.
+    mergeSiblingMeshes(this.group);
   }
 
   /** Akzentfarbe wechseln (Visier, Leisten, Duesen) ohne Neuaufbau. */

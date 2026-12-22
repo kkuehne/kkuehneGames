@@ -13,13 +13,13 @@ import type { GameApp } from './GameApp.ts';
 const MAX_DELTA = 0.05;
 
 /**
- * Taktrate fuer alles, was DOM oder 2D-Canvas kostet (12,5 Hz).
+ * Taktrate fuer alles, was DOM oder 2D-Canvas kostet (10 Hz).
  *
  * Minimap, Kompass, Punkte-Liste, Munition und Aktionsleiste aendern sich
  * hoechstens ein paar Mal pro Sekunde. Bei 60 Hz waren das 60 Layout- und
  * Canvas-Durchlaeufe fuer Zahlen, die stillstanden.
  */
-const HUD_INTERVAL = 0.08;
+const HUD_INTERVAL = 0.1;
 
 /**
  * Fenster fuer die FPS-Anzeige (Sekunden).

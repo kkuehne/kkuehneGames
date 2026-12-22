@@ -142,6 +142,12 @@ Geometrie liegt bei den Buildern:
 | `map/WorldLights.ts` | Sonne, Schatten-Fokus, Tunnellampen |
 | `map/WorldStructures.ts` | Rand, Mauern, Tuerme |
 | `map/WorldProps.ts` | Requisiten (Felsen, Baeume, Faesser) als InstancedMesh |
+| `world/ChunkManager.ts` | Chunks laden/entladen, Wasser, Sprungpads |
+| `world/TerrainBatch.ts` | Gelaende-Chunks je Reihe zu einem Mesh verschmolzen |
+| `world/JumpPadView.ts` | alle Sprungpads als zwei InstancedMesh |
+| `graphics/MeshMerge.ts` | statische Teile je Material verschmelzen (Figur, Waffe, Loot) |
+| `loot/ChestGeometries.ts` | Truhen-Assets: verschmolzene Geometrien mit Vertex-Farben |
+| `loot/ChestBatch.ts` | alle Truhen der Karte als acht InstancedMesh |
 | `entities/CharacterRig.ts` | Figur: Farben, Team, Glühen, Glider-Zustand |
 | `entities/CharacterRigParts.ts` | Koerperteile (Becken, Torso, Schultern, Kopf, Rucksack, Beine, Arme) |
 | `entities/ProjectileEntity.ts` | Projektil-Optik: Spur, Flamme, Rauch, Lebenszyklus |
@@ -205,6 +211,8 @@ Klasse; gemalt wird daneben:
 pnpm dev            # Server + Client + Keep-Awake
 pnpm typecheck      # alle drei Pakete
 pnpm lint:size      # Anti-Monolith-Check: keine Datei ueber 400 Zeilen (AGENTS.md §2)
+pnpm test:meshcount # Draw-Call-Bremse: Meshes je Figur und Waffe
+pnpm census:world   # was ein Seed an Bauwerken, Requisiten und Pflanzen baut
 pnpm build          # Client bauen
 pnpm test           # Smoke-Test gegen einen laufenden Server
 pnpm test:world     # Karte, Spawns, Truhen, Laufwege (ohne Server)

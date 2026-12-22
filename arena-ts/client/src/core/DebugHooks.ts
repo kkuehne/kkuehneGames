@@ -27,6 +27,8 @@ export function installDebugHooks(app: GameApp): void {
       grounded: app.body.grounded,
       velocityY: app.body.velocityY,
       gliding: app.body.gliding,
+      /** Draw-Calls des letzten Frames (RenderPass + Bloom + Output) */
+      drawCalls: app.graphics.drawCalls,
     }),
     snapshot: () => {
       const physicsPosition = app.physics && app.body.character

@@ -35,8 +35,25 @@ halten die Frame-Zeit klein:
 | Bloom | volle Fenstergröße | halbe (`BLOOM_SCALE` 0,5) |
 | Schattenkarte | 2048, jeder Frame neu | 1024, statisch (`shadowMap.autoUpdate = false`) |
 | Bauwerks-Draw-Calls | 86 (ein `InstancedMesh` je Steinmaß) | 14 (je Material und Schattenflag eine verschmolzene Geometrie) |
-| Sichtweite | `camera.far` 1100, Nebel bis 760 m | `camera.far` 240, Nebel 150 → 240 m |
-| HUD / Minimap | 60 Hz | 12,5 Hz (`HUD_INTERVAL`) |
+| Sichtweite | `camera.far` 1100, Nebel bis 760 m | `camera.far` 230, Nebel 150 → 230 m |
+| HUD / Minimap | 60 Hz | 10 Hz (`HUD_INTERVAL` 0,1 s) |
+
+**Messung.** Am Spawn stehend, Blick zur Arenamitte, gleiche Zählung
+(WebGL-Draw-Calls pro Frame) vor und nach dem Bündeln:
+
+| Szene | vorher | nachher |
+| --- | --- | --- |
+| allein (`?bots=0`) | 183 DC | **71 DC** |
+| mit drei Bots | 222 DC | **150 DC** |
+
+Die FPS-Box zeigt etwas mehr (101 bzw. 215), weil sie `renderer.info` über
+**alle** Composer-Durchgänge zählt (RenderPass + fünf Bloom-Stufen +
+OutputPass). Beide Zahlen zählen dasselbe Bild, nur unterschiedlich streng.
+Was übrig bleibt, sind die Figuren: eine Figur mit Waffe besteht aus ~43
+Meshes, davon sind im Blickfeld ~20–45 sichtbar. Wer die Zahl weiter drücken
+will, muss die Figuren selbst instanzieren (`THREE.BatchedMesh`: eine
+Geometrie je Materialklasse für **alle** Spieler) – das ist ein eigener
+Umbau, kein Nachziehen.
 
 **Verschmelzen statt instanzieren.** `WorldRenderer.buildStructures()` hängt
 jede Box mit `applyMatrix4` in Weltkoordinaten und fügt sie je Material mit
@@ -46,6 +63,15 @@ Plateau-Steine ergeben 9.072 Vertices - ein Klacks für die GPU, aber 14
 Draw-Calls statt 86. Die Bäume, Palmen, Blumen, Felsen, Kisten und Fässer
 bleiben `InstancedMesh`: dort ist die Geometrie identisch und nur die Matrix
 unterschiedlich.
+
+**Gebündelt statt einzeln.** Auf demselben Weg laufen inzwischen auch die
+Teile, die vorher jedes Exemplar einzeln gebaut hat: Gelaende-Chunks
+(`world/TerrainBatch.ts`, je Reihe ein Mesh), Sprungpads
+(`world/JumpPadView.ts`, zwei `InstancedMesh`), Explosiv-Fässer
+(`entities/BarrelView.ts`, vier) und Truhen (`loot/ChestBatch.ts`, acht).
+Figuren und Waffen verschmelzen ihre statischen Teile je Gelenk und Material
+(`graphics/MeshMerge.ts`). `pnpm test:meshcount` hält die Grenzen fest,
+`pnpm census:world` zählt, was ein Seed überhaupt baut.
 
 **Statische Schatten.** `RenderPipeline.refreshShadows()` fordert ein neues
 Standbild an; aufgerufen wird es nur bei Kartenstart, gebauten oder zerstörten

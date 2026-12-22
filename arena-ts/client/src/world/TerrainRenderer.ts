@@ -135,33 +135,38 @@ export interface ChunkBounds {
 }
 
 /**
- * TerrainRenderer - ein Gelaende-Chunk als Mesh.
+ * TerrainRenderer - die Geometrie eines Gelaende-Chunks.
  *
  * Jeder Chunk bekommt seine eigene `PlaneGeometry` mit Stuetzpunkten im
  * 2-m-Raster. Die Hoehen kommen aus **derselben** `TerrainGenerator`-Karte, aus
  * der auch die Rapier-Heightfields gebaut werden - Client-Darstellung und
  * Physik koennen deshalb nicht auseinander laufen.
  *
- * Das Material wird geteilt (ein `MeshStandardMaterial` fuer alle Chunks):
- * ein Draw-Call je Chunk, aber kein Materialwechsel dazwischen.
+ * Die Klasse liefert nur die fertige, bereits in Weltkoordinaten gebackene
+ * Geometrie. Gezeichnet wird sie vom `TerrainBatch`, der die Chunks einer
+ * Reihe zu **einem** Mesh verschmilzt: 25 Chunks waeren sonst 25 Draw-Calls
+ * fuer dasselbe Material (siehe `world/TerrainBatch.ts`).
  */
 export class TerrainRenderer {
-  private mesh: THREE.Mesh | null = null;
   private geometry: THREE.BufferGeometry | null = null;
 
   constructor(
-    private readonly scene: THREE.Scene,
     private readonly terrain: TerrainGenerator,
     private readonly bounds: ChunkBounds,
-    private readonly material: THREE.Material,
     /** Rasterweite der Stuetzpunkte in Metern */
     private readonly cellSize = 2
   ) {}
 
-  public build(): void {
+  /**
+   * Geometrie des Chunks in Weltkoordinaten.
+   *
+   * `null`, wenn die Flaeche zu klein ist. Der Aufrufer besitzt die Geometrie
+   * und raeumt sie mit `dispose()` wieder weg.
+   */
+  public build(): THREE.BufferGeometry | null {
     const width = this.bounds.maxX - this.bounds.minX;
     const depth = this.bounds.maxZ - this.bounds.minZ;
-    if (width <= 0.5 || depth <= 0.5) return;
+    if (width <= 0.5 || depth <= 0.5) return null;
 
     const segmentsX = Math.max(2, Math.round(width / this.cellSize));
     const segmentsZ = Math.max(2, Math.round(depth / this.cellSize));
@@ -204,20 +209,16 @@ export class TerrainRenderer {
     position.needsUpdate = true;
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geometry.computeVertexNormals();
+
+    // Weltkoordinaten einbacken: dieselbe Lage, die vorher das Mesh ueber
+    // `position` und `rotation.x = -90 Grad` hatte. Damit lassen sich die
+    // Chunks ohne Zwischen-Objekte verschmelzen.
+    geometry.rotateX(-Math.PI / 2);
+    geometry.translate(centerX, 0, centerZ);
     geometry.computeBoundingSphere();
 
-    const mesh = new THREE.Mesh(geometry, this.material);
-    mesh.position.set(centerX, 0, centerZ);
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.receiveShadow = true;
-    mesh.castShadow = false;
-    mesh.name = `terrain-chunk-${this.bounds.minX}-${this.bounds.minZ}`;
-    mesh.matrixAutoUpdate = false;
-    mesh.updateMatrix();
-
     this.geometry = geometry;
-    this.mesh = mesh;
-    this.scene.add(mesh);
+    return geometry;
   }
 
   public get boundsOfChunk(): ChunkBounds {
@@ -225,9 +226,7 @@ export class TerrainRenderer {
   }
 
   public dispose(): void {
-    if (this.mesh) this.scene.remove(this.mesh);
     this.geometry?.dispose();
     this.geometry = null;
-    this.mesh = null;
   }
 }

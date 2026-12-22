@@ -5,6 +5,7 @@ import { rarityStyle, type LootRarity, type LootType } from '@arena/shared/loot/
 import { isWeaponId, type WeaponId } from '@arena/shared/weapons/WeaponTypes';
 
 import { WeaponMaterials, createWeaponModel } from '../weapons/WeaponMeshFactory.ts';
+import { mergeSiblingMeshes } from '../graphics/MeshMerge.ts';
 
 /**
  * LootEntity - ein aufhebbarer Gegenstand in der Welt.
@@ -91,6 +92,11 @@ export class LootEntity {
     this.group.add(this.spinner);
 
     this.buildShape(look);
+
+    // Teile mit demselben Material innerhalb des Spinners verschmelzen
+    // (Flasche: Glas, Munitionskiste: Streifen). Das Item dreht sich als
+    // Ganzes - die Teile bewegen sich nicht gegeneinander.
+    mergeSiblingMeshes(this.spinner);
   }
 
   /** Typabhaengige Grundfarbe (wenn keine Seltenheitsfarbe gewuenscht ist). */

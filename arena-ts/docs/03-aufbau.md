@@ -95,9 +95,12 @@ arena-ts/
 │       ├── graphics/TextureFactory.ts   prozedurale PBR-Texturen inkl. Klippe/Rasen/Seil
 │       ├── graphics/EnvironmentBuilder.ts  Sky, PMREM-Environment, Wolken, Nebel
 │       ├── graphics/TerrainRenderer.ts  Gelaende-Mesh mit Vertex-Farben und Schatten
+│       ├── graphics/MeshMerge.ts        statische Teile je Material verschmelzen
 │       ├── graphics/FoliageBuilder.ts   InstancedMesh fuer Baeume, Palmen, Felsen,
 │       │                                Blumen und hohes Gras (Wind-Shader)
 │       ├── map/WorldRenderer.ts   Meshes der Karte, InstancedMesh fuer Deckung
+│       ├── world/TerrainBatch.ts  Gelaende-Chunks je Reihe zu einem Mesh verschmolzen
+│       ├── world/JumpPadView.ts   alle Sprungpads als zwei InstancedMesh
 │       ├── map/Minimap.ts         runde Minimap: Umrisse, Blips, Schuss-Pings
 │       ├── world/ArenaBuilder.ts   Alt-Name, reicht an WorldRenderer weiter
 │       ├── world/WorldSetup.ts    Welt, Gelaende, Chunks, Faesser je Runde
@@ -117,7 +120,9 @@ arena-ts/
 │       ├── audio/WeaponAudio.ts        Minigun-Motor und Zischen
 │       ├── entities/ProjectileEntity.ts Projektil-Optik je Typ (Tracer, Rakete, Schrot)
 │       ├── entities/LootEntity.ts      schwebende Pickups mit Seltenheits-Ring
-│       ├── entities/ChestEntity.ts     Truhe mit Schloss und aufklappendem Deckel
+│       ├── entities/ChestEntity.ts     Truhen-Zustand: Deckelwinkel, Lage, Stufe
+│       ├── loot/ChestGeometries.ts     Truhen-Assets (verschmolzen, Vertex-Farben)
+│       ├── loot/ChestBatch.ts          alle Truhen als acht InstancedMesh
 │       ├── loot/LootSync.ts      Loot, Truhen, Aufheben/Ablegen (Schema -> Welt)
 │       ├── entities/BarrelView.ts      rote Explosiv-Faesser aus dem Schema
 │       ├── building/BuildController.ts gewaehltes Bauteil (dauerhaft), Zielfeld

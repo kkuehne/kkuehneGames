@@ -10,9 +10,11 @@ import {
   chunkExtent,
 } from '@arena/shared/world/WorldGenerator';
 
+import { JumpPadView } from './JumpPadView.ts';
+import { TerrainBatch } from './TerrainBatch.ts';
 import { TerrainRenderer } from './TerrainRenderer.ts';
 
-/** Ein geladener Chunk: Mesh, Collider und die Grenzen in Weltkoordinaten. */
+/** Ein geladener Chunk: Grenzen in Weltkoordinaten und sein Physik-Collider. */
 interface ChunkEntry {
   readonly key: string;
   readonly ix: number;
@@ -21,7 +23,6 @@ interface ChunkEntry {
   readonly maxX: number;
   readonly minZ: number;
   readonly maxZ: number;
-  readonly renderer: TerrainRenderer;
   collider: ReturnType<PhysicsWorld['addTerrainRegion']> | null;
 }
 
@@ -36,10 +37,11 @@ export interface ChunkManagerOptions {
  * Die Welt ist 480 m gross, gezeichnet wird immer nur die Umgebung des
  * Spielers. Jeder aktive Chunk bekommt:
  *
- * 1. ein Gelaende-Mesh mit Biomfarben (`TerrainRenderer`),
+ * 1. eine Gelaende-Geometrie mit Biomfarben (`TerrainRenderer`), die der
+ *    `TerrainBatch` je Reihe zu einem Mesh verschmilzt,
  * 2. ein **eigenes Rapier-Heightfield** aus derselben Hoehenkarte,
- * 3. beim Verlassen beides wieder weg - Mesh aus der Szene, Collider aus der
- *    Physik.
+ * 3. beim Verlassen beides wieder weg - Geometrie aus dem Batch, Collider aus
+ *    der Physik.
  *
  * Wasser, Sprungpads und die Randblende haengen nicht an Chunks: die
  * Wasserflaeche ist eine einzige grosse Ebene bei y = 0, die Pads stehen an
@@ -50,19 +52,14 @@ export class ChunkManager {
   private readonly chunks = new Map<string, ChunkEntry>();
   private readonly material: THREE.MeshStandardMaterial;
   private readonly groundTexture: THREE.CanvasTexture;
+  private readonly terrainBatch: TerrainBatch;
 
   private readonly water: THREE.Mesh;
   private readonly waterMaterial: THREE.MeshStandardMaterial;
   private readonly waterTexture: THREE.CanvasTexture;
   private readonly waterOffset = new THREE.Vector2();
 
-  private readonly padGroup = new THREE.Group();
-  private readonly padRings: THREE.Mesh[] = [];
-  private readonly padLights: THREE.Mesh[] = [];
-  private readonly padGeometry = new THREE.TorusGeometry(1, 0.16, 8, 28);
-  private readonly padCoreGeometry = new THREE.CylinderGeometry(0.55, 0.9, 0.25, 16);
-  private readonly padMaterial: THREE.MeshStandardMaterial;
-  private readonly padCoreMaterial: THREE.MeshStandardMaterial;
+  private readonly jumpPads: JumpPadView;
 
   private readonly viewRadius: number;
   private time = 0;
@@ -84,6 +81,7 @@ export class ChunkManager {
       roughness: 0.96,
       metalness: 0.03,
     });
+    this.terrainBatch = new TerrainBatch(this.scene, this.material);
 
     this.root.name = 'open-world';
     this.scene.add(this.root);
@@ -114,26 +112,9 @@ export class ChunkManager {
     this.water.updateMatrix();
     this.root.add(this.water);
 
-    // Sprungpads: leuchtender Ring plus Kern, Puls im Update
-    this.padMaterial = new THREE.MeshStandardMaterial({
-      color: 0x22d3ee,
-      emissive: new THREE.Color(0x22d3ee),
-      emissiveIntensity: 1.6,
-      roughness: 0.3,
-      metalness: 0.2,
-    });
-    this.padCoreMaterial = new THREE.MeshStandardMaterial({
-      color: 0xffd27a,
-      emissive: new THREE.Color(0xffb347),
-      emissiveIntensity: 1.2,
-      roughness: 0.4,
-      metalness: 0.1,
-    });
-
-    for (const pad of jumpPads) {
-      this.addPad(pad);
-    }
-    this.root.add(this.padGroup);
+    // Sprungpads: Ring und Kern als je ein InstancedMesh fuer die ganze Karte
+    this.jumpPads = new JumpPadView(jumpPads);
+    this.root.add(this.jumpPads.root);
   }
 
   // --- Chunks ------------------------------------------------------------
@@ -167,15 +148,16 @@ export class ChunkManager {
       changed = true;
     }
 
+    // Geaenderte Gelaende-Reihen neu verschmelzen (nur bei Chunk-Wechsel)
+    if (changed) this.terrainBatch.flush();
+
     // Wasser: langsam rollende Wellen, ohne die Geometrie anzufassen
     this.waterOffset.x = (this.waterOffset.x + delta * 0.012) % 1;
     this.waterOffset.y = (this.waterOffset.y + delta * 0.007) % 1;
     this.waterTexture.offset.copy(this.waterOffset);
 
     // Pads pulsieren, damit man sie im Gelaende sieht
-    const pulse = 0.85 + Math.sin(this.time * 2.4) * 0.15;
-    for (const ring of this.padRings) ring.scale.setScalar(pulse);
-    for (const core of this.padLights) core.scale.y = 0.8 + Math.sin(this.time * 3.1) * 0.25;
+    this.jumpPads.update(this.time);
 
     return changed;
   }
@@ -207,42 +189,23 @@ export class ChunkManager {
     const z = chunkExtent(iz);
     const bounds = { minX: x.min, maxX: x.max, minZ: z.min, maxZ: z.max };
 
-    const renderer = new TerrainRenderer(this.scene, this.terrain, bounds, this.material);
-    renderer.build();
+    const renderer = new TerrainRenderer(this.terrain, bounds);
+    const geometry = renderer.build();
+    if (geometry) this.terrainBatch.setChunk(ix, iz, geometry);
 
     const collider = this.physics
       ? this.physics.addTerrainRegion(this.terrain, bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ)
       : null;
 
-    this.chunks.set(key, { key, ix, iz, ...bounds, renderer, collider });
+    this.chunks.set(key, { key, ix, iz, ...bounds, collider });
     return true;
   }
 
   private unloadChunk(key: string, entry: ChunkEntry): void {
-    entry.renderer.dispose();
+    // Der Batch gibt die Geometrie frei - hier nur austragen.
+    this.terrainBatch.removeChunk(entry.ix, entry.iz);
     if (entry.collider && this.physics) this.physics.removeCollider(entry.collider);
     this.chunks.delete(key);
-  }
-
-  // --- Pads --------------------------------------------------------------
-
-  private addPad(pad: JumpPad): void {
-    const group = new THREE.Group();
-    group.position.set(pad.x, pad.y + 0.08, pad.z);
-    group.name = pad.id;
-
-    const ring = new THREE.Mesh(this.padGeometry, this.padMaterial);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.06;
-    ring.scale.setScalar(pad.radius / 2.4);
-
-    const core = new THREE.Mesh(this.padCoreGeometry, this.padCoreMaterial);
-    core.position.y = 0.16;
-
-    group.add(ring, core);
-    this.padGroup.add(group);
-    this.padRings.push(ring);
-    this.padLights.push(core);
   }
 
   // --- Texturen ----------------------------------------------------------
@@ -329,6 +292,7 @@ export class ChunkManager {
 
   public dispose(): void {
     for (const [key, entry] of [...this.chunks]) this.unloadChunk(key, entry);
+    this.terrainBatch.dispose();
 
     this.scene.remove(this.root);
     this.root.clear();
@@ -337,15 +301,9 @@ export class ChunkManager {
     this.waterMaterial.dispose();
     this.waterTexture.dispose();
 
-    this.padGeometry.dispose();
-    this.padCoreGeometry.dispose();
-    this.padMaterial.dispose();
-    this.padCoreMaterial.dispose();
+    this.jumpPads.dispose();
 
     this.material.dispose();
     this.groundTexture.dispose();
-
-    this.padRings.length = 0;
-    this.padLights.length = 0;
   }
 }

@@ -16,12 +16,12 @@ import { RenderPipeline } from '../graphics/RenderPipeline.ts';
  *
  * `camera.far` und das Nebelende sind **dieselbe** Zahl: was geclippt wird,
  * ist vorher schon vollstaendig in Nebelfarbe verschwunden. Alles jenseits von
- * 240 m muss die GPU also gar nicht erst zeichnen - auf einem Laptop der
+ * 230 m muss die GPU also gar nicht erst zeichnen - auf einem Laptop der
  * groesste Einzelposten.
  */
-const VIEW_FAR = 240;
+const VIEW_FAR = 230;
 const FOG_NEAR = 150;
-const FOG_FAR = 240;
+const FOG_FAR = 230;
 
 /**
  * Alles, was beim Start genau einmal gebaut wird und danach nur noch benutzt.
@@ -57,7 +57,7 @@ export function bootstrapScene(): BootstrappedScene {
     CAMERA.fov,
     window.innerWidth / window.innerHeight,
     0.1,
-    // 240 m reichen bei diesem Nebel: dahinter ist ohnehin alles Horizontfarbe
+    // 230 m reichen bei diesem Nebel: dahinter ist ohnehin alles Horizontfarbe
     VIEW_FAR
   );
   camera.position.set(0, 5, 8);
@@ -67,7 +67,7 @@ export function bootstrapScene(): BootstrappedScene {
   const graphics = new RenderPipeline(document.body);
 
   // Himmel und Umgebungslicht backen, Sonnenrichtung fuer den Schattenwurf.
-  // Nebel und Sichtweite enden auf derselben Distanz (240 m), damit der
+  // Nebel und Sichtweite enden auf derselben Distanz (230 m), damit der
   // Uebergang in den Himmel nirgends als harte Kante auffaellt.
   const environment = new EnvironmentBuilder(graphics.renderer, scene, {
     ...DEFAULT_ENVIRONMENT,

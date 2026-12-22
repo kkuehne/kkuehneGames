@@ -37,10 +37,47 @@ Szene ──RenderPass──► HDR-Ziel (HalfFloat, 4× MSAA) ──UnrealBloom
 
 ## Sichtweite
 
-`camera.far` ist **240 m** und endet genau dort, wo der Nebel voll deckt
-(`fogNear` 150 → `fogFar` 240). Was geclippt wird, ist vorher schon
+`camera.far` ist **230 m** und endet genau dort, wo der Nebel voll deckt
+(`fogNear` 150 → `fogFar` 230). Was geclippt wird, ist vorher schon
 Horizontfarbe – man sieht keinen Schnitt. Die Wolken reisen mit der Kamera
 (70–160 m, 80–135 m hoch), damit sie innerhalb dieser Grenze bleiben.
+
+## Was ein Draw-Call ist – und wie wir sie bündeln
+
+Jedes Mesh mit eigenem Material ist ein Draw-Call. Die Regel im Client lautet
+deshalb: **was sich nicht gegeneinander bewegt, wird verschmolzen; was sich nur
+in der Lage unterscheidet, wird instanziert.**
+
+| Was | Technik | Draw-Calls |
+| --- | --- | --- |
+| Bauwerke der Karte (378 Boxen) | je Material `mergeGeometries` (`map/WorldStructures.ts`) | ~14 |
+| Requisiten (Felsen, Bäume, Kisten, Fässer) | `InstancedMesh` je Bauart (`map/WorldProps.ts`) | 7 |
+| Pflanzen und hohes Gras (12.754 Stück) | `InstancedMesh` je Art (`graphics/FoliageBuilder.ts`) | 9 |
+| Gelaende (25 Chunks) | je Reihe verschmolzen (`world/TerrainBatch.ts`) | 5 |
+| Sprungpads (15) | zwei `InstancedMesh` (`world/JumpPadView.ts`) | 2 |
+| Explosiv-Fässer | vier `InstancedMesh` (`entities/BarrelView.ts`) | 4 |
+| Truhen (22) | acht `InstancedMesh` (`loot/ChestBatch.ts`) | 8 |
+| Figur und Waffe | Teile je Gelenk und Material verschmolzen (`graphics/MeshMerge.ts`) | ~39 + 4–28 |
+
+**Gelaende in Reihen.** Ein Chunk ist 64 m breit, sichtbar sind 5 × 5. Jeder
+Chunk als eigenes Mesh kostete 25 Draw-Calls für ein Material. `TerrainBatch`
+verschmilzt die fünf Chunks einer Reihe zu einer Geometrie – läuft der Spieler
+nach Norden, wird genau eine Reihe neu gebaut (Millisekunden), die anderen vier
+bleiben liegen.
+
+**Truhen und Fässer instanziert.** Beide bestanden vorher aus einer Gruppe mit
+fünf bis acht Meshes *pro Exemplar* und eigenen Materialien. `ChestBatch` und
+`BarrelView` schreiben nur noch Instanzmatrizen: Der animierte Deckel steckt in
+der Matrix, das Leuchtfeuer der goldenen Truhe schwebt über eine einzelne
+Matrix pro Frame. Die Farben der Truhenbaender liegen als Vertex-Farben in der
+Geometrie – deshalb genügen zwei Materialien (Holz, Metall).
+
+**Figuren.** Die Gelenkkette (`hips` → `torso` → `head`, Arme, Knie) bleibt
+getrennt, weil dort jedes Gelenk seine eigene Transformation braucht.
+Innerhalb eines Gelenks bewegt sich nichts gegeneinander, also verschmilzt
+`mergeSiblingMeshes()` dort alle Teile mit demselben Material. Die
+Waffenmodelle machen dasselbe, schützen aber alles, was die Animation anfasst
+(Schlitten, Magazin, Kammer, Leuchtkern, Mündungsfeuer, Gurt).
 
 ## Texturen ohne Bilddateien
 

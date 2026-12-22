@@ -127,8 +127,7 @@ export class WorldSetup {
     // Alles, was zur alten Karte gehoerte, verschwindet
     for (const entity of this.app.lootSync.lootEntities.values()) entity.dispose();
     this.app.lootSync.lootEntities.clear();
-    for (const entity of this.app.lootSync.chestEntities.values()) entity.dispose();
-    this.app.lootSync.chestEntities.clear();
+    this.app.lootSync.chests.clear();
     for (const entity of this.app.projectileSync.projectiles.values()) entity.dispose();
     this.app.projectileSync.projectiles.clear();
     for (const ribbon of this.app.projectileSync.ribbons) ribbon.dispose();
