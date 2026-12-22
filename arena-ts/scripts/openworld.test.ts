@@ -305,15 +305,22 @@ check(
 
 
 
-const spawns = [...world.map.spawnPoints, ...world.map.botSpawns];
+const spawns = [...world.map.spawnPoints];
 check(
   'zwanzig Spieler-Startpunkte (Festungen + Arena)',
   world.map.spawnPoints.length === 20,
   `${world.map.spawnPoints.length}`
 );
 check(
-  'acht Bot-Startpunkte (Festungen + Arena)',
-  world.map.botSpawns.length === 8,
+  'Bot-Startpunkte liegen auf den Baumhaus-Veranden',
+  world.map.botSpawns.length >= 8 &&
+    world.map.botSpawns.every((spawn) =>
+      world.treehouses.treehouses.some(
+        (site) =>
+          Math.abs((spawn.y ?? -1) - site.deckY) < 0.01 &&
+          Math.hypot(spawn.x - site.x, spawn.z - site.z) <= site.deckRadius
+      )
+    ),
   `${world.map.botSpawns.length}`
 );
 

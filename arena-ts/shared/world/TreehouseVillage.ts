@@ -305,3 +305,30 @@ export function treehouseRespawnPoint(
     z: site.z + Math.sin(angle) * radius,
   };
 }
+
+/**
+ * Startpunkte fuer Bots: gleichmaessig im Veranda-Ring verteilt.
+ *
+ * `perHouse` Punkte je Baumhaus (Standard 6) - bei hoechstens 24 Bots bekommt
+ * jeder einen eigenen Punkt, ohne dass `spawnFor` den Versatz-Ring braucht
+ * (der koennte in die Kabine schieben).
+ */
+export function treehouseSpawnPoints(
+  village: TreehouseVillage,
+  perHouse = 6
+): TreehousePoint[] {
+  const points: TreehousePoint[] = [];
+  for (const site of village.treehouses) {
+    const inner = site.cabinHalf + 0.8;
+    const radius = (inner + Math.max(inner, site.deckRadius - 0.8)) / 2;
+    for (let index = 0; index < perHouse; index += 1) {
+      const angle = (index / perHouse) * Math.PI * 2 + site.index * 0.6;
+      points.push({
+        x: site.x + Math.cos(angle) * radius,
+        y: site.deckY,
+        z: site.z + Math.sin(angle) * radius,
+      });
+    }
+  }
+  return points;
+}

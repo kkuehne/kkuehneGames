@@ -43,7 +43,7 @@ import {
 } from './Landmarks';
 import { generateBarrels, type BarrelSpawn } from './Barrels';
 import { clamp01, fbm, ridgedNoise, smoothRange } from './Noise';
-import { buildTreehouseVillage, type TreehouseVillage } from './TreehouseVillage';
+import { buildTreehouseVillage, treehouseSpawnPoints, type TreehouseVillage } from './TreehouseVillage';
 
 // --- Landschaft -----------------------------------------------------------
 
@@ -797,8 +797,8 @@ export function generateOpenWorld(worldSeed: number): OpenWorld {
     });
   }
 
-  // 7. Karte abschliessen
-  const map = draft.build(playerSpawns, botSpawns);
+  const villageSpawns = treehouseSpawnPoints(treehouses);
+  const map = draft.build(playerSpawns, villageSpawns.length > 0 ? villageSpawns : botSpawns);
 
   // 8. Sprungpads: eines je Festung (zielt auf die naechste) plus Bergpads
   const jumpPads = buildJumpPads({

@@ -167,6 +167,7 @@ export class BotManager {
       id,
       name: index >= this.configs.length ? `${config.name} ${index + 1}` : config.name,
       spawnX: spawn.x,
+      spawnY: spawn.y,
       spawnZ: spawn.z,
       weaponId: config.weaponId,
       difficulty: this.difficultyId,

@@ -59,7 +59,6 @@ export interface BotWorld {
   physics: PhysicsWorld | null;
   /** Begehbares Raster fuer die Wegfindung (fehlt = Bots laufen geradeaus) */
   nav?: NavGrid | null;
-  /** Wie viele Bauteile dieser Bot gerade in der Welt hat (Bau-Deckel) */
   ownedPieces?: (botId: string) => number;
   /** Team eines Spielers (fuer Deckung von Teamkameraden) */
   teamOf?: (playerId: string) => TeamId;
@@ -78,6 +77,7 @@ export interface BotOptions {
   id: string;
   name: string;
   spawnX: number;
+  spawnY?: number;
   spawnZ: number;
   weaponId: WeaponId;
   difficulty?: BotDifficultyId;
@@ -148,7 +148,7 @@ export class BotController {
     if (look.accentColor) this.player.accentColor = look.accentColor;
     if (look.backpackId) this.player.backpackId = look.backpackId;
     this.player.x = options.spawnX;
-    this.player.y = 0;
+    this.player.y = options.spawnY ?? 0;
     this.player.z = options.spawnZ;
     this.player.ry = 0;
     this.player.hp = PLAYER.maxHp;
