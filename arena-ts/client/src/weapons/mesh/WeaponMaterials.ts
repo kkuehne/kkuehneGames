@@ -1,17 +1,26 @@
 import * as THREE from 'three';
 
 import { TextureFactory } from '../../graphics/TextureFactory.ts';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 /**
- * WeaponMaterials - die geteilten PBR-Materialien aller Waffen.
+ * WeaponMaterials - die PBR-Materialien der Waffenmodelle.
  *
- * Aus WeaponMeshFactory ausgelagert (reines Refactoring): einmal gebaut,
- * von jedem Builder wiederverwendet.
+ * Zwei Gruppen:
+ *
+ * - **Geteilt** (`steel`, `gunmetal`, `polymer`, `rubber`, `wood`, `brass`,
+ *   `flash`): Oberflaechen, die bei jeder Waffe gleich aussehen. Sie werden
+ *   **einmal** gebaut und von allen Traegern benutzt - sonst haette jeder
+ *   Spieler einen eigenen Satz und ein Waffen-Batch koennte sie nicht
+ *   zusammenfassen.
+ * - **Je Traeger** (`accent`, `lens`, `core`, `heat`, `barrelGlow`, `warhead`):
+ *   die Akzentfarbe gehoert dem Spieler, und die anderen werden animiert
+ *   (Linsenschimmer, Glut des Laufs, verbrauchter Sprengkopf). Ein geteiltes
+ *   Material wuerde hier alle Waffen gleichzeitig aufgluehen lassen.
+ *
+ * `dispose()` gibt deshalb nur die traeger-eigenen Materialien frei.
  */
 
-// --- Materialien ---------------------------------------------------------
+// --- Prozedurale Karten --------------------------------------------------
 
 let environment: THREE.Texture | null = null;
 let perforation: THREE.Texture | null = null;
@@ -106,100 +115,182 @@ export function weaponEnvironment(): THREE.Texture {
   return texture;
 }
 
-/** PBR-Materialsatz einer Waffe (pro Traeger, damit die Farbe passt). */
+// --- Geteilte Materialien ------------------------------------------------
+
+/** Die Oberflaechen, die alle Waffen gemeinsam nutzen (und batchen). */
+export interface SharedWeaponMaterials {
+  steel: THREE.MeshStandardMaterial;
+  gunmetal: THREE.MeshStandardMaterial;
+  polymer: THREE.MeshStandardMaterial;
+  rubber: THREE.MeshStandardMaterial;
+  wood: THREE.MeshStandardMaterial;
+  brass: THREE.MeshStandardMaterial;
+  flash: THREE.MeshBasicMaterial;
+}
+
+let sharedSet: SharedWeaponMaterials | null = null;
+
+/**
+ * Einmal bauen, alle Traeger teilen.
+ *
+ * `flash` ist bewusst weiss: die Farbe des Muendungsfeuers je Waffe kommt als
+ * Instanzfarbe aus dem Waffen-Batch (additiv gemischt bleibt die Reihenfolge
+ * egal).
+ */
+export function sharedWeaponMaterials(): SharedWeaponMaterials {
+  if (sharedSet) return sharedSet;
+
+  const env = weaponEnvironment();
+  const steelMaps = TextureFactory.weaponMaps('steel');
+  const darkSteelMaps = TextureFactory.weaponMaps('darkSteel');
+  const polymerMaps = TextureFactory.weaponMaps('polymer');
+
+  const steel = new THREE.MeshStandardMaterial({
+    color: 0xa9b4c4,
+    metalness: 0.85,
+    // Rauheit kommt aus der Karte (Mittelwert ~0.36), der Faktor hier
+    // skaliert sie auf den gewuenschten Glanz.
+    roughness: 0.78,
+    roughnessMap: steelMaps.roughnessMap,
+    bumpMap: steelMaps.bumpMap,
+    bumpScale: steelMaps.bumpScale,
+    map: steelMaps.map,
+    envMap: env,
+    envMapIntensity: 1.0,
+  });
+
+  const gunmetal = new THREE.MeshStandardMaterial({
+    // eine Spur heller als frueher: auf pechschwarzem Metall sieht man
+    // weder Schleiflinien noch Rauheitsflecken
+    color: 0x2c333f,
+    metalness: 0.82,
+    roughness: 0.95,
+    // dunkler, feiner gebuersteter Stahl: eigene Karte mit mehr Struktur
+    roughnessMap: darkSteelMaps.roughnessMap,
+    bumpMap: darkSteelMaps.bumpMap,
+    bumpScale: darkSteelMaps.bumpScale,
+    map: darkSteelMaps.map,
+    envMap: env,
+    envMapIntensity: 1.0,
+  });
+
+  const polymer = new THREE.MeshStandardMaterial({
+    color: 0x242932,
+    metalness: 0.1,
+    roughness: 0.92,
+    roughnessMap: polymerMaps.roughnessMap,
+    bumpMap: polymerMaps.bumpMap,
+    bumpScale: polymerMaps.bumpScale,
+    map: polymerMaps.map,
+    envMap: env,
+    envMapIntensity: 0.35,
+  });
+
+  const rubber = new THREE.MeshStandardMaterial({
+    color: 0x121418,
+    metalness: 0.05,
+    roughness: 0.95,
+    roughnessMap: polymerMaps.roughnessMap,
+    bumpMap: polymerMaps.bumpMap,
+    bumpScale: polymerMaps.bumpScale,
+    map: polymerMaps.map,
+  });
+
+  const wood = new THREE.MeshStandardMaterial({
+    color: 0x8a5a2b,
+    metalness: 0.05,
+    roughness: 0.82,
+    envMap: env,
+    envMapIntensity: 0.3,
+  });
+
+  const brass = new THREE.MeshStandardMaterial({
+    color: 0xd9a441,
+    // Messing: harter Glanz, feine Schleifspuren vom Ziehen der Huelsen
+    metalness: 0.92,
+    roughness: 0.18,
+    roughnessMap: steelMaps.roughnessMap,
+    bumpMap: steelMaps.bumpMap,
+    bumpScale: steelMaps.bumpScale * 0.6,
+    map: steelMaps.map,
+    emissive: 0x3a1e00,
+    emissiveIntensity: 0.25,
+    envMap: env,
+    envMapIntensity: 1.1,
+  });
+
+  const flash = new THREE.MeshBasicMaterial({
+    color: 0xfff0c8,
+    transparent: true,
+    opacity: 0.95,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+
+  // Namen fuer Messungen (`pnpm test:meshcount`) und den Blick in den Debugger
+  for (const [name, material] of Object.entries({
+    steel,
+    gunmetal,
+    polymer,
+    rubber,
+    wood,
+    brass,
+    flash,
+  })) {
+    material.name = `weapon-${name}`;
+  }
+
+  sharedSet = { steel, gunmetal, polymer, rubber, wood, brass, flash };
+  return sharedSet;
+}
+
+/** PBR-Materialsatz einer Waffe (die traeger-eigenen Teile davon). */
 export class WeaponMaterials {
-  /** Gebuersteter Waffenstahl */
+  /** Geteilt: gebuersteter Waffenstahl */
   public readonly steel: THREE.MeshStandardMaterial;
-  /** Dunkles Gunmetal fuer Laeufe und Innenteile */
+  /** Geteilt: dunkles Gunmetal fuer Laeufe und Innenteile */
   public readonly gunmetal: THREE.MeshStandardMaterial;
-  /** Mattes Taktik-Polymer (Griff, Schaft, Handschutz) */
+  /** Geteilt: mattes Taktik-Polymer (Griff, Schaft, Handschutz) */
   public readonly polymer: THREE.MeshStandardMaterial;
-  /** Gummierte Auflagen (Kolbenkappe, Griff-Panels) */
+  /** Geteilt: gummierte Auflagen (Kolbenkappe, Griff-Panels) */
   public readonly rubber: THREE.MeshStandardMaterial;
-  /** Spielerfarbe (Akzente, Ringe, Visierkorpus) */
-  public readonly accent: THREE.MeshStandardMaterial;
-  /** Zielfernrohr-Linse, blaeulich schimmernd */
-  public readonly lens: THREE.MeshStandardMaterial;
-  /** Leuchtkern des Blasters */
-  public readonly core: THREE.MeshStandardMaterial;
-  /** Minigun-Laeufe: gluehen mit der Hitze */
-  public readonly heat: THREE.MeshStandardMaterial;
-  /**
-   * Innenlauf des MGs: dunkelrot-orange Gluehen bei Dauerfeuer.
-   * Kalt sieht das Material aus wie Gunmetal - erst die Emissive-Stufe macht
-   * es sichtbar (siehe WeaponAnimator).
-   */
-  public readonly barrelGlow: THREE.MeshStandardMaterial;
-  /** Roter Sprengkopf der Rakete */
-  public readonly warhead: THREE.MeshStandardMaterial;
-  /** Braunes Holz (Zweibein des MGs, Griffschalen) */
+  /** Geteilt: braunes Holz (Zweibein des MGs, Griffschalen) */
   public readonly wood: THREE.MeshStandardMaterial;
-  /** Gold-kupfernes Patronenmetall (MG-Gurt) */
+  /** Geteilt: gold-kupfernes Patronenmetall (MG-Gurt) */
   public readonly brass: THREE.MeshStandardMaterial;
-  /** Muendungsfeuer (additiv, ohne Tiefenschreiben) */
+  /** Geteilt: Muendungsfeuer (additiv, Farbe je Instanz im Batch) */
   public readonly flash: THREE.MeshBasicMaterial;
 
+  /** Je Traeger: Spielerfarbe (Akzente, Ringe, Visierkorpus) */
+  public readonly accent: THREE.MeshStandardMaterial;
+  /** Je Traeger: Zielfernrohr-Linse, blaeulich schimmernd (animiert) */
+  public readonly lens: THREE.MeshStandardMaterial;
+  /** Je Traeger: Leuchtkern des Blasters (animiert) */
+  public readonly core: THREE.MeshStandardMaterial;
+  /** Je Traeger: Minigun-Laeufe gluehen mit der Hitze (animiert) */
+  public readonly heat: THREE.MeshStandardMaterial;
+  /** Je Traeger: Innenlauf des MGs, glueht bei Dauerfeuer (animiert) */
+  public readonly barrelGlow: THREE.MeshStandardMaterial;
+  /** Je Traeger: roter Sprengkopf der Rakete (wird ausgeblendet) */
+  public readonly warhead: THREE.MeshStandardMaterial;
+
+  /** Nur die traeger-eigenen Materialien (die geteilten bleiben leben). */
   public readonly all: THREE.Material[];
 
-  constructor(color: number) {
+  public constructor(color: number) {
+    const shared = sharedWeaponMaterials();
+    this.steel = shared.steel;
+    this.gunmetal = shared.gunmetal;
+    this.polymer = shared.polymer;
+    this.rubber = shared.rubber;
+    this.wood = shared.wood;
+    this.brass = shared.brass;
+    this.flash = shared.flash;
+
     const env = weaponEnvironment();
-    // Feine, geteilte PBR-Karten: Schleiflinien fuer Metall, Koernung fuer
-    // Polymer. Die Materialien bleiben je Traeger eigen (Farbe), die Texturen
-    // nicht - sonst haette jeder Spieler seine eigene 512er-Karte.
-    const steelMaps = TextureFactory.weaponMaps('steel');
-    const darkSteelMaps = TextureFactory.weaponMaps('darkSteel');
     const polymerMaps = TextureFactory.weaponMaps('polymer');
-
-    this.steel = new THREE.MeshStandardMaterial({
-      color: 0xa9b4c4,
-      metalness: 0.85,
-      // Rauheit kommt aus der Karte (Mittelwert ~0.36), der Faktor hier
-      // skaliert sie auf den gewuenschten Glanz.
-      roughness: 0.78,
-      roughnessMap: steelMaps.roughnessMap,
-      bumpMap: steelMaps.bumpMap,
-      bumpScale: steelMaps.bumpScale,
-      map: steelMaps.map,
-      envMap: env,
-      envMapIntensity: 1.0,
-    });
-
-    this.gunmetal = new THREE.MeshStandardMaterial({
-      // eine Spur heller als frueher: auf pechschwarzem Metall sieht man
-      // weder Schleiflinien noch Rauheitsflecken
-      color: 0x2c333f,
-      metalness: 0.82,
-      roughness: 0.95,
-      // dunkler, feiner gebuersteter Stahl: eigene Karte mit mehr Struktur
-      roughnessMap: darkSteelMaps.roughnessMap,
-      bumpMap: darkSteelMaps.bumpMap,
-      bumpScale: darkSteelMaps.bumpScale,
-      map: darkSteelMaps.map,
-      envMap: env,
-      envMapIntensity: 1.0,
-    });
-
-    this.polymer = new THREE.MeshStandardMaterial({
-      color: 0x242932,
-      metalness: 0.1,
-      roughness: 0.92,
-      roughnessMap: polymerMaps.roughnessMap,
-      bumpMap: polymerMaps.bumpMap,
-      bumpScale: polymerMaps.bumpScale,
-      map: polymerMaps.map,
-      envMap: env,
-      envMapIntensity: 0.35,
-    });
-
-    this.rubber = new THREE.MeshStandardMaterial({
-      color: 0x121418,
-      metalness: 0.05,
-      roughness: 0.95,
-      roughnessMap: polymerMaps.roughnessMap,
-      bumpMap: polymerMaps.bumpMap,
-      bumpScale: polymerMaps.bumpScale,
-      map: polymerMaps.map,
-    });
 
     this.accent = new THREE.MeshStandardMaterial({
       color,
@@ -268,54 +359,7 @@ export class WeaponMaterials {
       envMapIntensity: 0.5,
     });
 
-    this.wood = new THREE.MeshStandardMaterial({
-      color: 0x8a5a2b,
-      metalness: 0.05,
-      roughness: 0.82,
-      envMap: env,
-      envMapIntensity: 0.3,
-    });
-
-    this.brass = new THREE.MeshStandardMaterial({
-      color: 0xd9a441,
-      // Messing: harter Glanz, feine Schleifspuren vom Ziehen der Huelsen
-      metalness: 0.92,
-      roughness: 0.18,
-      roughnessMap: steelMaps.roughnessMap,
-      bumpMap: steelMaps.bumpMap,
-      bumpScale: steelMaps.bumpScale * 0.6,
-      map: steelMaps.map,
-      emissive: 0x3a1e00,
-      emissiveIntensity: 0.25,
-      envMap: env,
-      envMapIntensity: 1.1,
-    });
-
-    this.flash = new THREE.MeshBasicMaterial({
-      color: 0xfff0c8,
-      transparent: true,
-      opacity: 0.95,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      toneMapped: false,
-    });
-
-    this.all = [
-      this.steel,
-      this.gunmetal,
-      this.polymer,
-      this.rubber,
-      this.accent,
-      this.lens,
-      this.core,
-      this.heat,
-      this.barrelGlow,
-      this.warhead,
-      this.wood,
-      this.brass,
-      this.flash,
-    ];
+    this.all = [this.accent, this.lens, this.core, this.heat, this.barrelGlow, this.warhead];
   }
 
   public setColor(color: number): void {
@@ -329,4 +373,3 @@ export class WeaponMaterials {
 }
 
 // --- Geometrie-Helfer ----------------------------------------------------
-

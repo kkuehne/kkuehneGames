@@ -11,6 +11,7 @@ import { BuildPreview } from '../building/BuildPreview.ts';
 import { DEFAULT_ENVIRONMENT, EnvironmentBuilder } from '../graphics/EnvironmentBuilder.ts';
 import { RenderPipeline } from '../graphics/RenderPipeline.ts';
 import { RigBatch } from '../entities/RigBatch.ts';
+import { WeaponBatch } from '../weapons/WeaponBatch.ts';
 
 /**
  * Sichtweite in Metern.
@@ -52,6 +53,8 @@ export interface BootstrappedScene {
   buildPreview: BuildPreview;
   /** Figuren-Teile aller Spieler (vier Batches, ein Draw-Call je Klasse) */
   rigBatch: RigBatch;
+  /** Statische Waffenteile aller Traeger (ein Batch je Material) */
+  weaponBatch: WeaponBatch;
 }
 
 export function bootstrapScene(): BootstrappedScene {
@@ -68,6 +71,8 @@ export function bootstrapScene(): BootstrappedScene {
 
   // Renderer + EffectComposer (RenderPass, Bloom, OutputPass mit ACES)
   const graphics = new RenderPipeline(document.body);
+  // Waffen-Batches muessen vor der View-Waffe stehen (sie meldet ihr Modell an)
+  const weaponBatch = new WeaponBatch(scene);
 
   // Himmel und Umgebungslicht backen, Sonnenrichtung fuer den Schattenwurf.
   // Nebel und Sichtweite enden auf derselben Distanz (230 m), damit der
@@ -84,7 +89,7 @@ export function bootstrapScene(): BootstrappedScene {
   camera.updateProjectionMatrix();
   scene.add(camera);
 
-  const viewWeapon = new WeaponAttachment();
+  const viewWeapon = new WeaponAttachment(0x38bdf8, weaponBatch);
   viewWeapon.group.position.set(0.3, -0.28, -0.7);
   viewWeapon.group.rotation.set(0.02, 0.06, 0);
   viewWeapon.group.scale.setScalar(0.85);
@@ -110,5 +115,6 @@ export function bootstrapScene(): BootstrappedScene {
     buildingView: new BuildingView(scene),
     buildPreview: new BuildPreview(scene),
     rigBatch: new RigBatch(scene),
+    weaponBatch,
   };
 }

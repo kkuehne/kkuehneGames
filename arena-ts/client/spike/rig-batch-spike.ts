@@ -17,6 +17,7 @@ import { CharacterRig } from '../src/entities/CharacterRig.ts';
 import { CharacterAnimator } from '../src/entities/CharacterAnimator.ts';
 import { RigBatch } from '../src/entities/RigBatch.ts';
 import { WeaponAttachment } from '../src/weapons/WeaponAttachment.ts';
+import { WeaponBatch } from '../src/weapons/WeaponBatch.ts';
 import type { SkinConfig } from '@arena/shared/customization/SkinConfig';
 
 interface Figure {
@@ -46,6 +47,7 @@ camera.position.set(0, 1.55, 6.4);
 camera.lookAt(0, 1.05, 0);
 
 const batch = new RigBatch(scene);
+const weaponBatch = new WeaponBatch(scene);
 const figures: Figure[] = [];
 
 /** Figur hinstellen: Position, Blickrichtung und Animationstempo. */
@@ -91,7 +93,7 @@ placed[1]!.rig.setGliderOpen(true);
 placed[2]!.rig.setHitGlow(1);
 
 // Waffe in der Hand (Pistole) - sitzt am weaponMount des Torsos
-const weapon = new WeaponAttachment(0x38bdf8);
+const weapon = new WeaponAttachment(0x38bdf8, weaponBatch);
 weapon.setWeapon('pistol');
 // Genau wie PlayerEntity: der Anhaengepunkt liefert die Lage, die Waffe sitzt
 // bei (0,0,0) darin (der eigene Offset gilt nur beim direkten Anhaengen).
@@ -99,6 +101,14 @@ weapon.group.position.set(0, 0, 0);
 weapon.group.rotation.set(0, 0, 0);
 placed[0]!.rig.weaponMount.add(weapon.group);
 placed[0]!.weapon = weapon;
+
+// Zweite Waffe mit Gurt (LMG): prueft die 30 Gurtglieder im Batch
+const lmg = new WeaponAttachment(0x38bdf8, weaponBatch);
+lmg.setWeapon('lmg');
+lmg.group.position.set(0, 0, 0);
+lmg.group.rotation.set(0, 0, 0);
+placed[2]!.rig.weaponMount.add(lmg.group);
+placed[2]!.weapon = lmg;
 
 // Tote/getarnte Figur daneben: darf nicht gezeichnet werden
 const hiddenRig = new CharacterRig(
@@ -134,6 +144,7 @@ const frame = (): void => {
 
   // Genau wie in GameApp: erst animieren, dann Matrizen in die Batches
   batch.writeMatrices();
+  weaponBatch.writeMatrices();
 
   pipeline.beginFrame();
   pipeline.render(scene, camera);

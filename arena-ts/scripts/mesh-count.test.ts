@@ -15,40 +15,9 @@
  */
 import * as THREE from 'three';
 
-const noop = () => undefined;
-const contextStub = new Proxy(
-  {
-    canvas: { width: 256, height: 256 },
-    createLinearGradient: () => ({ addColorStop: noop }),
-    createRadialGradient: () => ({ addColorStop: noop }),
-    getImageData: () => ({ data: new Uint8ClampedArray(4) }),
-    measureText: () => ({ width: 10 }),
-    putImageData: noop,
-  },
-  { get: (target, key) => (key in target ? (target as Record<string | symbol, unknown>)[key] : noop) }
-);
+import { installDomStub } from './dom-stub.ts';
 
-const canvasStub = (): unknown => ({
-  width: 0,
-  height: 0,
-  getContext: () => contextStub,
-  style: {},
-  addEventListener: noop,
-  removeEventListener: noop,
-});
-
-(globalThis as unknown as { document: unknown }).document = {
-  createElement: canvasStub,
-  createElementNS: canvasStub,
-  body: { appendChild: noop, removeChild: noop },
-};
-(globalThis as unknown as { window: unknown }).window = {
-  devicePixelRatio: 1,
-  innerWidth: 1600,
-  innerHeight: 900,
-  addEventListener: noop,
-  removeEventListener: noop,
-};
+installDomStub();
 
 const { createWeaponModel, WeaponMaterials } = await import(
   '../client/src/weapons/WeaponMeshFactory.ts'
@@ -80,6 +49,8 @@ function countMeshes(root: THREE.Object3D): number {
 
 let failures = 0;
 const materials = new WeaponMaterials(0x38bdf8);
+/** Meshes je Materialname - zeigt, was ein Waffen-Batch zusammenfassen kann. */
+const byMaterial = new Map<string, number>();
 
 for (const [weaponId, limit] of Object.entries(LIMITS)) {
   const model = createWeaponModel(weaponId as never, materials);
@@ -87,7 +58,21 @@ for (const [weaponId, limit] of Object.entries(LIMITS)) {
   const ok = meshes <= limit;
   if (!ok) failures += 1;
   console.log(`${ok ? 'ok  ' : 'FAIL'} Waffe ${weaponId.padEnd(8)} ${String(meshes).padStart(3)} Meshes (Grenze ${limit})`);
+
+  model.root.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh || Array.isArray(mesh.material)) return;
+    const name = mesh.material.name || mesh.material.type;
+    byMaterial.set(name, (byMaterial.get(name) ?? 0) + 1);
+  });
 }
+
+console.log('');
+console.log('Meshes je Material (alle acht Waffen zusammen):');
+for (const [name, count] of [...byMaterial.entries()].sort((a, b) => b[1] - a[1])) {
+  console.log(`  ${name.padEnd(22)} ${String(count).padStart(3)}`);
+}
+console.log('');
 
 const rigScene = new THREE.Group();
 const rigBatch = new RigBatch(rigScene);

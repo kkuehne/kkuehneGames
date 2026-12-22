@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 import { createRigMaterials, RIG_MATERIAL_CLASSES, type RigMaterialClass } from './RigMaterials.ts';
+import { isNodeVisible } from '../graphics/NodeVisibility.ts';
 import {
   DEFAULT_CAPACITY,
   prepareGeometry,
@@ -194,7 +195,7 @@ export class RigBatch {
         batch.mesh.setMatrixAt(part.instanceId, this.matrix);
         batch.mesh.setVisibleAt(
           part.instanceId,
-          rig.visible && this.isVisible(part.spec.node, rig.root)
+          rig.visible && isNodeVisible(part.spec.node, rig.root, this.visibility)
         );
       }
     }
@@ -368,28 +369,4 @@ export class RigBatch {
     }
   }
 
-  /** Sichtbarkeit eines Gelenks inklusive aller Vorfahren bis zur Figur. */
-  private isVisible(node: THREE.Object3D, root: THREE.Object3D): boolean {
-    const chain: THREE.Object3D[] = [];
-    let current: THREE.Object3D | null = node;
-    let visible = true;
-
-    while (current) {
-      const cached = this.visibility.get(current);
-      if (cached !== undefined) {
-        visible = cached;
-        break;
-      }
-      chain.push(current);
-      if (current === root) break;
-      current = current.parent;
-    }
-
-    for (let index = chain.length - 1; index >= 0; index -= 1) {
-      const object = chain[index]!;
-      visible = visible && object.visible;
-      this.visibility.set(object, visible);
-    }
-    return visible;
-  }
 }

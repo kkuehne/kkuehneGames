@@ -58,7 +58,7 @@ in der Lage unterscheidet, wird instanziert.**
 | Explosiv-Fässer | vier `InstancedMesh` (`entities/BarrelView.ts`) | 4 |
 | Truhen (22) | acht `InstancedMesh` (`loot/ChestBatch.ts`) | 8 |
 | Figur (Skin, Rucksack, 55 Teile) | vier `BatchedMesh` je Materialklasse (`entities/RigBatch.ts`) | **4** (alle Figuren zusammen) |
-| Waffe in der Hand | statische Teile verschmolzen, Animation über Knoten (`weapons/mesh/`) | 4–28 |
+| Waffe in der Hand (4–80 Teile) | sieben `BatchedMesh` je Material, Animation über Knoten (`weapons/WeaponBatch.ts`) | **7** (alle Waffen zusammen) |
 
 **Gelaende in Reihen.** Ein Chunk ist 64 m breit, sichtbar sind 5 × 5. Jeder
 Chunk als eigenes Mesh kostete 25 Draw-Calls für ein Material. `TerrainBatch`
@@ -89,10 +89,17 @@ Emissive der `glow`-Teile kommt aus der Vertex-Farbe
 Rucksack-Lampen ihre HDR-Farbe behalten und der Bloom greift; das
 Treffer-Glühen skaliert nur die Instanzfarben des getroffenen Spielers.
 
-Die Waffenmodelle verschmelzen ihre statischen Teile weiterhin
-(`mergeGeometries`) und schützen alles, was die Animation anfasst (Schlitten,
-Magazin, Kammer, Leuchtkern, Mündungsfeuer, Gurt) – das Batchen der Waffen ist
-der nächste Schritt aus `plan-batched-characters.md`.
+**Waffen.** Die Modelle selbst bleiben, wie die Builder sie bauen; beim
+Anmelden wandert jedes Blatt-Mesh mit *geteiltem* Material in den
+`WeaponBatch` (Stahl, Gunmetal, Polymer, Gummi, Holz, Messing,
+Mündungsfeuer). Das geht nur, weil die Oberflächen-Materialien jetzt **einmal**
+gebaut und von allen Trägern benutzt werden (`sharedWeaponMaterials()`);
+träger-eigen bleiben nur die animierten (`lens`, `core`, `heat`,
+`barrelGlow`, `warhead`) und die Akzentfarbe. Die Animation fasst weiterhin
+Knoten an (Schlitten, Magazin, Kammer, Ladehebel, Laufbündel, Gurt), die
+Sichtbarkeit kommt aus der Knotenkette – Gurtglieder verschwinden beim Feuern,
+der Mündungsblitz blitzt kurz auf. Seine Farbe steckt als Instanzfarbe im
+Batch (additiv gemischt, Reihenfolge egal).
 
 ## Texturen ohne Bilddateien
 

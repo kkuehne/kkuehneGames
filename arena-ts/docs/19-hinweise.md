@@ -52,8 +52,10 @@ OutputPass). Beide Zahlen zählen dasselbe Bild, nur unterschiedlich streng.
 Was damals übrig blieb, waren die Figuren: eine Figur mit Waffe bestand aus
 ~43 Meshes, davon waren im Blickfeld ~20–45 sichtbar. Genau das ist inzwischen
 gebaut (`entities/RigBatch.ts`, vier `BatchedMesh` je Materialklasse für
-**alle** Spieler) – was jetzt noch übrig ist, sind die **Waffen** (4–28 Meshes
-je Figur) und die Bauteile.
+**alle** Spieler). Auch die Waffen laufen inzwischen gebündelt
+(`weapons/WeaponBatch.ts`, sieben `BatchedMesh` je Material für **alle**
+Träger). Übrig sind die drei Sprites je Figur (Name, Leben, Bodenring), der
+Loot, die Bauteile und die Umgebung.
 
 **Verschmelzen statt instanzieren.** `WorldRenderer.buildStructures()` hängt
 jede Box mit `applyMatrix4` in Weltkoordinaten und fügt sie je Material mit
@@ -70,17 +72,19 @@ Teile, die vorher jedes Exemplar einzeln gebaut hat: Gelaende-Chunks
 (`world/JumpPadView.ts`, zwei `InstancedMesh`), Explosiv-Fässer
 (`entities/BarrelView.ts`, vier) und Truhen (`loot/ChestBatch.ts`, acht).
 Figuren zeichnet `RigBatch` (vier `BatchedMesh`, ein Multi-Draw je
-Materialklasse); nur die Bodenmarkierung bleibt ein eigenes Mesh. Die
-Waffenmodelle verschmelzen ihre statischen Teile je Baugruppe
-(`mergeGeometries`). `pnpm test:meshcount` hält die Grenzen fest und zählt
-die Teile je Figur, `pnpm test:rigbatch` prüft Matrizen, Sichtbarkeit und
-Puffer, `pnpm census:world` zählt, was ein Seed überhaupt baut.
+Materialklasse); nur die Bodenmarkierung bleibt ein eigenes Mesh. Die Waffen
+laufen genauso in `WeaponBatch`; ihre Oberflächen-Materialien sind geteilt,
+damit Teile verschiedener Spieler in einem Batch landen. `pnpm test:meshcount`
+hält die Grenzen fest und zählt die Teile je Figur und Material,
+`pnpm test:rigbatch` und `pnpm test:weaponbatch` prüfen Matrizen, Sichtbarkeit
+und Puffer, `pnpm census:world` zählt, was ein Seed überhaupt baut.
 
 **Nachmessen statt schätzen.** `pnpm audit:drawcalls` startet einen headless
 Browser gegen den laufenden Client und liest `window.__arena.metrics().drawCalls`
 (dieselbe Zahl, die die FPS-Box zeigt) plus die Meshes je Szene-Teil. Stand
-2026-12-22 nach dem Figuren-Umbau: **88 DC allein, 135 mit drei Bots, 190 mit
-acht Bots** (vorher 101 / 231 / 363). Der Rest steckt in den Waffen, siehe
+2026-12-22 nach dem Figuren- und Waffen-Umbau: **88 DC allein, 104 mit drei
+Bots, 133 mit acht Bots** (vorher 101 / 231 / 363). Der Rest steckt in den
+Sprites je Figur (Name, Leben, Bodenring), Loot und Bauteilen, siehe
 [plan-batched-characters.md](plan-batched-characters.md). Mit
 `AUDIT_SHOT=pfad.png` legt dasselbe Lauf ein Bild ohne HUD ab.
 

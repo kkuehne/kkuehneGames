@@ -68,10 +68,11 @@ export interface WeaponModel {
 
 /** Muendungsfeuer: zwei Kegel plus Kern, additiv und ohne Tiefenschreiben. */
 export function buildFlash(materials: WeaponMaterials, color: number, scale: number): THREE.Group {
-  materials.flash.color.setHex(color);
-
   const group = new THREE.Group();
   group.name = 'muzzleFlash';
+  // Die Farbe steht am Knoten, nicht am (geteilten) Material: der Waffen-Batch
+  // setzt sie als Instanzfarbe, damit jede Waffe ihren eigenen Blitz behaelt.
+  group.userData.flashColor = color;
 
   const outer = new THREE.Mesh(
     new THREE.ConeGeometry(0.075, 0.34, 8, 1, true),
@@ -115,10 +116,9 @@ export function buildFlash(materials: WeaponMaterials, color: number, scale: num
  * die Schussachse - dadurch sieht keine Salve wie die andere aus.
  */
 export function buildLmgFlash(materials: WeaponMaterials): THREE.Group {
-  materials.flash.color.setHex(0xffc46e);
-
   const group = new THREE.Group();
   group.name = 'muzzleFlash';
+  group.userData.flashColor = 0xffc46e;
 
   const core = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), materials.flash);
   group.add(core);
@@ -177,6 +177,12 @@ export function muzzleFlashColor(weaponId: WeaponId): number {
     default:
       return 0xffd9a0;
   }
+}
+
+/** Farbe, die `buildFlash`/`buildLmgFlash` am Blitzknoten hinterlegt haben. */
+export function flashColorOf(model: WeaponModel): number {
+  const value = model.flash.userData.flashColor;
+  return typeof value === 'number' ? value : 0xfff0c8;
 }
 
 /** Staerke des Lichtblitzes je Waffe. */

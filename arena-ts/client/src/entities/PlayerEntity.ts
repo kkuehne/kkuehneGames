@@ -20,6 +20,7 @@ import { HealthBar3D } from './HealthBar3D.ts';
 import { CharacterRig } from './CharacterRig.ts';
 import { CharacterAnimator, type CharacterMotion } from './CharacterAnimator.ts';
 import type { RigBatch } from './RigBatch.ts';
+import type { WeaponBatch } from '../weapons/WeaponBatch.ts';
 
 /** Was der Aufrufer ueber die Bewegung weiss (fehlt bei Mitspielern). */
 export interface PlayerVisualMotion {
@@ -69,6 +70,8 @@ export class PlayerEntity {
   private animator: CharacterAnimator;
   /** Batch aller Figuren - die Teile der eigenen Figur gehoeren ihm. */
   private readonly rigBatch: RigBatch;
+  /** Batch der Waffenteile (statische Teile aller Traeger) */
+  private readonly weaponBatch: WeaponBatch;
 
   private color = 0xffffff;
   /** Sichtbarkeit der eigenen Anzeigen, unabhaengig von der Tarnung */
@@ -81,13 +84,14 @@ export class PlayerEntity {
   private readonly previousPosition = new THREE.Vector3();
   private visualSpeed = 0;
 
-  constructor(player: Player, isLocal: boolean, rigBatch: RigBatch) {
+  constructor(player: Player, isLocal: boolean, rigBatch: RigBatch, weaponBatch: WeaponBatch) {
     this.id = player.id;
     this.isLocal = isLocal;
     this.hp = player.hp;
     this.alive = player.alive;
     this.name = player.name;
     this.rigBatch = rigBatch;
+    this.weaponBatch = weaponBatch;
 
     this.group = new THREE.Group();
     this.group.position.set(player.x, player.y, player.z);
@@ -104,7 +108,7 @@ export class PlayerEntity {
     this.animator = new CharacterAnimator(this.rig);
 
     // Waffe sitzt am Anhaengepunkt der Brust - der Rig haelt sie mit beiden Haenden
-    this.weapon = new WeaponAttachment(player.color);
+    this.weapon = new WeaponAttachment(player.color, this.weaponBatch);
     this.weapon.group.position.set(0, 0, 0);
     this.weapon.group.rotation.set(0, 0, 0);
     this.rig.weaponMount.add(this.weapon.group);

@@ -208,7 +208,7 @@ export class GameApp {
 
       let entity = this.entities.get(key);
       if (!entity) {
-        entity = new PlayerEntity(player, key === ownId, this.boot.rigBatch);
+        entity = new PlayerEntity(player, key === ownId, this.boot.rigBatch, this.boot.weaponBatch);
         this.scene.add(entity.group);
         this.entities.set(key, entity);
         // Huelsen anderer Spieler nur in der Naehe - sonst regnet es Messing
@@ -278,6 +278,7 @@ export class GameApp {
 
     // Gelenke sind jetzt fertig animiert: Matrizen der Figuren in die Batches
     this.boot.rigBatch.writeMatrices();
+    this.boot.weaponBatch.writeMatrices();
 
     // Alles, was DOM oder 2D-Canvas kostet, laeuft mit 12,5 Hz statt pro Frame
     const hudDue = this.loop.hudDue(delta);

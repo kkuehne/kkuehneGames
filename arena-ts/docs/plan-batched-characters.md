@@ -1,7 +1,8 @@
 # Plan: Figuren und Bauteile batchen (Draw-Calls unter 80)
 
-Stand: 2026-12-22 · **Schritte 0-3 sind erledigt** (Spike, `RigBatch`, Figuren
-am Batch, `PlayerEntity`). Naechster Schritt: Waffen batchen (Schritt 4).
+Stand: 2026-12-22 · **Schritte 0-4 sind erledigt** (Spike, `RigBatch`, Figuren,
+`PlayerEntity`, Waffen). 8 Bots: 363 → 133 Draw-Calls. Offen sind Loot (5),
+Bauteile (6) und die drei Sprites je Figur (Name, Leben, Bodenring).
 Grundlage: der abgeschlossene Umbau „Draw-Calls gebuendelt" (Commit `18f64e1`).
 
 ## Ziel
@@ -137,8 +138,50 @@ Sichtpruefung ohne Spiel: `pnpm spike:rig` baut fuenf echte Figuren
 und legt `client/spike/rig-batch.png` ab. Im Spiel: `AUDIT_SHOT=bild.png
 pnpm audit:drawcalls ...` blendet das HUD aus und fotografiert.
 
-Naechster Hebel ist **Schritt 4 (Waffen)**: je Figur haengen 4-28 Meshes am
-`weaponMount`, bei acht Bots ist das der groesste Rest der 190 DC.
+## Schritt 4: Waffen (erledigt 2026-12-22)
+
+Die Waffenmodelle bleiben, wie sie sind (Builder, Animation, Knoten). Beim
+Anmelden wandert jedes Blatt-Mesh mit **geteiltem** Material in einen
+`BatchedMesh` je Material; die Animation greift weiter die Knoten.
+
+| Datei | Zeilen | Inhalt |
+| --- | --- | --- |
+| `weapons/WeaponBatch.ts` | 355 | sieben Batches (steel, gunmetal, polymer, rubber, wood, brass, flash), Puffer, Neuaufbau |
+| `weapons/mesh/WeaponMaterials.ts` | 402 | die sieben Oberflaechen sind jetzt **geteilt** (ein Satz fuer alle Traeger) |
+| `graphics/NodeVisibility.ts` | 38 | Sichtbarkeit ueber Knotenkette (Figuren und Waffen) |
+| `scripts/weapon-batch.test.ts` | 155 | `pnpm test:weaponbatch` |
+
+Drei Entscheidungen, die den Umbau tragen:
+
+- **Geteilte Materialien.** Vorher hatte jeder Traeger einen eigenen Satz (13
+  Materialien). Nur so koennen Teile verschiedener Spieler in **einem** Batch
+  landen. Traeger-eigen bleiben `accent` (Spielerfarbe), `lens`, `core`, `heat`,
+  `barrelGlow`, `warhead` (werden je Modell animiert) - das sind ein bis drei
+  Meshes pro Waffe und bleiben stehen.
+- **Animation bleibt am Modell.** `keep` schuetzt Schlitten, Magazin, Kammer,
+  Vorderschaft, Ladehebel, Laufbuendel, Sprengkopf, Muendungsfeuer und die
+  Gurtglieder. Alles andere haengt nur an seinem Elternteil und darf gebatcht
+  werden; Sichtbarkeit kommt aus der Knotenkette (Gurtglieder, Blitz, Sprengkopf).
+- **Muendungsfeuer je Instanz.** Die Blitzfarbe steckt nicht mehr im
+  (geteilten) Material, sondern in `userData.flashColor` am Blitzknoten und
+  wird als Instanzfarbe gesetzt - additiv gemischt ist die Reihenfolge egal.
+
+Ein Fund: **`BatchedMesh` verlangt in einer Klasse einheitlich indizierte
+Geometrien.** Die Waffen mischen indizierte Boxen/Zylinder mit nicht
+indizierten Extrusionen und gemergten Quadern; `prepareWeaponGeometry` macht
+daraus einheitlich "nicht indiziert" (etwas mehr Vertices, ein Draw-Call).
+
+**Messung** (`pnpm audit:drawcalls`):
+
+| Szene | nach Schritt 3 | nach Schritt 4 |
+| --- | --- | --- |
+| allein (`?bots=0`) | 88 DC | **88 DC** |
+| drei Bots | 135 DC | **104 DC** |
+| acht Bots (`?bots=8`) | 190 DC | **133 DC** |
+
+Ziel unter 80 ist damit noch nicht erreicht. Was laut Zaehlung uebrig bleibt:
+je Figur drei Sprites (Name, Leben, Bodenring = ~27 DC bei neun Figuren), Loot
+(Schritt 5), Bauteile (Schritt 6) und die Umgebung.
 
 ## Architektur
 
@@ -192,9 +235,8 @@ RigBatch: 4 BatchedMeshes (cloth | trim | metal | glow) fuer ALLE Figuren
    (inkl. `trim`-Klasse, Rucksack in eigener Datei).
 3. ~~`PlayerEntity`: Sichtbarkeit, Teamfarbe, `dispose()`~~ - **erledigt
    2026-12-22**; zusaetzlich `setBodyVisible()` fuer die Egoperspektive.
-4. `WeaponMeshFactory`/`WeaponAttachment`: Waffen-Batches je Material,
-   Animation weiter ueber die Knoten (`slide`, `magazine`, `bolt`, `pump`,
-   `charge`, `belt.links`, `warhead`, `flash`).
+4. ~~`WeaponMeshFactory`/`WeaponAttachment`: Waffen-Batches je Material~~ -
+   **erledigt 2026-12-22** (sieben Batches, Animation weiter ueber die Knoten).
 5. `LootEntity`/`LootSync` auf einen Loot-Batch umstellen (optional, ~15 DC).
 6. **Bauteile** (`building/BuildingView.ts`): dort entsteht heute je Bauteil
    eine Gruppe mit **eigenem Mesh und eigenem Material**. Baut ein Bot viel,

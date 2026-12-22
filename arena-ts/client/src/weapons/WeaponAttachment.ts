@@ -8,6 +8,7 @@ import {
   type WeaponModel,
 } from './WeaponMeshFactory.ts';
 import { WeaponAnimator } from './WeaponAnimator.ts';
+import type { WeaponBatch, WeaponBatchHandle } from './WeaponBatch.ts';
 
 /**
  * WeaponAttachment - 3D-Waffenmodell, das an einer PlayerEntity haengt.
@@ -36,6 +37,8 @@ export class WeaponAttachment {
   private readonly materials: WeaponMaterials;
   /** Kleinteile: Gurt, Ladehebel, Linsenschimmer (Maschinengewehr) */
   private readonly animator = new WeaponAnimator();
+  /** Griff auf die gebatchten Teile dieses Modells (null = nicht gebatcht). */
+  private handle: WeaponBatchHandle | null = null;
 
   private currentWeapon: WeaponId | null = null;
   private model: WeaponModel | null = null;
@@ -60,7 +63,7 @@ export class WeaponAttachment {
   /** Spitzhacke: kurzer Schwung nach dem Zuschlagen */
   private meleeSwing = 0;
 
-  constructor(color = 0x38bdf8) {
+  constructor(color = 0x38bdf8, private readonly batch: WeaponBatch | null = null) {
     this.group = new THREE.Group();
 
     // Wird rechts an der Figur getragen, deutlich ausserhalb der Kapsel
@@ -92,6 +95,7 @@ export class WeaponAttachment {
     this.currentWeapon = weaponId;
 
     if (this.model) {
+      this.releaseBatch();
       this.group.remove(this.model.root);
       this.disposeGroup(this.model.root);
       this.model = null;
@@ -102,6 +106,8 @@ export class WeaponAttachment {
     this.model = createWeaponModel(weaponId, this.materials);
     this.group.add(this.model.root);
     this.animator.setModel(this.model);
+    // Statische Teile wandern in den Batch der Szene (ein Draw-Call je Material)
+    this.handle = this.batch?.addModel(this.model) ?? null;
   }
 
   /** Munitionsstand 0..1 - steuert die Laenge des Patronengurts. */
@@ -270,6 +276,7 @@ export class WeaponAttachment {
   }
 
   public dispose(): void {
+    this.releaseBatch();
     if (this.model) {
       this.group.remove(this.model.root);
       this.disposeGroup(this.model.root);
@@ -278,6 +285,13 @@ export class WeaponAttachment {
     this.animator.setModel(null);
     this.materials.dispose();
     this.group.removeFromParent();
+  }
+
+  /** Gebatchte Teile abmelden (Waffenwechsel, Modell weg). */
+  private releaseBatch(): void {
+    if (!this.handle) return;
+    this.batch?.removeModel(this.handle);
+    this.handle = null;
   }
 
   /**
