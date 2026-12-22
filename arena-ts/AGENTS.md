@@ -108,8 +108,11 @@ den Teilklassen (`LootSync`, `ProjectileSync`, `WeaponViewSync`, `WorldSetup`, `
 die Startwege in `SceneBootstrap` und `AppStartup`, die eigene Figur in `LocalPlayerSync`.
 `update()` bleibt bewusst im Host: das ist die Frame-Reihenfolge.
 
-Reihenfolge für den Abbau (größter Hebel zuerst): `WeaponMeshFactory.ts`,
-`Hud.ts`, `VfxManager.ts`, `ArenaLayout.ts`.
+Reihenfolge für den Abbau (größter Hebel zuerst, nach Zeilen × wie oft angefasst):
+`server/src/rooms/GameRoom.ts`, `client/src/core/NetworkManager.ts`, `server/src/ai/BotController.ts`,
+`client/src/building/BuildController.ts`. Nur dort lohnt ein eigener Umbau. Der Rest der Liste
+(Zeilen knapp über 400, selten angefasst) schrumpft beim nächsten Anfassen, nicht in einem
+eigenen Termin.
 
 ---
 
