@@ -3,7 +3,6 @@
   "updated": "2026-12-22",
   "files": {
     "client/src/core/GameApp.ts": 3462,
-    "client/src/weapons/WeaponMeshFactory.ts": 1977,
     "shared/map/ArenaLayout.ts": 1541,
     "client/src/graphics/TextureFactory.ts": 1132,
     "shared/world/WorldGenerator.ts": 875,
@@ -30,6 +29,7 @@
     "client/src/audio/AudioManager.ts": 421,
     "client/src/building/BuildController.ts": 412,
     "client/src/effects/ExplosionVfx.ts": 411,
-    "server/src/ai/NavGrid.ts": 408
+    "server/src/ai/NavGrid.ts": 408,
+    "client/src/weapons/mesh/SidearmMeshBuilder.ts": 408
   }
 }

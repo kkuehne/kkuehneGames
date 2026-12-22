@@ -119,6 +119,21 @@ Effekte stecken in eigenen Dateien.
 | `audio/SkillAudio.ts` | Klaenge der Spezialangriffe (Q) |
 | `audio/WeaponAudio.ts` | Minigun-Motor (schon vorher eigenstaendig) |
 
+## Waffenmodelle (weapons/mesh/)
+
+`WeaponMeshFactory.ts` ist nur noch die Auswahl nach Waffe (`createWeaponModel`). Die
+Geometrie liegt bei den Buildern:
+
+| Datei | Aufgabe |
+| --- | --- |
+| `weapons/mesh/SidearmMeshBuilder.ts` | Spitzhacke, Pistole, Schrotflinte, Blaster |
+| `weapons/mesh/SniperMeshBuilder.ts` | Praezisionsgewehr |
+| `weapons/mesh/LmgMeshBuilder.ts` | Maschinengewehr mit Gurt und Zweibein |
+| `weapons/mesh/LauncherMeshBuilder.ts` | Minigun und Raketenwerfer |
+| `weapons/mesh/WeaponModel.ts` | `WeaponModel`, Muendungsfeuer, Blitzfarben |
+| `weapons/mesh/MeshParts.ts` | Kisten, Rohre, Ringe, Rails, Lueftungsschlitze |
+| `weapons/mesh/WeaponMaterials.ts` | geteilte PBR-Materialien und Texturen |
+
 ## Dokumentation
 
 | Thema | Datei |
