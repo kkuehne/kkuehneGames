@@ -85,18 +85,19 @@ const context = (now) => ({
 
 // --- Bauteil im Weg -> BREACH ------------------------------------------
 {
-  physics.addBuildingPiece('wall-1', { type: 'wall', gridX: 0, gridY: 0, gridZ: -1, rotationY: 90 });
+  // Wand in der Zelle voraus, auf der zugewandten Kante (z = -2,00 m).
+  physics.addBuildingPiece('wall-1', { type: 'wall', gridX: 0, gridY: 0, gridZ: -1, rotationY: 180 });
 
   const report = perception.scan(context(200).eye, human, bot.id);
   check('Bauteil blockiert die Sicht', report.visible === false && report.block === 'build', JSON.stringify(report.block));
   check('blockierendes Bauteil wird benannt', report.pieceId === 'wall-1', String(report.pieceId));
-  check('Trefferpunkt liegt am Bauteil', report.hitPoint !== null && Math.abs(report.hitPoint.z + 4) < 1.2,
+  check('Trefferpunkt liegt am Bauteil', report.hitPoint !== null && Math.abs(report.hitPoint.z + 2) < 1.2,
     JSON.stringify(report.hitPoint));
 
   const intent = brain.think(context(300));
   check('Zustand BREACH bei Bauteil im Weg', brain.state === 'BREACH', brain.state);
   check('BREACH schiesst auf das Bauteil',
-    intent.shoot === true && intent.aimAt !== null && Math.abs(intent.aimAt.z + 4) < 1.2,
+    intent.shoot === true && intent.aimAt !== null && Math.abs(intent.aimAt.z + 2) < 1.2,
     JSON.stringify(intent.aimAt));
 }
 

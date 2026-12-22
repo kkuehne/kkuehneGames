@@ -94,7 +94,9 @@ export class BuildPlacement {
           if (!isBuildPieceType(piece.type)) return null;
           return {
             type: piece.type,
+            gridX: piece.gridX,
             gridY: piece.gridY,
+            gridZ: piece.gridZ,
             rotationY: piece.rotationY,
             baseY: piece.baseY,
           };

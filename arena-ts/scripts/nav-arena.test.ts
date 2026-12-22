@@ -129,10 +129,11 @@ check('Deck-Zelle blockiert den Boden darunter nicht',
     ramps: ARENA_NAV_RAMPS,
   });
 
-  // Eine Wand mitten in den Tunnel stellen
+  // Eine Wand mitten in den Tunnel stellen (sie steht auf der Zellkante
+  // x = -2,00 m - gesperrt sind die Zellen beidseits davon)
   test.addPiece('tunnel-block', { type: 'wall', gridX: 0, gridY: 0, gridZ: 0, rotationY: 90 });
   check('Tunnel: gebaute Wand sperrt die Durchfahrt',
-    test.isBlockedAt(test.worldToCell(0), test.worldToCell(0), 0));
+    test.isBlockedAt(test.worldToCell(-1), test.worldToCell(0), 0));
 
   const blocked = findPath(test, { x: -12, y: 0, z: 0 }, { x: 12, y: 0, z: 0 });
   const stillReaches = blocked !== null && last(blocked) !== null && Math.hypot(last(blocked).x - 12, last(blocked).z) <= 2.5;
@@ -160,9 +161,9 @@ check('Deck-Zelle blockiert den Boden darunter nicht',
 
   test.addPiece('deck-wall', { type: 'wall', gridX: 0, gridY: 1, gridZ: 0, rotationY: 90 });
   check('Deck-Wand blockiert die Deck-Ebene',
-    test.isBlockedAt(test.worldToCell(0), test.worldToCell(0), 1));
+    test.isBlockedAt(test.worldToCell(-1), test.worldToCell(0), 1));
   check('Deck-Wand laesst den Boden darunter frei',
-    !test.isBlockedAt(test.worldToCell(0), test.worldToCell(0), 0));
+    !test.isBlockedAt(test.worldToCell(-1), test.worldToCell(0), 0));
 }
 
 console.log('');

@@ -80,6 +80,59 @@ Rampen bleiben bewusst auf der eigenen Fußebene und eine Zelle voraus; dort zä
 der Blickwinkel nicht mit, sonst würde man beim Schrägschauen in die eigene Zelle
 bauen.
 
+## Socket-System: eine Wahrheit für Client und Server
+
+Seit dem Umbau vom 2026-12-22 gibt es **ein** Anschluss-System statt mehrerer
+Sonderfälle. Drei Dateien in `shared/building/` teilen sich die Arbeit:
+
+| Datei | Aufgabe |
+| --- | --- |
+| `BuildSocketGraph.ts` | Sockets je Bauteil (Weltanker, Schrittrichtung, Etagenversatz, geerbte Standhöhe) und die Graph-Abfragen „was steht in dieser Zelle / welcher Socket deckt diese Zelle“ |
+| `SurfaceEdgeDetector.ts` | Kanten-Erkennung an Festungs-, Baumhaus- und Felskanten: Kantenlinie, `surfaceY`, Höhen-Offset und Fundament-Tiefe |
+| `BuildPlacementSolver.ts` | `solveBuildPlacement()` — die eine Wahrheit: Socket → Kante → Raster, Ergebnis inklusive `baseY`, Unter-/Oberkante, Drehung und Socket |
+
+`BuildPlacement.ts` bleibt als Kompatibilitäts-Einstieg (`computeBuildPlacement`,
+`snapBuildTarget`) für Bots und Alttests; beide rufen nur den Solver auf.
+Client (`BuildController`/`BuildPreview`) und Server (`BuildingSystem`) benutzen
+exakt denselben Aufruf — Vorschau und Bauteil können nicht auseinanderlaufen.
+
+### Geometrie einer 4 × 4 × 4 m-Zelle
+
+| Bauteil | Größe | Lage |
+| --- | --- | --- |
+| **Boden / Dach** | 4,00 × 0,25 × 4,00 m | füllt die Zelle, Unterkante auf `baseY` |
+| **Wand** | 4,00 × 4,00 × 0,28 m | auf einer **Zellkante**, 2,00 m von der Zellmitte |
+| **Rampe** | 4,00 m breit | diagonal von `baseY` bis `baseY + 4,00 m` |
+
+Weil die Wand auf der Kante steht (Drehung = Richtung dieser Kante: 0 = −Z,
+90 = −X, 180 = +Z, 270 = +X), schließen vier Wände zusammen mit Boden und Dach
+zu einer **dichten 1×1-Box**: Boden in der Zelle, vier Wände in den vier
+Nachbarzellen (jede auf der zugewandten Kante), Dach eine Etage höher.
+
+### Sockets
+
+| Bauteil | Socket | Anschluss |
+| --- | --- | --- |
+| **Wand** | `roof` auf `baseY + 4,00 m` | Bodenplatte eine Etage höher — Blick > 30° nach oben schließt das Dach |
+| **Aufwärts-Rampe** | `ramp-top` an der hohen Kante (`baseY + 4,00 m`), eine Zelle in Steigrichtung | nächste Rampe (gleiche Drehung) oder Bodenplatte, `+1` Etage |
+| **Abwärts-Rampe** | `ramp-bottom` an der niedrigen Kante (`baseY`), eine Zelle in Fallrichtung | nächste Abwärts-Rampe, `−1` Etage |
+| **Bodenplatte** | `edge` an allen vier Kanten (`baseY`) | Abwärts-Rampe mit ihrer Oberkante oder Bodenplatte eine Etage tiefer |
+
+Hochbauen dockt an, sobald der Spieler mindestens **35 %**
+(`RAMP_CHAIN_PROGRESS`) von der hohen Kante weg ist und der Blick nicht unter
+−15° geht; Runterbauen ab **−20°**. Jeder Socket vererbt seine Standhöhe als
+`baseY` — deshalb bleiben Ketten auch auf ungeraden Höhen (z. B. 14,3 m)
+Kante an Kante.
+
+### Kanten und Hang-Fundament
+
+Steht der Spieler an einer Festungs-, Baumhaus- oder Felskante und es gibt dort
+noch kein Bauteil, richtet `SurfaceEdgeDetector` das erste Teil an der
+Kantenlinie und der Standfläche (`surfaceY`) aus; der Offset wandert als `baseY`
+am Bauteil und wird an alle Folgeteile vererbt. Auf freiem Hanggelände erhalten
+Wand und Rampe einen **1,20 m** tiefen Fundament-Sockel (`FOUNDATION_DEPTH`),
+damit unter dem Bauteil keine Fuge zum abfallenden Boden entsteht.
+
 ## Ausrichtung ohne Dreh-Taste
 
 Weil Rechtsklick selbst baut, gibt es kein „R dreht das Bauteil“ mehr — das
@@ -88,7 +141,7 @@ BuildSnapping.ts`, dieselbe Funktion auf Client und Server):
 
 | Bauteil | Drehung |
 | --- | --- |
-| **Wand** | **quer** vor dem Spieler (`wallRotation`): die lange Kante liegt links-rechts, die Fläche schaut einen an — immer 0 oder 90°, nie schief |
+| **Wand** | **auf der Zellkante vor dem Spieler** (`wallRotation`): 4,00 m lang, 4,00 m hoch, 0,28 m dick; die Drehung ist die Richtung dieser Kante — 0 = −Z, 90 = −X, 180 = +Z, 270 = +X, nie schief |
 | **Rampe** (normal) | in Laufrichtung **hinauf** (`rampUpRotation`): hohe Kante vor dem Spieler |
 | **Rampe** (Blick < -30°) | in Fallrichtung **hinunter** (`rampDownRotation`): hohe Kante zum Spieler |
 | **Boden** | keine (0°) |
@@ -227,7 +280,7 @@ umgedreht (`BuildController.computeAim`).
 
 | Bauteil | HP | Form |
 | --- | --- | --- |
-| **Wand** | 300 | 4 × 4, 0,3 dick, blockiert Bewegung |
+| **Wand** | 300 | 4 × 4, 0,28 dick, steht auf der Zellkante, blockiert Bewegung |
 | **Boden** | 240 | 4 × 4, begehbar |
 | **Rampe** | 300 | 45°-Schräge über ein Feld, begehbar |
 
@@ -239,13 +292,15 @@ weiterhin sofort (Druckwelle, siehe oben).
 
 ## Raster
 
-### Eine Wahrheit: `BuildPlacement.ts`
+### Eine Wahrheit: `solveBuildPlacement` in `BuildPlacementSolver.ts`
 
-Client (Vorschau) und Server (Bauauftrag) rufen **dieselbe** Funktion auf:
+Client (Vorschau) und Server (Bauauftrag) rufen **dieselbe** Funktion auf
+(`computeBuildPlacement` in `BuildPlacement.ts` ist nur der alte Name dafür):
 
 ```ts
-computeBuildPlacement({ type, aim, pieceAt, groundY }) → {
-  gridX, gridY, gridZ, rotationY, baseY, bottom, top, descend, rampDown, insideArena
+solveBuildPlacement({ type, aim, pieceAt, groundY, surfaceAt }) → {
+  gridX, gridY, gridZ, rotationY, baseY, bottom, top, descend, rampDown,
+  roof, socket, foundation, edge, insideArena
 }
 ```
 

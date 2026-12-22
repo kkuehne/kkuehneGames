@@ -1,4 +1,4 @@
-ï»¿#!/usr/bin/env node
+#!/usr/bin/env node
 /**
  * Prueft das Bau-Snapping: 3D-Blickpunkt, Etagenrundung, die Sonderfaelle beim
  * steilen Hoch-/Runterschauen, die Gleichheit von Client und Server und die
@@ -41,10 +41,10 @@ import {
   floorLevelForAim,
   normalizeBuildAim,
   rampDownRotation,
-  snapBuildTarget,
   worldToGridHysteresis,
   type BuildAim,
 } from '../shared/building/BuildSnapping.ts';
+import { snapBuildTarget } from '../shared/building/BuildPlacement.ts';
 import { PLAYER } from '../shared/config/GameConfig.ts';
 import { PhysicsWorld } from '../shared/physics/PhysicsWorld.ts';
 import { BuildingSystem } from '../server/src/building/BuildingSystem.ts';
@@ -208,7 +208,7 @@ console.log('');
     groundY: () => 0,
   });
 
-  check('Boden am Fuss erbt den Offset', near(landing.baseY, 1.95), landing.baseY.toFixed(2));
+  check('Boden am Fuss erbt den Offset', near(landing.baseY, 2.0), landing.baseY.toFixed(2));
   check('Bodenoberkante ist buendig', near(landing.top, 6.25), landing.top.toFixed(2));
 
   // Auch der Server muss den Offset am Bauteil speichern.
@@ -505,10 +505,10 @@ console.log('');
   // 1) Bodenplatte auf flachem Grund
   const floor1 = build('floor', 0, 0, 0, 0);
   check(
-    'Boden: Zelle (0/-1, Etage 0), y 0 bis 0,3',
+    'Boden: Zelle (0/-1, Etage 0), y 0 bis 0,25',
     floor1.gridX === 0 && floor1.gridY === 0 && floor1.gridZ === -1 &&
-      mm(floor1.bottom) === 0 && mm(floor1.top) === 0.3,
-    `${floor1.gridX}/${floor1.gridY}/${floor1.gridZ} Â· ${mm(floor1.bottom)}..${mm(floor1.top)}`
+      mm(floor1.bottom) === 0 && mm(floor1.top) === 0.25,
+    `${floor1.gridX}/${floor1.gridY}/${floor1.gridZ} · ${mm(floor1.bottom)}..${mm(floor1.top)}`
   );
 
   // 2) Aufwaerts-Rampe von der Platte (Blick gerade): gleiche Etage
@@ -518,16 +518,16 @@ console.log('');
     rampUp.gridX === 0 && rampUp.gridY === 0 && rampUp.gridZ === -2 &&
       mm(rampUp.bottom) === 0 && mm(rampUp.top) === 4 &&
       rampUp.rotationY === 0 && rampUp.rampDown === false,
-    `${rampUp.gridX}/${rampUp.gridY}/${rampUp.gridZ} Â· ${mm(rampUp.bottom)}..${mm(rampUp.top)} Â· r${rampUp.rotationY}`
+    `${rampUp.gridX}/${rampUp.gridY}/${rampUp.gridZ} · ${mm(rampUp.bottom)}..${mm(rampUp.top)} · r${rampUp.rotationY}`
   );
 
   // 3) Bodenplatte oben auf der Rampe: eine Etage hoeher, Unterkante = Oberkante
   const floor2 = build('floor', 0, 2, -8, 0);
   check(
-    'Boden oben: Zelle (0/-3, Etage 1), y 4 bis 4,3 (buendig)',
+    'Boden oben: Zelle (0/-3, Etage 1), y 4 bis 4,25 (buendig)',
     floor2.gridX === 0 && floor2.gridY === 1 && floor2.gridZ === -3 &&
-      mm(floor2.bottom) === 4 && mm(floor2.top) === 4.3,
-    `${floor2.gridX}/${floor2.gridY}/${floor2.gridZ} Â· ${mm(floor2.bottom)}..${mm(floor2.top)}`
+      mm(floor2.bottom) === 4 && mm(floor2.top) === 4.25,
+    `${floor2.gridX}/${floor2.gridY}/${floor2.gridZ} · ${mm(floor2.bottom)}..${mm(floor2.top)}`
   );
   check('die Platte schliesst exakt an die Rampenoberkante an', mm(floor2.bottom) === mm(rampUp.top));
 
@@ -539,26 +539,26 @@ console.log('');
     rampDown.gridX === 0 && rampDown.gridY === 0 && rampDown.gridZ === -4 &&
       mm(rampDown.bottom) === 0 && mm(rampDown.top) === 4 &&
       rampDown.rotationY === 180 && rampDown.rampDown === true,
-    `${rampDown.gridX}/${rampDown.gridY}/${rampDown.gridZ} Â· ${mm(rampDown.bottom)}..${mm(rampDown.top)} Â· r${rampDown.rotationY}`
+    `${rampDown.gridX}/${rampDown.gridY}/${rampDown.gridZ} · ${mm(rampDown.bottom)}..${mm(rampDown.top)} · r${rampDown.rotationY}`
   );
   check('ihre Oberkante liegt auf der Plattenebene', mm(rampDown.top) === mm(floor2.bottom));
 
   // 5) Bodenplatte am Rampenfuss: gleiche Etage, buendig
   const floor3 = build('floor', 0, 0.3, -16, -30);
   check(
-    'Boden unten: Zelle (0/-5, Etage 0), y 0 bis 0,3',
+    'Boden unten: Zelle (0/-5, Etage 0), y 0 bis 0,25',
     floor3.gridX === 0 && floor3.gridY === 0 && floor3.gridZ === -5 &&
-      mm(floor3.bottom) === 0 && mm(floor3.top) === 0.3,
-    `${floor3.gridX}/${floor3.gridY}/${floor3.gridZ} Â· ${mm(floor3.bottom)}..${mm(floor3.top)}`
+      mm(floor3.bottom) === 0 && mm(floor3.top) === 0.25,
+    `${floor3.gridX}/${floor3.gridY}/${floor3.gridZ} · ${mm(floor3.bottom)}..${mm(floor3.top)}`
   );
 
-  // 6) Wand von der Platte: Vorderkante der Etage, quer zum Blick
+  // 6) Wand von der Platte: auf der Zellkante vor der Figur, 4,00 x 4,00 x 0,28
   const wall = build('wall', 0, 0.3, -20, 0);
   check(
-    'Wand: Zelle (0/-6, Etage 0), y 0 bis 4, Drehung 90',
+    'Wand: Zelle (0/-6, Etage 0), y 0 bis 4, Drehung 180 (Kante +Z)',
     wall.gridX === 0 && wall.gridY === 0 && wall.gridZ === -6 &&
-      mm(wall.bottom) === 0 && mm(wall.top) === 4 && wall.rotationY === 90,
-    `${wall.gridX}/${wall.gridY}/${wall.gridZ} Â· ${mm(wall.bottom)}..${mm(wall.top)} Â· r${wall.rotationY}`
+      mm(wall.bottom) === 0 && mm(wall.top) === 4 && wall.rotationY === 180,
+    `${wall.gridX}/${wall.gridY}/${wall.gridZ} · ${mm(wall.bottom)}..${mm(wall.top)} · r${wall.rotationY}`
   );
 
   // Alle Unterkanten liegen exakt auf dem 4-m-Raster (bzw. der Plattenebene).
@@ -585,7 +585,7 @@ console.log('');
   const diagonal = snapBuildTarget('wall', aim(4, 0, 0.7, 1.9, Math.PI / 4));
   check(
     'diagonaler Blick kippt nicht ins Diagonalfeld',
-    // Genau eine Achse, nie beide gleichzeitig (welche, ist bei exakt 45Â°
+    // Genau eine Achse, nie beide gleichzeitig (welche, ist bei exakt 45°
     // eine Frage der letzten Nachkommastelle)
     (diagonal.gridX === -1 && diagonal.gridZ === 0) ||
       (diagonal.gridX === 0 && diagonal.gridZ === -1),

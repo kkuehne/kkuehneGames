@@ -26,6 +26,7 @@ import {
 import { NavGrid } from '../server/src/ai/NavGrid.ts';
 import { findPath } from '../server/src/ai/Pathfinder.ts';
 import { BuildingSystem } from '../server/src/building/BuildingSystem.ts';
+import { piecePlacementOffset } from '../shared/building/BuildingMath.ts';
 
 const failures = [];
 
@@ -408,7 +409,13 @@ if (wall && wall.ok && wall.piece && slopedCell) {
 
   const centerX = slopedCell.gridX * 4;
   const centerZ = slopedCell.gridZ * 4;
-  const hit = buildPhysics.raycast({ x: centerX, y: 25, z: centerZ }, { x: 0, y: -1, z: 0 }, 40);
+  // Die Wand steht auf der Zellkante - der Strahl muss ihre Mitte treffen.
+  const edge = piecePlacementOffset(wall.piece.type, wall.piece.rotationY);
+  const hit = buildPhysics.raycast(
+    { x: centerX + edge.x, y: 25, z: centerZ + edge.z },
+    { x: 0, y: -1, z: 0 },
+    40
+  );
   const expectedTop = wall.piece.baseY + 4;
 
   check(

@@ -29,8 +29,14 @@ export interface BuildPieceConfig {
   readonly color: number;
 }
 
-/** Wandstärke in Weltenheiten */
-export const WALL_THICKNESS = 0.3;
+/**
+ * Wandstaerke in Weltenheiten.
+ *
+ * Eine Wand ist 4,00 m lang, 4,00 m hoch und 0,28 m duenn. Sie liegt **auf der
+ * Zellkante** (siehe `wallEdgeOffset`), nicht in der Zellmitte - nur so
+ * schliessen vier Waende + Boden + Dach zu einer dichten 1x1-Box.
+ */
+export const WALL_THICKNESS = 0.28;
 
 /**
  * Material eines gebauten Bauteils.
@@ -71,8 +77,14 @@ export function isBuildMaterial(value: unknown): value is BuildMaterial {
 export function normalizeBuildMaterial(value: unknown): BuildMaterial {
   return isBuildMaterial(value) ? value : DEFAULT_BUILD_MATERIAL;
 }
-/** Bodendicke in Weltenheiten */
-export const FLOOR_THICKNESS = 0.3;
+/**
+ * Dicke von Boden und Dach in Weltenheiten.
+ *
+ * Boden und Dach sind dasselbe Bauteil: 4,00 x 0,25 x 4,00 m, Unterkante auf
+ * `baseY`. Ein Dach ist eine Bodenplatte eine Etage hoeher (`gridY + 1`) mit
+ * demselben `baseY`.
+ */
+export const FLOOR_THICKNESS = 0.25;
 
 export const BUILD_PIECES: Readonly<Record<BuildPieceType, BuildPieceConfig>> = {
   // Haltbarkeit gegen die Waffen im Spiel:
@@ -109,6 +121,18 @@ export const BUILD_PIECES: Readonly<Record<BuildPieceType, BuildPieceConfig>> = 
 };
 
 /**
+ * Kantenlaengen der Bauteile in einer 4 x 4 x 4 m-Zelle.
+ *
+ * Boden/Dach 4,00 x 0,25 x 4,00 · Wand 4,00 (lang) x 4,00 (hoch) x 0,28 (dick)
+ * · Rampe 4,00 breit, steigt ueber 4,00 m Laenge von `baseY` auf `baseY + 4`.
+ * Alles Vielfache von `GRID_SIZE`, damit benachbarte Teile ohne Spalt und ohne
+ * Ueberstand schliessen.
+ */
+export const WALL_LENGTH = GRID_SIZE;
+export const WALL_HEIGHT = GRID_SIZE;
+export const RAMP_HEIGHT = GRID_SIZE;
+
+/**
  * Reihenfolge beim Teilwechsel mit **Rechtsklick + Mausrad**.
  *
  * Das Mausrad laeuft genau diese Liste ab: Wand -> Boden -> Rampe -> Wand.
@@ -116,16 +140,25 @@ export const BUILD_PIECES: Readonly<Record<BuildPieceType, BuildPieceConfig>> = 
  * naechste Rechtsklick baut sie sofort.
  */
 /**
+ * Tiefe des Fundament-Sockels auf freiem Hanggelände (Meter).
+ *
+ * Wand und Rampe reichen damit unter die Standflaeche in den Hang hinein -
+ * an einer Boeschung entsteht keine Fuge unter dem Bauteil. Auf flachem
+ * Grund oder auf einem Bauteil steckt der Sockel unsichtbar im Boden.
+ */
+export const FOUNDATION_DEPTH = 1.2;
+
+/**
  * Sichtbares Fundament je Bauteil (Meter unter der Standflaeche).
  *
- * Nur der Client nutzt den Wert: Wand und Boden reichen damit in Gelände und
+ * Nur der Client nutzt den Wert: Wand und Rampe reichen damit in Gelände und
  * feste Gebaeudekanten hinein, statt an der Aussenkante eine Fuge zu zeigen.
  * Die Kollisionshoehe bleibt unveraendert (Oberkante = Config-Hoehe).
  */
 export const BUILD_FOUNDATION: Readonly<Record<BuildPieceType, number>> = {
-  wall: 0.35,
-  floor: 0.3,
-  ramp: 0,
+  wall: FOUNDATION_DEPTH,
+  floor: FLOOR_THICKNESS,
+  ramp: FOUNDATION_DEPTH,
 };
 
 export const BUILD_ORDER: readonly BuildPieceType[] = ['wall', 'floor', 'ramp'];

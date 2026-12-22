@@ -14,14 +14,9 @@ import {
   BUILD_AIM_DISTANCE,
   RAMP_DESCEND_DEG,
   dominantBuildDirection,
-  snapBuildTarget,
   type BuildAim,
-  type BuildNeighbourhood,
 } from '@arena/shared/building/BuildSnapping';
-import {
-  computeBuildPlacement,
-  type PlacementPiece,
-} from '@arena/shared/building/BuildPlacement';
+import { solveBuildPlacement, type PieceLookup } from '@arena/shared/building/BuildPlacementSolver';
 import { pieceGroundHeight, type TerrainGenerator } from '@arena/shared/terrain/TerrainGenerator';
 
 /** Schluessel der zuletzt gewaehlten Bauteil-Art im Browser-Speicher. */
@@ -34,22 +29,24 @@ export interface BuildTarget {
   gridX: number;
   gridY: number;
   gridZ: number;
-  /** Drehung, mit der gebaut wird (Wand quer, Rampe in Lauf-/Fallrichtung) */
+  /** Drehung, mit der gebaut wird (Wand auf der Kante, Rampe in Lauf-/Fallrichtung) */
   rotationY: number;
-  /** Gelaendehoehe unter dem Feld (0 auf flachem Grund) */
+  /** Standhoehe innerhalb der Etage (0 auf flachem Grund) */
   baseY: number;
   insideArena: boolean;
   /** true = Rampe rastet eine Etage tiefer ein (Blick steil nach unten) */
   rampDown: boolean;
   /** true = Teil haengt eine Etage tiefer an der Kante (Runterbauen) */
   descend: boolean;
+  /** true = die Bodenplatte rastet als Dach am Wand-Socket ein */
+  roof: boolean;
   /** Blickdaten, mit denen dieses Feld gerechnet wurde (fuer die Baunachricht) */
   aim: BuildAim;
 }
 
 /** Was steht in einer Zelle? (fuer das Andocken an das Bauteil unter mir) */
 export interface BuildPlacementContext {
-  pieceAt?: (gridX: number, gridY: number, gridZ: number) => PlacementPiece | null;
+  pieceAt?: PieceLookup;
 }
 
 /** So lange bleibt eine frisch gebaute Zelle (und die Etage darueber) gesperrt. */
@@ -381,7 +378,7 @@ export class BuildController {
     const aim = this.computeAim(position, yaw, pitch);
 
     // Die eine Wahrheit: dieselbe Funktion benutzt der Server.
-    const placement = computeBuildPlacement({
+    const placement = solveBuildPlacement({
       type: this.pieceType,
       aim,
       pieceAt: context?.pieceAt,
@@ -401,6 +398,7 @@ export class BuildController {
       insideArena: placement.insideArena,
       rampDown: placement.rampDown,
       descend: placement.descend,
+      roof: placement.roof,
       aim,
     };
   }

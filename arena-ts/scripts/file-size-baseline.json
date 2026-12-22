@@ -3,8 +3,7 @@
   "updated": "2026-12-22",
   "files": {
     "shared/map/ArenaLayout.ts": 1541,
-    "shared/world/WorldGenerator.ts": 875,
-    "shared/building/BuildSnapping.ts": 779,
+    "shared/world/WorldGenerator.ts": 862,
     "client/src/core/NetworkManager.ts": 778,
     "shared/map/MapGenerator.ts": 774,
     "shared/map/MapTemplates.ts": 737,
@@ -12,13 +11,13 @@
     "shared/terrain/TerrainGenerator.ts": 679,
     "shared/customization/SkinConfig.ts": 545,
     "server/src/loot/LootManager.ts": 475,
-    "server/src/weapons/WeaponInventory.ts": 457,
+    "server/src/weapons/WeaponInventory.ts": 454,
     "server/src/rooms/GameRoom.ts": 443,
     "client/src/ui/CompassHUD.ts": 433,
     "server/src/ai/BotController.ts": 427,
     "client/src/ui/JoinOverlay.ts": 426,
     "shared/terrain/FoliageGenerator.ts": 424,
-    "client/src/building/BuildController.ts": 412,
+    "client/src/building/BuildController.ts": 410,
     "server/src/ai/NavGrid.ts": 408,
     "client/src/weapons/mesh/SidearmMeshBuilder.ts": 408
   }

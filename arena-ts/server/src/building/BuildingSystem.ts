@@ -12,8 +12,8 @@ import {
   type BuildMaterial,
   type BuildPieceType,
 } from '@arena/shared/building/BuildingConfig';
-import { snapBuildTarget, normalizeBuildAim, type BuildAim } from '@arena/shared/building/BuildSnapping';
-import { computeBuildPlacement } from '@arena/shared/building/BuildPlacement';
+import { normalizeBuildAim, type BuildAim } from '@arena/shared/building/BuildSnapping';
+import { solveBuildPlacement } from '@arena/shared/building/BuildPlacementSolver';
 import {
   SUPPORT_OVERLAP_TOLERANCE,
   isSupportedPlacement,
@@ -174,20 +174,10 @@ export class BuildingSystem {
     let placementBaseY: number | undefined;
     if (aim) {
       // Dieselbe Funktion wie die Vorschau des Clients - eine Wahrheit.
-      const placement = computeBuildPlacement({
+      const placement = solveBuildPlacement({
         type: request.type,
         aim,
-        pieceAt: (x, y, z) => {
-          const piece = this.pieceAtCell(x, y, z);
-          return piece
-            ? {
-                type: piece.type,
-                gridY: piece.gridY,
-                rotationY: piece.rotationY,
-                baseY: piece.baseY,
-              }
-            : null;
-        },
+        pieceAt: (x, y, z) => this.pieceAtCell(x, y, z),
         groundY: (x, z) =>
           this.terrain ? pieceGroundHeight(this.terrain, request.type, x, z, 0) : 0,
       });

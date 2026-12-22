@@ -91,9 +91,11 @@ function allCellsFree(nav, path) {
   const nav = new NavGrid();
   nav.addPiece('wall-1', { type: 'wall', gridX: 0, gridY: 0, gridZ: 0, rotationY: 90 });
 
-  check('Wand blockiert ihre Zellen',
-    nav.isBlocked(nav.worldToCell(0), nav.worldToCell(0)) === true &&
-      nav.isBlocked(nav.worldToCell(0), nav.worldToCell(-1)) === true);
+  // Die Wand steht auf der Zellkante x = -2,00 m und laeuft in Z: gesperrt
+  // sind die Zellen links und rechts dieser Kante.
+  check('Wand blockiert die Zellen beidseits ihrer Kante',
+    nav.isBlocked(nav.worldToCell(-3), nav.worldToCell(0)) === true &&
+      nav.isBlocked(nav.worldToCell(-1), nav.worldToCell(0)) === true);
 
   const path = findPath(nav, { x: -8, y: 0, z: 0 }, { x: 8, y: 0, z: 0 });
   check('Wand: Umweg wird gefunden', path !== null);
@@ -130,7 +132,9 @@ function allCellsFree(nav, path) {
   const openPath = findPath(nav, { x: -8, y: 0, z: 0 }, { x: 8, y: 0, z: 0 });
 
   check('Wand laesst sich austragen', removed === true);
-  check('Zelle ist wieder frei', nav.isBlocked(nav.worldToCell(0), nav.worldToCell(0)) === false);
+  check('Zelle ist wieder frei',
+    nav.isBlocked(nav.worldToCell(-3), nav.worldToCell(0)) === false &&
+      nav.isBlocked(nav.worldToCell(-1), nav.worldToCell(0)) === false);
   check('Weg ist nach dem Zerstoeren kuerzer',
     blockedPath !== null && openPath !== null && openPath.length < blockedPath.length,
     `${blockedPath?.length} -> ${openPath?.length}`);
@@ -146,11 +150,11 @@ function allCellsFree(nav, path) {
 
   nav.removePiece('wall-a');
   check('zweite Wand haelt die Zelle weiter gesperrt',
-    nav.isBlocked(nav.worldToCell(0), nav.worldToCell(0)) === true);
+    nav.isBlocked(nav.worldToCell(-1), nav.worldToCell(0)) === true);
 
   nav.removePiece('wall-b');
   check('erst die letzte Wand gibt die Zelle frei',
-    nav.isBlocked(nav.worldToCell(0), nav.worldToCell(0)) === false);
+    nav.isBlocked(nav.worldToCell(-1), nav.worldToCell(0)) === false);
 }
 
 // --- Blockiertes Ziel --------------------------------------------------

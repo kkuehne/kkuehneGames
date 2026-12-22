@@ -19,9 +19,13 @@ arena-ts/
 │   ├── terrain/FoliageGenerator.ts  Baeume, Felsen und Gras aus dem Seed
 │   ├── schema/GameState.ts     Colyseus-Schema: GameState, Player, Projectile
 │   ├── weapons/WeaponTypes.ts  WeaponStats + WEAPONS (pistol bis rocket, inkl. lmg)
-│   ├── building/BuildingConfig.ts  Raster, Bauteil-Typen, Einrasten
-│   ├── building/BuildingMath.ts    begehbare Flaechen, Wandkollision, Treffer
-│   ├── building/BuildSnapping.ts   3D-Blickpunkt, Hoch-/Runter-Snapping
+│   ├── building/BuildingConfig.ts  Raster, Bauteil-Typen, Groessen, Fundament
+│   ├── building/BuildingMath.ts    begehbare Flaechen, Wandkante, Treffer
+│   ├── building/BuildSocketGraph.ts Sockets je Bauteil + Graph-Abfragen
+│   ├── building/SurfaceEdgeDetector.ts Kanten, Standflaeche, Hang-Fundament
+│   ├── building/BuildPlacementSolver.ts solveBuildPlacement: die eine Wahrheit
+│   ├── building/BuildPlacement.ts   Kompatibilitaet: computeBuildPlacement/snapBuildTarget
+│   ├── building/BuildSnapping.ts   3D-Blickpunkt, Blickdaten, Drehungen
 │   ├── building/BuildSupport.ts    Stuetzpunkte: Boden, Gelaende, Bauwerk, Bauteil
 │   ├── ai/BotDifficulty.ts     Schwierigkeitsstufen der KI
 │   ├── customization/SkinConfig.ts  vier Skins, sechs Akzentfarben

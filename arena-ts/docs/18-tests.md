@@ -62,8 +62,10 @@ pnpm test:map       # 123 Pruefungen: Symmetrie, Startpunkte, Truhen auf Grund,
                     #                   Rampen/Tunnel/Bruecken begehbar,
                     #                   Server- und Client-Collider identisch
 pnpm test:ramp      # 20 Pruefungen: Steigung, Drehung, Stufen, Kleben
-pnpm test:building  # 49 Pruefungen: 3D-Blickpunkt, Etagenrundung, Blick hoch/runter,
-                    #                   Client = Server, Naht Rampe/obere Platte
+pnpm test:building  # zwei Dateien: 3D-Blickpunkt, Etagenrundung, Blick hoch/runter,
+                    #   Client = Server, Naht Rampe/obere Platte + Socket-System
+                    #   (geschlossene 1x1-Box, 3 Etagen hoch/runter ab 14,3 m,
+                    #   Kanten-Snapping und Fundamentalsockel)
 pnpm test:controller # BuildController: Rechtsklick baut beim Loslassen, Mausrad im
                     #                   Zug = nur Auswahl, Mittel halten = Turbo sofort/85 ms
 pnpm test:killfeed  # Todesursachen im Kill-Feed: Name oder Klartext, nie "Unbekannt"

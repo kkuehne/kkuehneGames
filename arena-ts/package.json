@@ -29,7 +29,7 @@
     "test:ammo-live": "node scripts/ammo-live-smoke.mjs",
     "test:weapons": "node scripts/weapons-smoke.mjs",
     "test:ramp": "tsx --tsconfig ./tsconfig.base.json scripts/ramp-math.test.ts",
-    "test:building": "tsx --tsconfig ./tsconfig.base.json scripts/build-snap.test.ts",
+    "test:building": "tsx --tsconfig ./tsconfig.base.json scripts/build-snap.test.ts && tsx --tsconfig ./tsconfig.base.json scripts/build-socket.test.ts",
     "test:controller": "tsx --tsconfig ./tsconfig.base.json scripts/build-controller.test.ts",
     "test:turbo": "tsx --tsconfig ./tsconfig.base.json scripts/build-turbo.test.ts",
     "test:round-loop": "tsx --tsconfig ./tsconfig.base.json scripts/round-loop.test.ts",

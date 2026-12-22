@@ -14,6 +14,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 
 import { ARENA, PLAYER, type CrateDefinition } from '../config/GameConfig';
 import { FLOOR_THICKNESS, GRID_SIZE, getPieceConfig, gridBase, gridCenter, normalizeRotation, type BuildPieceType } from '../building/BuildingConfig';
+import { piecePlacementOffset } from '../building/BuildingMath';
 import type { TerrainGenerator } from '../terrain/TerrainGenerator';
 import { explosionImpulseAt } from './ExplosionImpulse';
 
@@ -289,16 +290,12 @@ export class PhysicsWorld {
       });
     }
 
+    const offset = piecePlacementOffset(piece.type, rotationY);
     return this.addBox({
-      x: cx,
-      y: base + config.height / 2,
-      z: cz,
-      halfX: config.width / 2,
-      halfY: config.height / 2,
-      halfZ: config.depth / 2,
-      rotationYDeg: rotationY,
-      kind: 'piece',
-      ownerId: pieceId,
+      x: cx + offset.x, y: base + config.height / 2, z: cz + offset.z,
+      // Wand: Laenge in X, Dicke in Z (die Drehung legt sie auf die Zellkante).
+      halfX: config.depth / 2, halfY: config.height / 2, halfZ: config.width / 2,
+      rotationYDeg: rotationY, kind: 'piece', ownerId: pieceId,
     });
   }
 

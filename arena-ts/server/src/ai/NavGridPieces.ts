@@ -1,9 +1,11 @@
 import {
   GRID_SIZE,
-  WALL_THICKNESS,
   gridCenter,
-  normalizeRotation,
 } from '@arena/shared/building/BuildingConfig';
+import {
+  wallEdgeOffset,
+  wallHalfExtents,
+} from '@arena/shared/building/BuildingMath';
 import {
   PLAYER,
 } from '@arena/shared/config/GameConfig';
@@ -178,20 +180,22 @@ export class NavGridPieces {
     }
   }
 
-  /** Zellen einer Wand: lange Achse nach Zellmitten, duenne Achse ueberlappend. */
+  /** Zellen einer Wand: lange Achse nach Zellmitten, duenne Achse beidseits der Kante. */
   public wallCells(piece: NavPieceLike, layer: number): number[] {
-    const rotation = normalizeRotation(piece.rotationY);
-    const runsAlongX = rotation === 90 || rotation === 270;
-    const cx = gridCenter(piece.gridX);
-    const cz = gridCenter(piece.gridZ);
-    const reach = PLAYER.radius + NAV_MARGIN;
-    const halfLength = GRID_SIZE / 2;
+    // Eine Wand steht auf einer Zellkante (2,00 m von der Zellmitte) - fuer die
+    // Sperrung zaehlen die Zellen **links und rechts** dieser Kante.
+    const offset = wallEdgeOffset(piece.rotationY);
+    const half = wallHalfExtents(piece.rotationY);
+    const cx = gridCenter(piece.gridX) + offset.x;
+    const cz = gridCenter(piece.gridZ) + offset.z;
+    const reach = PLAYER.radius + NAV_MARGIN + this.grid.cellSize / 2;
+    const runsAlongX = half.halfX > half.halfZ;
 
     const cells: number[] = [];
-    const minX = runsAlongX ? cx - halfLength : cx - WALL_THICKNESS / 2 - reach;
-    const maxX = runsAlongX ? cx + halfLength : cx + WALL_THICKNESS / 2 + reach;
-    const minZ = runsAlongX ? cz - WALL_THICKNESS / 2 - reach : cz - halfLength;
-    const maxZ = runsAlongX ? cz + WALL_THICKNESS / 2 + reach : cz + halfLength;
+    const minX = runsAlongX ? cx - half.halfX : cx - half.halfX - reach;
+    const maxX = runsAlongX ? cx + half.halfX : cx + half.halfX + reach;
+    const minZ = runsAlongX ? cz - half.halfZ - reach : cz - half.halfZ;
+    const maxZ = runsAlongX ? cz + half.halfZ + reach : cz + half.halfZ;
 
     for (let iz = this.grid.worldToCell(minZ); iz <= this.grid.worldToCell(maxZ); iz += 1) {
       for (let ix = this.grid.worldToCell(minX); ix <= this.grid.worldToCell(maxX); ix += 1) {

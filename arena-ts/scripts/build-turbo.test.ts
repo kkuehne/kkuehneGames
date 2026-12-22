@@ -32,11 +32,11 @@ import {
   degreesToPitchUp,
   rampDownRotation,
   rampUpRotation,
-  snapBuildTarget,
   wallRotation,
   type BuildAim,
   type BuildNeighbourhood,
 } from '../shared/building/BuildSnapping.ts';
+import { snapBuildTarget } from '../shared/building/BuildPlacement.ts';
 import {
   SUPPORT_TERRAIN_TOLERANCE,
   findSupport,
@@ -190,35 +190,35 @@ console.log('');
 console.log('Reines Maus-Bauen: Ausrichtung ohne Dreh-Taste');
 console.log('');
 
-// Wand quer vor dem Spieler: die lange Kante liegt links-rechts. Bei Blick
-// nach -Z (yaw 0) steht sie entlang X, also 90 Grad gedreht.
-check('Wand vor der Nase steht quer (yaw 0 -> 90)', wallRotation(0) === 90, String(wallRotation(0)));
+// Wand auf der Zellkante vor der Figur: 4,00 m lang, 4,00 m hoch, 0,28 m dick.
+// Die Drehung ist die Richtung dieser Kante (0 = -Z, 90 = -X, 180 = +Z, 270 = +X).
+check('Wand vor der Nase steht auf der Kante +Z (yaw 0 -> 180)', wallRotation(0) === 180, String(wallRotation(0)));
 check(
-  'Wand nach Osten gedreht bleibt quer (yaw PI/2 -> 0)',
-  wallRotation(Math.PI / 2) === 0,
+  'Wand nach Osten gedreht liegt auf der Kante -X (yaw PI/2 -> 270)',
+  wallRotation(Math.PI / 2) === 270,
   String(wallRotation(Math.PI / 2))
 );
 check(
-  'Wand nach Sueden steht wieder quer (yaw PI -> 90)',
-  wallRotation(Math.PI) === 90,
+  'Wand nach Sueden steht auf der Kante -Z (yaw PI -> 0)',
+  wallRotation(Math.PI) === 0,
   String(wallRotation(Math.PI))
 );
 
-// Jede Blickrichtung ist eine der beiden Wandachsen - nie schief
+// Jede Blickrichtung ist eine der vier Zellkanten - nie schief
 let wallOrthogonal = true;
 for (let deg = 0; deg < 360; deg += 5) {
   const rotation = wallRotation((deg * Math.PI) / 180);
-  if (rotation !== 0 && rotation !== 90) wallOrthogonal = false;
+  if (rotation % 90 !== 0) wallOrthogonal = false;
 }
-check('Wand steht immer auf 0 oder 90 Grad (nie schief)', wallOrthogonal);
+check('Wand steht immer auf einem Vielfachen von 90 Grad (nie schief)', wallOrthogonal);
 
 // Das Einrasten liefert die Drehung gleich mit
 const wallAhead = snapBuildTarget('wall', aim(0, 0));
-check('snapBuildTarget dreht die Wand quer', wallAhead.rotationY === 90, String(wallAhead.rotationY));
+check('snapBuildTarget legt die Wand auf die Kante +Z', wallAhead.rotationY === 180, String(wallAhead.rotationY));
 const wallSideways = snapBuildTarget('wall', aim(0, 0, 0, 0, Math.PI / 2));
 check(
-  'Blick nach Osten: Wand entlang Z, 0 Grad',
-  wallSideways.rotationY === 0 && wallSideways.gridX === -1,
+  'Blick nach Osten: Wand auf der Kante -X, 270 Grad',
+  wallSideways.rotationY === 270 && wallSideways.gridX === -1,
   `${wallSideways.rotationY} / x=${wallSideways.gridX}`
 );
 
@@ -574,8 +574,8 @@ console.log('');
 
   const wallDown = snapBuildTarget('wall', ledgeAim(true));
   check(
-    'Wand haengt eine Etage tiefer und steht quer',
-    wallDown.gridY === 3 && wallDown.descend && wallDown.rotationY === 90,
+    'Wand haengt eine Etage tiefer und steht auf der Kante +Z',
+    wallDown.gridY === 3 && wallDown.descend && wallDown.rotationY === 180,
     `${wallDown.gridY} / ${wallDown.rotationY}`
   );
   check(
@@ -717,9 +717,9 @@ console.log('');
     baseY,
   });
   const floor = getPieceConfig('floor');
-  const lower = plate(4, 2.52); // reicht von 18,52 bis 18,82
-  const upper = plate(5, 0); // reicht von 20,00 bis 20,30
-  const feet = 18.52;
+  const lower = plate(4, 2.52); // reicht von 18,52 bis 18,77
+  const upper = plate(5, 0.3); // reicht von 20,30 bis 20,55
+  const feet = 18.8;
 
   check(
     'Platte buendig am Fuss ist ein Trittbrett (erlaubt)',
@@ -735,8 +735,8 @@ console.log('');
   );
   check(
     'auf der oberen Platte ist die Figur wieder frei',
-    capsuleInsidePiece(lower, floor, 0, 20.32, 0) === false &&
-      capsuleInsidePiece(upper, floor, 0, 20.32, 0) === false
+    capsuleInsidePiece(lower, floor, 0, 20.6, 0) === false &&
+      capsuleInsidePiece(upper, floor, 0, 20.6, 0) === false
   );
   check(
     'eine Wand in einer anderen Zelle klemmt nicht',
@@ -779,7 +779,7 @@ console.log('');
       // Wand steht 4 m hoch im Koerper - die Platte auf Fusshoehe waere nur
       // ein Trittbrett.
       { type: 'wall', gridX: 0, gridY: 1, gridZ: 0, rotationY: 0 },
-      { requireSupport: true, bodies: [{ x: 0, feetY: 4, z: 0, height: 1.8 }] }
+      { requireSupport: true, bodies: [{ x: 0, feetY: 4, z: -2, height: 1.8 }] }
     );
     check(
       'Server lehnt Bauen in eine Figur ab (kein-platz)',

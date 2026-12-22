@@ -129,7 +129,8 @@ check('Rapier ist initialisiert', PhysicsWorld.isInitialized === true);
 {
   const physics = new PhysicsWorld();
   physics.addArenaFloor();
-  physics.addBuildingPiece('wall-1', { type: 'wall', gridX: 0, gridY: 0, gridZ: -1, rotationY: 0 });
+  // Wand in der Zelle voraus, auf der zugewandten Kante (z = -2,00 m).
+  physics.addBuildingPiece('wall-1', { type: 'wall', gridX: 0, gridY: 0, gridZ: -1, rotationY: 180 });
 
   const character = physics.createCharacter({ x: 0, z: 0, feetY: 0, ownerId: 'tester' });
   const velocity = { y: 0, grounded: false };
@@ -140,7 +141,7 @@ check('Rapier ist initialisiert', PhysicsWorld.isInitialized === true);
     reachedZ = Math.min(reachedZ, result.z);
   }
 
-  check('Wand stoppt die Figur', reachedZ > -3.9, `z = ${reachedZ.toFixed(2)} (Wand bei -4)`);
+  check('Wand stoppt die Figur', reachedZ > -1.9, `z = ${reachedZ.toFixed(2)} (Wand bei -2)`);
 
   physics.dispose();
 }
@@ -258,8 +259,9 @@ check('Rapier ist initialisiert', PhysicsWorld.isInitialized === true);
 {
   const physics = new PhysicsWorld();
   physics.addArenaFloor();
-  // Rotation 0: Wand steht quer zur Schussrichtung (duenn in X)
-  physics.addBuildingPiece('wall-pierce', { type: 'wall', gridX: 0, gridY: 0, gridZ: 0, rotationY: 0 });
+  // Rotation 90: Wand steht quer zur Schussrichtung (dick in X, lang in Z) und
+  // liegt auf der Zellkante x = -2,00 m.
+  physics.addBuildingPiece('wall-pierce', { type: 'wall', gridX: 0, gridY: 0, gridZ: 0, rotationY: 90 });
 
   // Ziel hinter der Wand
   physics.createCharacter({ x: 4, z: 0, feetY: 0, ownerId: 'victim' });

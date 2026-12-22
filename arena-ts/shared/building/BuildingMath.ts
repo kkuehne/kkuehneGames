@@ -8,6 +8,7 @@
 import {
   FLOOR_THICKNESS,
   GRID_SIZE,
+  WALL_LENGTH,
   WALL_THICKNESS,
   BuildPieceType,
   gridBase,
@@ -45,6 +46,67 @@ export interface PieceBounds {
 const HALF = GRID_SIZE / 2;
 
 /**
+ * Richtung der **hohen** Rampenkante aus ihrer Drehung.
+ *
+ * Konvention wie im Modell: 0 = hoch nach -Z, 90 = hoch nach -X, 180 = hoch
+ * nach +Z, 270 = hoch nach +X. Dieselbe Richtung ist bei einer Wand die
+ * **Kante**, auf der sie steht (siehe `wallEdgeOffset`).
+ */
+export function rampHighDirection(rotationY: number): { x: number; z: number } {
+  switch (((Math.round(rotationY / 90) * 90) % 360 + 360) % 360) {
+    case 0:
+      return { x: 0, z: -1 };
+    case 90:
+      return { x: -1, z: 0 };
+    case 180:
+      return { x: 0, z: 1 };
+    default:
+      return { x: 1, z: 0 };
+  }
+}
+
+/** Drehung, deren hohe Kante in diese Richtung zeigt (Umkehrung oben). */
+export function rampHighRotation(direction: { x: number; z: number }): number {
+  if (Math.abs(direction.x) >= Math.abs(direction.z)) return direction.x > 0 ? 270 : 90;
+  return direction.z > 0 ? 180 : 0;
+}
+
+/**
+ * Versatz einer Wand gegenueber der Zellmitte (Weltkoordinaten).
+ *
+ * Eine Wand steht **auf der Zellkante** - 2,00 m von der Zellmitte entfernt,
+ * 0,28 m dick. Vier Waende in den vier Nachbarzellen bilden damit zusammen
+ * mit Boden und Dach eine dichte 4 x 4 x 4 m-Box: Bodenplatte in Zelle C,
+ * Waende auf den vier Kanten von C, Dach eine Etage darueber.
+ */
+export function wallEdgeOffset(rotationY: number): { x: number; z: number } {
+  const high = rampHighDirection(rotationY);
+  return { x: high.x * HALF, z: high.z * HALF };
+}
+
+/** Versatz des Bauteil-Mittelpunktes gegenueber der Zellmitte. */
+export function piecePlacementOffset(
+  type: BuildPieceType,
+  rotationY: number
+): { x: number; z: number } {
+  if (type !== 'wall') return { x: 0, z: 0 };
+  return wallEdgeOffset(rotationY);
+}
+
+/**
+ * Halbe Kantenlaengen einer Wand in Weltachsen.
+ *
+ * Drehung 0/180: Wand laeuft in X (4,00 m) und ist in Z duenn (0,28 m).
+ * Drehung 90/270: umgekehrt. Boden und Rampe fuellen immer das ganze Feld.
+ */
+export function wallHalfExtents(rotationY: number): { halfX: number; halfZ: number } {
+  const thinInX = Math.abs(rampHighDirection(rotationY).x) === 1;
+  return thinInX
+    ? { halfX: WALL_THICKNESS / 2, halfZ: WALL_LENGTH / 2 }
+    : { halfX: WALL_LENGTH / 2, halfZ: WALL_THICKNESS / 2 };
+}
+
+/**
  * Maximale Stufe, die man im Laufen hochkommt.
  * Alles Hoehere wirkt wie eine Wand - sonst wuerde man an der hohen Kante einer
  * Rampe vier Einheiten nach oben springen.
@@ -59,8 +121,10 @@ export const SNAP_DOWN_DISTANCE = 0.9;
 
 /** Weltkoordinaten in das lokale System des Feldes drehen. */
 function toLocal(piece: PlacedPiece, x: number, z: number): { x: number; z: number } {
-  const cx = gridCenter(piece.gridX);
-  const cz = gridCenter(piece.gridZ);
+  // Wand auf der Zellkante: erst den Kantenversatz abziehen, dann drehen
+  const offset = piecePlacementOffset(piece.type, piece.rotationY);
+  const cx = gridCenter(piece.gridX) + offset.x;
+  const cz = gridCenter(piece.gridZ) + offset.z;
   const dx = x - cx;
   const dz = z - cz;
 
@@ -174,20 +238,15 @@ export function sampleBuildingSurface(
 
 /** Achsenparallele Huelle eines Bauteils (auch fuer gedrehte Teile). */
 export function pieceBounds(piece: PlacedPiece, config: BuildPieceConfig): PieceBounds {
-  const cx = gridCenter(piece.gridX);
-  const cz = gridCenter(piece.gridZ);
+  const offset = piecePlacementOffset(piece.type, piece.rotationY);
+  const cx = gridCenter(piece.gridX) + offset.x;
+  const cz = gridCenter(piece.gridZ) + offset.z;
   const base = gridBase(piece.gridY) + (piece.baseY ?? 0);
 
-  const rotation = normalizeRotation(piece.rotationY);
-  const swapped = rotation === 90 || rotation === 270;
-
-  // Grundflaeche je nach Drehung tauschen
-  const halfX = (swapped ? config.depth : config.width) / 2;
-  const halfZ = (swapped ? config.width : config.depth) / 2;
-
-  // Rampen und Boeden fuellen das Feld in beiden Achsen
-  const extentX = piece.type === 'wall' ? Math.max(halfX, WALL_THICKNESS) : HALF;
-  const extentZ = piece.type === 'wall' ? Math.max(halfZ, WALL_THICKNESS) : HALF;
+  // Grundflaeche: Wand haengt an ihrer Drehung, Boden/Rampe fuellen das Feld.
+  const wall = wallHalfExtents(piece.rotationY);
+  const extentX = piece.type === 'wall' ? wall.halfX : HALF;
+  const extentZ = piece.type === 'wall' ? wall.halfZ : HALF;
 
   const height = piece.type === 'ramp' ? GRID_SIZE : config.height;
 
@@ -262,8 +321,10 @@ export function capsuleInsidePiece(
 
   const inside = (dx: number, y: number, dz: number): boolean => {
     if (y < base || y > top) return false;
+    // `toLocal` dreht schon in das Bauteil-System: dort liegt die Laenge in X
+    // (`depth`) und die Dicke in Z (`width`) - unabhaengig von der Drehung.
     const local = toLocal(piece, x + dx, z + dz);
-    return Math.abs(local.x) <= config.width / 2 && Math.abs(local.z) <= config.depth / 2;
+    return Math.abs(local.x) <= config.depth / 2 && Math.abs(local.z) <= config.width / 2;
   };
 
   const mid = feetY + capsuleHeight * 0.5;

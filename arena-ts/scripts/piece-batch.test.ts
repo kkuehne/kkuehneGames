@@ -61,9 +61,10 @@ const matrix = new THREE.Matrix4();
 pool.getMatrixAt(0, matrix);
 const position = new THREE.Vector3().setFromMatrixPosition(matrix);
 check(
-  'Bauteil sitzt auf seiner Rasterzelle',
+  'Bauteil sitzt auf seiner Rasterzelle (Wand auf der Zellkante)',
+  // Eine Wand steht auf der Kante ihrer Zelle: 2,00 m von der Zellmitte.
   Math.abs(position.x - gridCenter(0)) < 1e-4 &&
-    Math.abs(position.z - gridCenter(0)) < 1e-4 &&
+    Math.abs(position.z - (gridCenter(0) - 2)) < 1e-4 &&
     // Die Instanz ist das Mesh, nicht die Gruppe: Fundament liegt unter,
     // die Oberkante sitzt auf der Wandhoehe.
     Math.abs(

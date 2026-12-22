@@ -4,12 +4,15 @@ import {
   BUILD_FOUNDATION,
   BUILD_PIECE_SNAP_MS,
   GRID_SIZE,
+  WALL_LENGTH,
+  WALL_THICKNESS,
   getPieceConfig,
   gridBase,
   gridCenter,
   normalizeRotation,
   type BuildPieceType,
 } from '@arena/shared/building/BuildingConfig';
+import { piecePlacementOffset } from '@arena/shared/building/BuildingMath';
 
 /**
  * PieceBatch - zeichnet alle platzierten Bauteile instanziert.
@@ -69,7 +72,7 @@ function localMatrix(type: BuildPieceType): THREE.Matrix4 {
 function geometryFor(type: BuildPieceType): THREE.BufferGeometry {
   const config = getPieceConfig(type);
   const height = config.height + BUILD_FOUNDATION[type];
-  if (type === 'wall') return new THREE.BoxGeometry(config.width, height, config.depth);
+  if (type === 'wall') return new THREE.BoxGeometry(WALL_LENGTH, height, WALL_THICKNESS);
   if (type === 'floor') return new THREE.BoxGeometry(GRID_SIZE, height, GRID_SIZE);
   // Rampe: duenne Platte, um 45 Grad gekippt - steigt zur -Z-Kante an
   return new THREE.BoxGeometry(GRID_SIZE, 0.3, GRID_SIZE * Math.SQRT2);
@@ -132,9 +135,14 @@ export class PieceBatch {
     const piece: Piece = {
       type,
       stage,
+      // Waende sitzen auf der Zellkante - der Versatz gehoert in die Weltmatrix.
       // Bodenplatten 5 cm über die Geländekante heben: sonst z-fighten sie
       // mit dem Terrain und flimmern aus der Distanz.
-      position: new THREE.Vector3(gridCenter(gridX), gridBase(gridY) + baseY, gridCenter(gridZ)),
+      position: new THREE.Vector3(
+        gridCenter(gridX) + piecePlacementOffset(type, rotationY).x,
+        gridBase(gridY) + baseY,
+        gridCenter(gridZ) + piecePlacementOffset(type, rotationY).z
+      ),
       rotationY: (normalizeRotation(rotationY) * Math.PI) / 180,
       scale: 0.82,
       spawnedAt: now,
