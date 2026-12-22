@@ -525,6 +525,39 @@ console.log('');
 
 // ---------------------------------------------------------------------------
 console.log('');
+console.log('Bodenplatte auf einer Mauer: y === Maueroberkante (kein Schweben)');
+console.log('');
+
+{
+  for (const baseY of [0, 0.5, 1.7]) {
+    for (const level of [0, 1, 2]) {
+      const wallPiece: PlacedPiece = {
+        type: 'wall',
+        gridX: 0,
+        gridY: level,
+        gridZ: 0,
+        rotationY: 180,
+        baseY,
+      };
+      const wallTop = gridBase(level) + baseY + GRID_HEIGHT;
+      const placement = solveBuildPlacement({
+        type: 'floor',
+        // Spieler steht oben auf der Mauer (an der Kante), Blick gerade.
+        aim: aim(0, wallTop + 0.02, 2, 0, 0),
+        pieceAt: (gridX, gridY, gridZ) =>
+          gridX === 0 && gridY === level && gridZ === 0 ? wallPiece : null,
+      });
+      check(
+        `auf Mauer Etage ${level} (baseY ${baseY}): Platte liegt auf ${wallTop.toFixed(2)} m`,
+        Math.abs(placement.bottom - wallTop) < 0.01,
+        `${placement.bottom.toFixed(2)} statt ${wallTop.toFixed(2)} (socket ${placement.socket})`
+      );
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+console.log('');
 console.log('(c) Kanten-Snapping an Baumhaus-/Festungsdecks und Fundament am Hang');
 console.log('');
 

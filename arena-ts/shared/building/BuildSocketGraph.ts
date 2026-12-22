@@ -350,26 +350,23 @@ export function socketTargetFor(socket: BuildSocket, type: BuildPieceType): Sock
 
   if (socket.role === 'ramp-bottom') {
     if (type === 'floor') {
-      // Platte am Rampenfuss: ihre **Oberkante** liegt auf der Rampenunterkante.
-      // Liegt die Rampe auf der Etagenbasis, ragt die Platte dafuer eine
-      // Plattendicke in die Etage darunter - sonst bliebe eine Stufe von 0,25 m.
+      // Platte am Rampenfuss: Oberkante auf der Rampenunterkante. Liegt die
+      // Rampe auf Etage 0, ragt sie dafuer eine Plattendicke in die Etage
+      // darunter - gibt es die nicht, bleibt nur buendig auf der Basis.
       const bottom = socket.baseY - FLOOR_THICKNESS;
       if (bottom >= 0) {
+        return { gridX, gridY: socket.owner.gridY, gridZ, baseY: bottom, rotation: 0 };
+      }
+      if (socket.owner.gridY - 1 >= 0) {
         return {
           gridX,
-          gridY: socket.owner.gridY,
+          gridY: socket.owner.gridY - 1,
           gridZ,
-          baseY: Math.round(bottom * 1000) / 1000,
+          baseY: socket.baseY + GRID_HEIGHT - FLOOR_THICKNESS,
           rotation: 0,
         };
       }
-      return {
-        gridX,
-        gridY: socket.owner.gridY - 1,
-        gridZ,
-        baseY: Math.round((socket.baseY + GRID_HEIGHT - FLOOR_THICKNESS) * 1000) / 1000,
-        rotation: 0,
-      };
+      return { gridX, gridY: socket.owner.gridY, gridZ, baseY: 0, rotation: 0 };
     }
     return {
       gridX,

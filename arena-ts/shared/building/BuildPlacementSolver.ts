@@ -121,51 +121,42 @@ export interface BuildPlacement {
 function roundMm(value: number): number {
   return Math.round(value * 1000) / 1000;
 }
+/** Auf 0,25 m runden (Kanten-Raster der Kartenbauwerke). */
 function roundQuarter(value: number): number {
   return Math.round(value * 4) / 4;
 }
 
 /**
- * Rampe, auf der der Spieler wirklich steht - gesucht ueber die Standhoehe.
- *
- * `pieceAt(round(x / 4), ...)` ist auf der Zellgrenze mehrdeutig; wer exakt auf
- * der oberen Rampenkante steht, landete mal in der Nachbarzelle und bekam die
- * Platte daneben. Deshalb: Rampe in der Naehe, deren Oberflaeche unter den
- * Fuessen liegt.
+ * Bauteil unter den Fuessen - gesucht ueber die Standhoehe, weil `pieceAt` auf
+ * der Zellgrenze (Mauer-/Rampenkante) mehrdeutig ist.
  */
-function rampUnderFeet(
-  graph: BuildSocketGraph,
-  lookup: PieceLookup,
-  aim: BuildAim,
-  feetLevel: number
-): PlacedPiece | null {
+function standPieceUnder(lookup: PieceLookup, aim: BuildAim, feetLevel: number): PlacedPiece | null {
   const cellX = worldToGrid(aim.feetX);
   const cellZ = worldToGrid(aim.feetZ);
   const around = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 
   for (const [dx, dz] of around) {
     for (const level of [feetLevel, feetLevel - 1, feetLevel + 1]) {
-      const ramp = graph.rampAt(cellX + dx, level, cellZ + dz);
-      if (!ramp) continue;
-      const surface = pieceSurfaceHeight(ramp, aim.feetX, aim.feetZ);
-      if (surface !== null && Math.abs(surface - aim.feetY) <= 0.45) return ramp;
+      const piece = lookup(cellX + dx, level, cellZ + dz);
+      if (!piece) continue;
+      const top =
+        piece.type === 'wall'
+          ? gridBase(piece.gridY) + (piece.baseY ?? 0) + GRID_HEIGHT
+          : pieceSurfaceHeight(piece, aim.feetX, aim.feetZ);
+      if (top !== null && Math.abs(top - aim.feetY) <= 0.45) return piece;
     }
   }
 
+  // Kein Treffer ueber die Hoehe: die Zelle unter den Fuessen bleibt die Regel.
   return lookup(cellX, feetLevel, cellZ) ?? lookup(cellX, feetLevel - 1, cellZ);
 }
 
-/**
- * Socket fuer die Rampe unter den Fuessen: oben `ramp-top` (Blick >= -15 Grad),
- * unten `ramp-bottom` (Blick < -20 Grad). Die Kette (Rampe an Rampe) braucht
- * zusaetzlich 35 % gelaufene Strecke, eine Bodenplatte nicht.
- */
+/** Socket fuer die Rampe unter den Fuessen (Kette oder Bodenplatte). */
 function walkSocket(
   graph: BuildSocketGraph,
   ramp: PlacedPiece,
   aim: BuildAim,
   pitchUp: number,
-  /** true = Rampe (Kette), false = Bodenplatte (Abschluss) */
   chaining: boolean,
   wantsDown: boolean
 ): BuildSocket | null {
@@ -231,9 +222,7 @@ export function solveBuildPlacement(input: BuildPlacementInput): BuildPlacement 
   const aheadZ = feetCell.gridZ + step.z;
 
   const graph = new BuildSocketGraph(input.pieceAt ?? (() => null));
-  const under = input.pieceAt
-    ? rampUnderFeet(graph, input.pieceAt, aim, feetLevel)
-    : null;
+  const under = input.pieceAt ? standPieceUnder(input.pieceAt, aim, feetLevel) : null;
 
   // Kante und Standflaeche: das erste Teil an einer Festungs-/Baumhaus-/Fels-
   // kante sitzt buendig an der Kantenlinie, nicht auf der naechsten Etagenbasis.
@@ -318,15 +307,23 @@ export function solveBuildPlacement(input: BuildPlacementInput): BuildPlacement 
       gridY = feetLevel - 1;
       baseY = under ? under.baseY ?? 0 : roundMm(Math.max(0, surfaceY - GRID_HEIGHT - gridBase(gridY)));
     } else {
-      gridY = floorLevelForAim(pitchUp, aimY, aim.feetY);
-      // Platte ueber dem oberen Rampenende: eine Etage hoeher (sonst Schraege).
-      const rampLevel = input.rampLevelAt
-        ? input.rampLevelAt(feetCell.gridX, feetCell.gridZ)
-        : null;
-      if (rampLevel !== null && aim.feetY >= (rampLevel + 1) * GRID_HEIGHT - RAMP_TOP_TOLERANCE) {
-        gridY = Math.max(gridY, rampLevel + 1);
+      // Steht der Spieler auf einem Bauteil, liegt die Platte buendig auf dessen
+      // Oberkante (Mauer, Wand, Plattform) - nicht auf der naechsten Etage, die
+      // die Blickrundung sonst waehlt (Maueroberkanten liegen selten auf 4 m).
+      if (under && under.type !== 'ramp') {
+        gridY = under.gridY + (under.type === 'wall' ? 1 : 0);
+        baseY = under.baseY ?? 0;
+      } else {
+        gridY = floorLevelForAim(pitchUp, aimY, aim.feetY);
+        // Platte ueber dem oberen Rampenende: eine Etage hoeher (sonst Schraege).
+        const rampLevel = input.rampLevelAt
+          ? input.rampLevelAt(feetCell.gridX, feetCell.gridZ)
+          : null;
+        if (rampLevel !== null && aim.feetY >= (rampLevel + 1) * GRID_HEIGHT - RAMP_TOP_TOLERANCE) {
+          gridY = Math.max(gridY, rampLevel + 1);
+        }
+        baseY = roundMm(Math.max(0, surfaceY - gridBase(gridY)));
       }
-      baseY = under ? under.baseY ?? 0 : roundMm(Math.max(0, surfaceY - gridBase(gridY)));
     }
     rotationY = 0;
   } else if (type === 'ramp') {
@@ -355,7 +352,9 @@ export function solveBuildPlacement(input: BuildPlacementInput): BuildPlacement 
       descend = true;
       baseY = roundMm(Math.max(0, surfaceY - GRID_HEIGHT - gridBase(gridY)));
     } else {
-      gridY = under ? under.gridY : feetLevel;
+      // Auf einer Mauer stehend gehoert die Wand auf deren Oberkante (eine Etage
+      // hoeher), auf einer Platte auf dieselbe Etage.
+      gridY = under ? under.gridY + (under.type === 'wall' ? 1 : 0) : feetLevel;
       baseY = under ? under.baseY ?? 0 : roundMm(Math.max(0, surfaceY - gridBase(gridY)));
     }
   }
