@@ -1,6 +1,7 @@
 import { isProjectileKind } from '@arena/shared/weapons/WeaponTypes';
 
 import { ProjectileEntity } from './ProjectileEntity.ts';
+import type { RibbonTrail } from '../effects/RibbonTrail.ts';
 
 import type { GameApp } from '../core/GameApp.ts';
 
@@ -15,6 +16,15 @@ import type { GameApp } from '../core/GameApp.ts';
  */
 
 export class ProjectileSync {
+  /** Geschosse in der Szene, nach Schema-Key */
+  public readonly projectiles = new Map<string, ProjectileEntity>();
+
+  /** Schusszaehler je Schuetze fuer den hellen MG-Tracer (jeder 3. Schuss) */
+  public readonly lmgShotCounters = new Map<string, number>();
+
+  /** 3D-Baender (Tracer, Kondensstreifen) - leben nach dem Projektil weiter */
+  public readonly ribbons = new Set<RibbonTrail>();
+
   constructor(private readonly app: GameApp) {}
 
   public updateProjectiles(delta: number): void {
@@ -26,7 +36,7 @@ export class ProjectileSync {
     state.projectiles.forEach((projectile, key) => {
       seen.add(key);
 
-      let entity = this.app.projectiles.get(key);
+      let entity = this.projectiles.get(key);
       if (!entity) {
         const kind = isProjectileKind(projectile.kind) ? projectile.kind : 'bullet';
         // MG-Geschosse bekommen eine gold-orange Leuchtspur; jeder dritte
@@ -34,8 +44,8 @@ export class ProjectileSync {
         const lmg = projectile.weaponId === 'lmg';
         let bright = false;
         if (lmg) {
-          const count = (this.app.lmgShotCounters.get(projectile.ownerId) ?? 0) + 1;
-          this.app.lmgShotCounters.set(projectile.ownerId, count);
+          const count = (this.lmgShotCounters.get(projectile.ownerId) ?? 0) + 1;
+          this.lmgShotCounters.set(projectile.ownerId, count);
           bright = count % 3 === 0;
         }
         entity = new ProjectileEntity(
@@ -43,13 +53,13 @@ export class ProjectileSync {
           kind,
           projectile.color,
           this.app.camera,
-          this.app.ribbons,
+          this.ribbons,
           { lmg, bright }
         );
         // Ohne diesen Schritt haengt die Gruppe in keiner Szene und nur die
         // Leuchtbaender waeren zu sehen (Kugeln/Tracer blieben unsichtbar).
         this.app.scene.add(entity.group);
-        this.app.projectiles.set(key, entity);
+        this.projectiles.set(key, entity);
       }
 
       entity.update(
@@ -63,10 +73,10 @@ export class ProjectileSync {
       );
     });
 
-    for (const [key, entity] of this.app.projectiles) {
+    for (const [key, entity] of this.projectiles) {
       if (seen.has(key)) continue;
       entity.dispose();
-      this.app.projectiles.delete(key);
+      this.projectiles.delete(key);
     }
   }
 }

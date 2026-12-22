@@ -22,8 +22,6 @@ import {
 } from '@arena/shared/weapons/WeaponTypes';
 
 import { PlayerEntity } from '../entities/PlayerEntity.ts';
-import { ProjectileEntity } from '../entities/ProjectileEntity.ts';
-import { RibbonTrail } from '../effects/RibbonTrail.ts';
 import { VfxManager } from '../effects/VfxManager.ts';
 import { AudioManager } from '../audio/AudioManager.ts';
 import { Hud } from '../ui/Hud.ts';
@@ -175,13 +173,6 @@ export class GameApp {
 
   public readonly entities = new Map<string, PlayerEntity>();
 
-  public readonly projectiles = new Map<string, ProjectileEntity>();
-
-  /** Schusszaehler je Schuetze fuer den hellen MG-Tracer (jeder 3. Schuss) */
-  public readonly lmgShotCounters = new Map<string, number>();
-
-  /** 3D-Baender (Tracer, Kondensstreifen) - leben nach dem Projektil weiter */
-  public readonly ribbons = new Set<RibbonTrail>();
   public readonly vfx: VfxManager;
   /** Rueckstoss, Druckwellen-Wackeln, FOV-Punch */
   public readonly camera3d: CameraController;

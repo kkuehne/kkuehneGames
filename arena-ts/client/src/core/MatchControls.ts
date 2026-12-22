@@ -125,9 +125,9 @@ export class MatchControls {
 
   /** Fertige Baender entsorgen (sie leben laenger als ihr Projektil). */
   public updateRibbons(delta: number): void {
-    for (const ribbon of [...this.app.ribbons]) {
+    for (const ribbon of [...this.app.projectileSync.ribbons]) {
       if (ribbon.update(delta)) continue;
-      this.app.ribbons.delete(ribbon);
+      this.app.projectileSync.ribbons.delete(ribbon);
       ribbon.dispose();
     }
   }

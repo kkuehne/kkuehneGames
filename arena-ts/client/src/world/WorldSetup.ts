@@ -99,10 +99,10 @@ export class WorldSetup {
     this.app.lootSync.lootEntities.clear();
     for (const entity of this.app.lootSync.chestEntities.values()) entity.dispose();
     this.app.lootSync.chestEntities.clear();
-    for (const entity of this.app.projectiles.values()) entity.dispose();
-    this.app.projectiles.clear();
-    for (const ribbon of this.app.ribbons) ribbon.dispose();
-    this.app.ribbons.clear();
+    for (const entity of this.app.projectileSync.projectiles.values()) entity.dispose();
+    this.app.projectileSync.projectiles.clear();
+    for (const ribbon of this.app.projectileSync.ribbons) ribbon.dispose();
+    this.app.projectileSync.ribbons.clear();
 
     const me = this.app.network?.state?.players.get(this.app.network.sessionId);
     const start = me ?? map.spawnPoints[0] ?? { x: 0, z: 0 };
